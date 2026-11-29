@@ -22,6 +22,22 @@ export function splitRaw(raw: string): { fm: string | null; body: string } {
   return { fm: m[1], body: m[2] ?? '' }
 }
 
+/**
+ * 归一化正文首尾换行。
+ *
+ * 写盘模板固定是 `---\n<fm>\n---\n\n<body>\n`，而 splitRaw 的 `\r?\n?` 只吃掉一个换行，
+ * 读回来的 body 会带前后各一个换行（`\n正文\n`）。若把读到的 body 原样写回，
+ * 每轮往返都会多一层空行：CLI `read` → `update` 就是这条路径。
+ * 写入前统一削掉首尾换行，读-写往返才能稳定。
+ */
+export function normalizeBody(content: string): string {
+  return content.replace(/^\n+/, '').replace(/\n+$/, '')
+}
+
+function writeAgentFile(filePath: string, doc: Document, content: string): void {
+  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content)}\n`, 'utf-8')
+}
+
 export function isNestedDoc(obj: Record<string, unknown>): boolean {
   for (const k of ['pi', 'claude']) {
     const v = obj[k]
@@ -112,7 +128,7 @@ export function create(root: string, name: string, content: string, opts?: {
   doc.set(side, own)
 
   fs.mkdirSync(d, { recursive: true })
-  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${content}\n`, 'utf-8')
+  writeAgentFile(filePath, doc, content)
 }
 
 export function update(root: string, name: string, content: string, opts?: {
@@ -161,7 +177,7 @@ export function update(root: string, name: string, content: string, opts?: {
     if (opts?.inheritSkills !== undefined) doc.set('inheritSkills', opts.inheritSkills)
   }
 
-  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${content}\n`, 'utf-8')
+  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content)}\n`, 'utf-8')
 }
 
 export function del(root: string, name: string): void {

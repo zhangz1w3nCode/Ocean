@@ -270,3 +270,29 @@ describe('readComposed', () => {
     expect(c.body).toBe('just text')
   })
 })
+
+describe('read → update 往返稳定性', () => {
+  it('用 readComposed 的 body 原样 update 多次，文件内容逐字节不变（CLI 往返回归）', () => {
+    setSide(root, 'pi')
+    agent.create(root, 'demo', '正文', { description: 'd' })
+    const first = agent.read(root, 'demo')
+
+    for (let i = 0; i < 4; i++) {
+      const view = agent.readComposed(root, 'demo')
+      agent.update(root, 'demo', view.body, {})
+    }
+
+    // 首尾换行归一化后，往返不应累积空行
+    expect(agent.read(root, 'demo')).toBe(first)
+  })
+
+  it('create 传入带前导/尾随换行的正文，落盘仍只有标准分隔', () => {
+    setSide(root, 'pi')
+    agent.create(root, 'demo', '\n\n正文\n\n', { description: 'd' })
+    expect(agent.read(root, 'demo')).toMatch(/---\n\n正文\n$/)
+  })
+
+  it('normalizeBody 削掉首尾换行但不动中间空行', () => {
+    expect(agent.normalizeBody('\n\nA\n\nB\n\n')).toBe('A\n\nB')
+  })
+})
