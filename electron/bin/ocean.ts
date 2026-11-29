@@ -451,7 +451,7 @@ search flag:
   --context N                   命中上下文行数（默认 2）
 
 domain 说明:
-  domain = 知识所在文件夹（相对 .knowledges）；create/update 知识时
+  domain = 知识所在文件夹（相对 .ocean/knowledges）；create/update 知识时
   自动写入 YAML 头的 domain 字段，顶层知识无 domain
   domain list 全景树形展示全部 domain（不含知识卡片）
   domain list <name> 仅列出其直接子 domain 名称`)
@@ -560,7 +560,7 @@ flag:
   --related <n1,n2>            关联任务（逗号分隔，仅收录已存在的任务）
   --context <text>             初始上下文内容（写入 context/{--context-folder}/初始上下文.md）
   --context-folder <name>      初始上下文所在文件夹（传 --context 时必填）
-  --workflow <name>            绑定 Ocean 工作流（可选，必须是 .workflows/ 下已存在的工作流）
+  --workflow <name>            绑定 Ocean 工作流（可选，必须是 .ocean/workflows/ 下已存在的工作流）
   --workflow-instance <id>     绑定工作流实例（可选，必须属于所绑定工作流；不可脱离工作流单独指定）
 
 初始状态固定为「等待处理」（与桌面端一致）${common}`)
@@ -580,7 +580,7 @@ flag（未提供的字段保留原值）:
   --related-codebases <r1,r2>  关联仓库（逗号分隔 可使用ocean codebases list查看可用仓库）
   --tags <t1,t2>               标签（逗号分隔）
   --related <n1,n2>            关联任务（逗号分隔）
-  --workflow <name>            绑定 Ocean 工作流（必须是 .workflows/ 下已存在的工作流）
+  --workflow <name>            绑定 Ocean 工作流（必须是 .ocean/workflows/ 下已存在的工作流）
   --workflow-instance <id>     绑定工作流实例（必须属于所绑定工作流）
   --status <状态>             推进状态（等待处理|处理中|已完成|已取消）
 
@@ -647,8 +647,8 @@ flag:
 
 用法: ocean task <subcommand> [positional...] [--flags...]
 
-数据与语义：任务存在当前项目根目录的 .tasks/ 下，与桌面端同一份存储、同一个状态机
-（.tasks/{name}/TASK.md + context/*.md + trace/trace.jsonl；.tasks/{YYYY-MM-DD}/ 日期目录不视为任务）
+数据与语义：任务存在 .ocean/tasks/ 下，与桌面端同一份存储、同一个状态机
+（.ocean/tasks/{name}/TASK.md + context/*.md + trace/trace.jsonl；.ocean/tasks/{YYYY-MM-DD}/ 日期目录不视为任务）
 
 子命令:
   list                          列出任务（按更新时间倒序）
@@ -696,7 +696,7 @@ flag:
   --content-file <path>        update 长内容指向文件
   stdin                        update 管道输入（三选一）
 
-存储: .codebases/{name}/（README.md）`)
+存储: .ocean/codebases/{name}/（README.md）`)
       break
     case 'config':
       out(`ocean config — 配置管理
