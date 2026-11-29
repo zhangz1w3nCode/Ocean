@@ -1,8 +1,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { assetDir } from './paths'
 
 export function dir(root: string): string {
-  return path.join(root, '.resources')
+  return assetDir(root, 'resources')
 }
 
 export function list(root: string): string[] {

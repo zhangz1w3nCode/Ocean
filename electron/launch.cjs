@@ -102,9 +102,9 @@ const getNodesDir = () => {
   return dataDir
 }
 
-// 资源文件存储目录（项目根 .resources，跨资产来源共享，不随 assetRoot 变化）
+// 资源文件存储目录（.ocean/resources）
 const getResourcesDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.resources')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'resources')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
