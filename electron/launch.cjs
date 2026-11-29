@@ -17,22 +17,6 @@ const getAppConfigPath = () => {
   return path.join(userDir, 'flow-editor-config.json')
 }
 
-// 获取资产加载来源（从项目级 .ocean/asset-root.json 读取，默认 claude）
-const getAssetRoot = () => {
-  try {
-    const projectRoot = getProjectRoot()
-    const configPath = path.join(projectRoot, '.ocean', 'asset-root.json')
-    if (fs.existsSync(configPath)) {
-      const content = fs.readFileSync(configPath, 'utf-8')
-      const config = JSON.parse(content)
-      if (config.assetRoot === 'pi') return 'pi'
-    }
-  } catch (error) {
-    console.error('读取资产加载来源失败:', error)
-  }
-  return 'claude'
-}
-
 // 生成路径 hash 作为项目 ID
 const generateProjectId = (projectPath) => {
   return crypto.createHash('md5').update(projectPath).digest('hex').slice(0, 16)

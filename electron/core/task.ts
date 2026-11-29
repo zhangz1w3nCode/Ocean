@@ -5,10 +5,10 @@
 // renderer 直连后 store 侧裸消费会 unhandled rejection，这是 PR#112 审核实测复现过的静默故障面。
 //
 // 数据格式与状态机语义自 electron/core/taskStore.cjs 原样平移（迁移基线探针 2026-10-29 实测录制）：
-//   .tasks/{task-name}/TASK.md           — YAML frontmatter 记录元信息，正文为任务内容
-//   .tasks/{task-name}/context/*.md      — 任务上下文（多个独立 markdown 文件）
-//   .tasks/{task-name}/trace/trace.jsonl — 操作记录与事件流（追加式紧凑 JSON 行）
-// 仅「直接包含 TASK.md 的一级子目录」视为任务，日期归档目录（.tasks/{YYYY-MM-DD}/）自动排除。
+//   .ocean/tasks/{task-name}/TASK.md           — YAML frontmatter 记录元信息，正文为任务内容
+//   .ocean/tasks/{task-name}/context/*.md      — 任务上下文（多个独立 markdown 文件）
+//   .ocean/tasks/{task-name}/trace/trace.jsonl — 操作记录与事件流（追加式紧凑 JSON 行）
+// 仅「直接包含 TASK.md 的一级子目录」视为任务，日期归档目录（.ocean/tasks/{YYYY-MM-DD}/）自动排除。
 // 状态机仅前进：等待处理 --(手动 或 处理人由空变有自动)--> 处理中 --(手动)--> 已完成 | 已取消；
 // 等待处理也可直接手动流转到终态；终态锁定；手动选择优先于自动规则。
 
