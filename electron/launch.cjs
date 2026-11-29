@@ -113,7 +113,7 @@ const getResourcesDir = () => {
 
 // 工具文件存储目录（agents）
 const getAgentsDir = () => {
-  const dataDir = path.join(getProjectRoot(), getAssetDir(), 'agents')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'agents')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
@@ -131,7 +131,7 @@ const getKnowledgesDir = () => {
 
 // 技能文件存储目录（skills）
 const getSkillsDir = () => {
-  const dataDir = path.join(getProjectRoot(), getAssetDir(), 'skills')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'skills')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
@@ -1665,44 +1665,13 @@ ipcMain.handle('init-project-dir', (_, projectPath) => {
     // 设置项目路径
     setProjectPath(projectPath)
 
-    // 创建必要的子目录
-    const assetDir = path.join(projectPath, getAssetDir())
-    const subDirs = ['agents']
+    // 所有资产统一在 .ocean/ 下，目录名不带点前缀
+    const subDirs = ['knowledges', 'nodes', 'tasks', 'workflows', 'resources', 'codebases', 'skills', 'agents']
     for (const subDir of subDirs) {
-      const dirPath = path.join(assetDir, subDir)
+      const dirPath = path.join(projectPath, '.ocean', subDir)
       if (!fs.existsSync(dirPath)) {
         fs.mkdirSync(dirPath, { recursive: true })
       }
-    }
-
-    // 知识库为跨资产来源共享资产，存储在项目根 .knowledges 目录
-    const knowledgesDir = path.join(projectPath, '.knowledges')
-    if (!fs.existsSync(knowledgesDir)) {
-      fs.mkdirSync(knowledgesDir, { recursive: true })
-    }
-
-    // 资源文件为跨资产来源共享资产，存储在项目根 .resources 目录
-    const resourcesDir = path.join(projectPath, '.resources')
-    if (!fs.existsSync(resourcesDir)) {
-      fs.mkdirSync(resourcesDir, { recursive: true })
-    }
-
-    // 节点文件为跨资产来源共享资产，存储在项目根 .nodes 目录
-    const nodesDir = path.join(projectPath, '.nodes')
-    if (!fs.existsSync(nodesDir)) {
-      fs.mkdirSync(nodesDir, { recursive: true })
-    }
-
-    // 工作流为跨资产来源共享资产，存储在项目根 .workflows 目录
-    const workflowsDir = path.join(projectPath, '.workflows')
-    if (!fs.existsSync(workflowsDir)) {
-      fs.mkdirSync(workflowsDir, { recursive: true })
-    }
-
-    // 创建 .ocean 目录用于存放项目级配置
-    const oceanDir = path.join(projectPath, '.ocean')
-    if (!fs.existsSync(oceanDir)) {
-      fs.mkdirSync(oceanDir, { recursive: true })
     }
 
     return {

@@ -2,9 +2,10 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { parseDocument, Document } from 'yaml'
 import { resolveAssetDir } from './executor'
+import { assetDir } from './paths'
 
 export function dir(root: string): string {
-  return path.join(root, resolveAssetDir(root), 'agents')
+  return assetDir(root, 'agents')
 }
 
 type Side = 'pi' | 'claude'

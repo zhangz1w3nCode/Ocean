@@ -15,18 +15,19 @@ function setSide(dirRoot: string, side: 'pi' | 'claude') {
   )
 }
 
-function agentsDir(dirRoot: string, side: 'pi' | 'claude') {
-  return path.join(dirRoot, side === 'pi' ? '.pi' : '.claude', 'agents')
+// 目录不再随 side 变化，side 只影响读写的字段归属
+function agentsDir(dirRoot: string) {
+  return path.join(dirRoot, '.ocean', 'agents')
 }
 
-function writeAgent(dirRoot: string, side: 'pi' | 'claude', name: string, raw: string) {
-  const d = agentsDir(dirRoot, side)
+function writeAgent(dirRoot: string, name: string, raw: string) {
+  const d = agentsDir(dirRoot)
   fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(path.join(d, `${name}.md`), raw, 'utf-8')
 }
 
-function readAgent(dirRoot: string, side: 'pi' | 'claude', name: string) {
-  return fs.readFileSync(path.join(agentsDir(dirRoot, side), `${name}.md`), 'utf-8')
+function readAgent(dirRoot: string, name: string) {
+  return fs.readFileSync(path.join(agentsDir(dirRoot), `${name}.md`), 'utf-8')
 }
 
 beforeEach(() => {
@@ -42,7 +43,7 @@ describe('create', () => {
       inheritSkills: true,
     })
 
-    const raw = readAgent(root, 'pi', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('name: demo')
     expect(raw).toContain('description: 描述')
     expect(raw).toContain('pi:')
@@ -56,7 +57,7 @@ describe('create', () => {
     setSide(root, 'claude')
     agent.create(root, 'demo', 'body text', { description: '描述' })
 
-    const raw = readAgent(root, 'claude', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('claude:')
     expect(raw).toContain('model: haiku')
     expect(raw).toContain('color: blue')
@@ -93,11 +94,11 @@ describe('update', () => {
 
   it('pi 侧更新只改 pi 块，claude 块原样保留', () => {
     setSide(root, 'pi')
-    writeAgent(root, 'pi', 'demo', nestedPi)
+    writeAgent(root, 'demo', nestedPi)
 
     agent.update(root, 'demo', 'new body', { model: 'Alibaba/new', description: '新描述' })
 
-    const raw = readAgent(root, 'pi', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('model: Alibaba/new')
     expect(raw).toContain('description: 新描述')
     expect(raw).toContain('model: sonnet')
@@ -107,11 +108,11 @@ describe('update', () => {
 
   it('claude 侧更新只改 claude 块，pi 块原样保留', () => {
     setSide(root, 'claude')
-    writeAgent(root, 'claude', 'demo', nestedPi)
+    writeAgent(root, 'demo', nestedPi)
 
     agent.update(root, 'demo', 'body claude', { model: 'opus' })
 
-    const raw = readAgent(root, 'claude', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('model: opus')
     expect(raw).toContain('model: Alibaba/old')
     expect(raw).toContain('inheritSkills: true')
@@ -119,18 +120,18 @@ describe('update', () => {
 
   it('fallbackModels 数组在更新后完整保留（回归：旧扁平解析会丢失数组）', () => {
     setSide(root, 'pi')
-    writeAgent(root, 'pi', 'demo', nestedPi)
+    writeAgent(root, 'demo', nestedPi)
 
     agent.update(root, 'demo', 'body', { model: 'Alibaba/new' })
 
-    const raw = readAgent(root, 'pi', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('- Alibaba/glm-5.2-fast-preview')
     expect(raw).toContain('- Alibaba/glm-5.1')
   })
 
   it('扁平存量文件在 pi 侧更新后仍保持扁平结构', () => {
     setSide(root, 'pi')
-    writeAgent(root, 'pi', 'demo', [
+    writeAgent(root, 'demo', [
       '---',
       'name: demo',
       'description: d',
@@ -144,7 +145,7 @@ describe('update', () => {
 
     agent.update(root, 'demo', 'new body', { model: 'Alibaba/new' })
 
-    const raw = readAgent(root, 'pi', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('model: Alibaba/new')
     expect(raw).not.toContain('pi:')
     expect(raw).toContain('new body')
@@ -152,7 +153,7 @@ describe('update', () => {
 
   it('扁平存量文件在 claude 侧更新不污染 pi 字段', () => {
     setSide(root, 'claude')
-    writeAgent(root, 'claude', 'demo', [
+    writeAgent(root, 'demo', [
       '---',
       'name: demo',
       'description: d',
@@ -166,7 +167,7 @@ describe('update', () => {
 
     agent.update(root, 'demo', 'body2', { model: 'opus' })
 
-    const raw = readAgent(root, 'claude', 'demo')
+    const raw = readAgent(root, 'demo')
     expect(raw).toContain('model: Alibaba/old')
     expect(raw).not.toContain('model: opus')
     expect(raw).toContain('body2')
@@ -192,7 +193,7 @@ describe('readComposed', () => {
 
   it('pi 侧只暴露共用字段与 pi 块', () => {
     setSide(root, 'pi')
-    writeAgent(root, 'pi', 'demo', nested)
+    writeAgent(root, 'demo', nested)
 
     const c = agent.readComposed(root, 'demo')
     expect(c.nested).toBe(true)
@@ -206,7 +207,7 @@ describe('readComposed', () => {
 
   it('claude 侧只暴露共用字段与 claude 块', () => {
     setSide(root, 'claude')
-    writeAgent(root, 'claude', 'demo', nested)
+    writeAgent(root, 'demo', nested)
 
     const c = agent.readComposed(root, 'demo')
     expect(c.own.model).toBe('sonnet')
@@ -216,7 +217,7 @@ describe('readComposed', () => {
 
   it('扁平存量文件在 pi 侧完整暴露专有字段', () => {
     setSide(root, 'pi')
-    writeAgent(root, 'pi', 'demo', [
+    writeAgent(root, 'demo', [
       '---',
       'name: demo',
       'description: d',
@@ -239,7 +240,7 @@ describe('readComposed', () => {
 
   it('扁平存量文件在 claude 侧不暴露 pi 侧专有字段', () => {
     setSide(root, 'claude')
-    writeAgent(root, 'claude', 'demo', [
+    writeAgent(root, 'demo', [
       '---',
       'name: demo',
       'description: d',
@@ -261,7 +262,7 @@ describe('readComposed', () => {
 
   it('无 frontmatter 时 body 为全文', () => {
     setSide(root, 'pi')
-    writeAgent(root, 'pi', 'demo', 'just text')
+    writeAgent(root, 'demo', 'just text')
 
     const c = agent.readComposed(root, 'demo')
     expect(c.shared).toEqual({})
