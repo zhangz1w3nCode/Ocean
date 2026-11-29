@@ -1,10 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { assetDir } from './paths'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
 
 export function dir(root: string): string {
-  return path.join(root, '.knowledges')
+  return assetDir(root, 'knowledges')
 }
 
 export function list(root: string): string[] {
@@ -44,7 +45,7 @@ export function create(root: string, relPath: string, content: string, opts?: {
   const name = path.basename(filePath, '.md')
   const domain = path.dirname(path.relative(d, filePath))
   let fm = `---\nname: ${name}\n`
-  // domain = 知识所在文件夹（相对 .knowledges），根目录下的知识无 domain
+  // domain = 知识所在文件夹（相对 .ocean/knowledges），根目录下的知识无 domain
   if (domain !== '.') fm += `domain: ${domain}\n`
   if (opts?.summary) fm += `summary: ${opts.summary}\n`
   if (opts?.tags && opts.tags.length > 0) {
@@ -99,7 +100,7 @@ export function del(root: string, relPath: string): void {
   if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
 }
 
-// --- domain 管理（domain 即 .knowledges 下的文件夹）---
+// --- domain 管理（domain 即 .ocean/knowledges 下的文件夹）---
 
 function resolveDomainDir(root: string, name: string): string {
   const d = path.resolve(dir(root))
@@ -117,7 +118,7 @@ export function createDomain(root: string, name: string): void {
 }
 
 export interface DomainInfo {
-  domain: string // 相对 .knowledges 的目录路径
+  domain: string // 相对 .ocean/knowledges 的目录路径
   count: number // 直接位于该目录的知识数
 }
 
@@ -150,10 +151,10 @@ export function searchDomains(root: string, keyword: string): DomainInfo[] {
   return listDomains(root).filter(d => d.domain.toLowerCase().includes(kw))
 }
 
-// 列出指定 domain 子树下的全部知识（相对 .knowledges 的路径，含 .md）
+// 列出指定 domain 子树下的全部知识（相对 .ocean/knowledges 的路径，含 .md）
 export interface DomainNode {
-  domain: string // 相对 .knowledges 的目录路径
-  knowledges: string[] // 直接位于该目录的知识（相对 .knowledges 完整路径）
+  domain: string // 相对 .ocean/knowledges 的目录路径
+  knowledges: string[] // 直接位于该目录的知识（相对 .ocean/knowledges 完整路径）
   subdomains: DomainNode[] // 子 domain 节点（递归）
 }
 
@@ -303,7 +304,7 @@ export interface KnowledgeSearchMatch {
 }
 
 export interface KnowledgeSearchResult {
-  path: string // 相对 .knowledges 的路径（含 .md）
+  path: string // 相对 .ocean/knowledges 的路径（含 .md）
   name: string // 文档标题
   metadata: Record<string, string> // yaml 元数据（frontmatter 全字段）
   summary: string // 摘要

@@ -22,7 +22,7 @@ import {
 
 interface TreeNode {
   name: string
-  /** 目录为相对 .knowledges 的路径；文件为去掉 .md 的相对路径（即 KnowledgeFile.filepath） */
+  /** 目录为相对 .ocean/knowledges 的路径；文件为去掉 .md 的相对路径（即 KnowledgeFile.filepath） */
   path: string
   kind: 'folder' | 'file'
   children: TreeNode[]
@@ -152,7 +152,7 @@ const TreeRow: FC<TreeRowProps> = ({
 }
 
 /**
- * 知识目录：左侧 .knowledges 文件树 + 右侧 Markdown 编辑区（Obsidian 式）
+ * 知识目录：左侧 .ocean/knowledges 文件树 + 右侧 Markdown 编辑区（Obsidian 式）
  * 读写均走文件原文，绕开 frontmatter 解析，保证回写逐字节保真。
  */
 export const KnowledgeCatalogPage: FC = () => {

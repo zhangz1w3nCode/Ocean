@@ -17,45 +17,9 @@ const getAppConfigPath = () => {
   return path.join(userDir, 'flow-editor-config.json')
 }
 
-// 获取资产加载来源（从项目级 .ocean/asset-root.json 读取，默认 claude）
-const getAssetRoot = () => {
-  try {
-    const projectRoot = getProjectRoot()
-    const configPath = path.join(projectRoot, '.ocean', 'asset-root.json')
-    if (fs.existsSync(configPath)) {
-      const content = fs.readFileSync(configPath, 'utf-8')
-      const config = JSON.parse(content)
-      if (config.assetRoot === 'pi') return 'pi'
-    }
-  } catch (error) {
-    console.error('读取资产加载来源失败:', error)
-  }
-  return 'claude'
-}
-
-// 获取资产根目录名（.claude 或 .pi）
-const getAssetDir = () => {
-  return getAssetRoot() === 'pi' ? '.pi' : '.claude'
-}
-
 // 生成路径 hash 作为项目 ID
 const generateProjectId = (projectPath) => {
   return crypto.createHash('md5').update(projectPath).digest('hex').slice(0, 16)
-}
-
-// 数据迁移：.workflow-maker -> 当前资产根目录(.claude/.pi)
-const migrateDataDir = (projectPath) => {
-  const oldDir = path.join(projectPath, '.workflow-maker')
-  const newDir = path.join(projectPath, getAssetDir())
-
-  if (fs.existsSync(oldDir) && !fs.existsSync(newDir)) {
-    try {
-      fs.renameSync(oldDir, newDir)
-      console.log('数据迁移成功:', oldDir, '->', newDir)
-    } catch (error) {
-      console.error('数据迁移失败:', error)
-    }
-  }
 }
 
 // 获取当前项目路径
@@ -80,31 +44,29 @@ const setProjectPath = (projectPath) => {
   } catch {
     // 忽略写入失败
   }
-  // 迁移数据
-  migrateDataDir(projectPath)
 }
 
-// 工作流数据存储目录（项目根 .workflows，跨资产来源共享，不随 assetRoot 变化）
+// 工作流数据存储目录（.ocean/workflows）
 const getWorkflowsDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.workflows')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'workflows')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
   return dataDir
 }
 
-// 节点数据存储目录（项目根 .nodes，跨资产来源共享，不随 assetRoot 变化）
+// 节点数据存储目录（.ocean/nodes）
 const getNodesDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.nodes')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'nodes')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
   return dataDir
 }
 
-// 资源文件存储目录（项目根 .resources，跨资产来源共享，不随 assetRoot 变化）
+// 资源文件存储目录（.ocean/resources）
 const getResourcesDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.resources')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'resources')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
@@ -113,16 +75,16 @@ const getResourcesDir = () => {
 
 // 工具文件存储目录（agents）
 const getAgentsDir = () => {
-  const dataDir = path.join(getProjectRoot(), getAssetDir(), 'agents')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'agents')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
   return dataDir
 }
 
-// 知识库文件存储目录（项目根 .knowledges，跨资产来源共享，不随 assetRoot 变化）
+// 知识库文件存储目录（.ocean/knowledges）
 const getKnowledgesDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.knowledges')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'knowledges')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
@@ -131,7 +93,7 @@ const getKnowledgesDir = () => {
 
 // 技能文件存储目录（skills）
 const getSkillsDir = () => {
-  const dataDir = path.join(getProjectRoot(), getAssetDir(), 'skills')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'skills')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
@@ -434,7 +396,7 @@ ipcMain.handle('rename-workflow-folder', (_, oldName, newName) => {
 
 // ===== 工作流实例相关 IPC =====
 
-// 列出所有工作流实例（扫描 .workflows/*/instance/*/ 目录，解析 process.md frontmatter）
+// 列出所有工作流实例（扫描 .ocean/workflows/*/instance/*/ 目录，解析 process.md frontmatter）
 ipcMain.handle('list-workflow-instances', () => {
   try {
     const workflowsDir = getWorkflowsDir()
@@ -1130,8 +1092,8 @@ ipcMain.handle('delete-knowledge-file', (_, name) => {
   }
 })
 
-// ===== 知识库独立 git 仓库支持（.knowledges 作为独立仓库，与父项目仓库解耦） =====
-// 知识审核全链路固定使用该本地分支，不随 .knowledges 外部 checkout 漂移
+// ===== 知识库独立 git 仓库支持（.ocean/knowledges 作为独立仓库，与父项目仓库解耦） =====
+// 知识审核全链路固定使用该本地分支，不随 .ocean/knowledges 外部 checkout 漂移
 const KNOWLEDGE_GIT_BRANCH = 'ocean-knowledge'
 
 // 归一化知识相对路径：去掉 .md 后缀，拒绝绝对路径/反斜杠/空段/./..
@@ -1148,7 +1110,7 @@ const normalizeKnowledgeRel = (name) => {
   return normalized
 }
 
-// 在 .knowledges 独立仓库内执行 git 命令
+// 在 .ocean/knowledges 独立仓库内执行 git 命令
 const runGitInKnowledges = (args, opts) => {
   const knowledgesDir = getKnowledgesDir()
   return child_process.spawnSync('git', ['-C', knowledgesDir, ...args], {
@@ -1157,7 +1119,7 @@ const runGitInKnowledges = (args, opts) => {
   })
 }
 
-// .knowledges 自身是否为 git 仓库根（而非父仓库的子目录）
+// .ocean/knowledges 自身是否为 git 仓库根（而非父仓库的子目录）
 // 解析真实路径（消除 macOS /tmp -> /private/tmp 之类的符号链接差异）
 const realPath = (p) => {
   try {
@@ -1353,7 +1315,7 @@ ipcMain.handle('knowledge-git-show', (_, name, rev) => {
   }
 })
 
-// 提交知识文件到 .knowledges 的固定分支 ocean-knowledge（审核通过）
+// 提交知识文件到 .ocean/knowledges 的固定分支 ocean-knowledge（审核通过）
 ipcMain.handle('knowledge-git-commit', (_, name, message) => {
   try {
     const normalized = normalizeKnowledgeRel(name)
@@ -1445,7 +1407,7 @@ ipcMain.handle('save-knowledge-git-config', (_, config) => {
   }
 })
 
-// 读取知识文件在 .knowledges 固定分支最新提交中的基线内容（审核页 diff 用）
+// 读取知识文件在 .ocean/knowledges 固定分支最新提交中的基线内容（审核页 diff 用）
 // 返回 null 表示无基线（如知识库未托管 / 文件为新建未提交）
 ipcMain.handle('get-knowledge-baseline', (_, name) => {
   try {
@@ -1665,44 +1627,13 @@ ipcMain.handle('init-project-dir', (_, projectPath) => {
     // 设置项目路径
     setProjectPath(projectPath)
 
-    // 创建必要的子目录
-    const assetDir = path.join(projectPath, getAssetDir())
-    const subDirs = ['agents']
+    // 所有资产统一在 .ocean/ 下，目录名不带点前缀
+    const subDirs = ['knowledges', 'nodes', 'tasks', 'workflows', 'resources', 'codebases', 'skills', 'agents']
     for (const subDir of subDirs) {
-      const dirPath = path.join(assetDir, subDir)
+      const dirPath = path.join(projectPath, '.ocean', subDir)
       if (!fs.existsSync(dirPath)) {
         fs.mkdirSync(dirPath, { recursive: true })
       }
-    }
-
-    // 知识库为跨资产来源共享资产，存储在项目根 .knowledges 目录
-    const knowledgesDir = path.join(projectPath, '.knowledges')
-    if (!fs.existsSync(knowledgesDir)) {
-      fs.mkdirSync(knowledgesDir, { recursive: true })
-    }
-
-    // 资源文件为跨资产来源共享资产，存储在项目根 .resources 目录
-    const resourcesDir = path.join(projectPath, '.resources')
-    if (!fs.existsSync(resourcesDir)) {
-      fs.mkdirSync(resourcesDir, { recursive: true })
-    }
-
-    // 节点文件为跨资产来源共享资产，存储在项目根 .nodes 目录
-    const nodesDir = path.join(projectPath, '.nodes')
-    if (!fs.existsSync(nodesDir)) {
-      fs.mkdirSync(nodesDir, { recursive: true })
-    }
-
-    // 工作流为跨资产来源共享资产，存储在项目根 .workflows 目录
-    const workflowsDir = path.join(projectPath, '.workflows')
-    if (!fs.existsSync(workflowsDir)) {
-      fs.mkdirSync(workflowsDir, { recursive: true })
-    }
-
-    // 创建 .ocean 目录用于存放项目级配置
-    const oceanDir = path.join(projectPath, '.ocean')
-    if (!fs.existsSync(oceanDir)) {
-      fs.mkdirSync(oceanDir, { recursive: true })
     }
 
     return {

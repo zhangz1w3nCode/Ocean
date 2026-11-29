@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { spawn } from 'node:child_process'
+import { assetDir } from './paths'
 
 export type CodebaseSource = 'url' | 'blank' | 'local'
 
@@ -31,7 +32,7 @@ const README_FILE = 'README.md'
 const PREVIEW_LENGTH = 200
 
 export function dir(root: string): string {
-  return path.join(root, '.codebases')
+  return assetDir(root, 'codebases')
 }
 
 function validName(name: string): boolean {

@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest'
+import { parseDocument } from 'yaml'
+import { composeAgentView, buildSubAgentMarkdown, generateSubAgentMarkdown } from './subAgentView'
+
+describe('composeAgentView', () => {
+  const nested = {
+    name: 'demo',
+    description: '描述',
+    pi: { model: 'Alibaba/x', inheritSkills: true },
+    claude: { model: 'sonnet', tools: 'Read' },
+  }
+
+  it('pi 侧返回共用字段与 pi 块', () => {
+    const v = composeAgentView(nested, 'pi')
+    expect(v.nested).toBe(true)
+    expect(v.shared).toEqual({ name: 'demo', description: '描述' })
+    expect(v.own).toEqual({ model: 'Alibaba/x', inheritSkills: true })
+  })
+
+  it('claude 侧返回共用字段与 claude 块', () => {
+    const v = composeAgentView(nested, 'claude')
+    expect(v.own).toEqual({ model: 'sonnet', tools: 'Read' })
+  })
+
+  it('扁平存量在 pi 侧暴露专有字段', () => {
+    const flat = { name: 'demo', description: 'd', model: 'Alibaba/x', color: 'blue' }
+    const v = composeAgentView(flat, 'pi')
+    expect(v.nested).toBe(false)
+    expect(v.shared).toEqual({ name: 'demo', description: 'd' })
+    expect(v.own).toEqual({ model: 'Alibaba/x', color: 'blue' })
+  })
+
+  it('扁平存量在 claude 侧不暴露专有字段（读写对称）', () => {
+    const flat = { name: 'demo', description: 'd', model: 'Alibaba/x', color: 'blue' }
+    const v = composeAgentView(flat, 'claude')
+    expect(v.nested).toBe(false)
+    expect(v.shared).toEqual({ name: 'demo', description: 'd' })
+    expect(v.own).toEqual({})
+  })
+})
+
+describe('buildSubAgentMarkdown', () => {
+  const baseDoc = {
+    name: 'demo',
+    description: '描述',
+    pi: {
+      model: 'Alibaba/old',
+      fallbackModels: ['Alibaba/glm-5.2-fast-preview', 'Alibaba/glm-5.1'],
+      inheritSkills: true,
+    },
+    claude: { model: 'sonnet', tools: 'Read' },
+  }
+
+  function parseFm(md: string): Record<string, any> {
+    const m = md.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+    if (!m) throw new Error('invalid markdown')
+    return parseDocument(m[1]).toJS() as Record<string, any>
+  }
+
+  it('pi 侧写入只改 pi 块，claude 块保留', () => {
+    const md = buildSubAgentMarkdown(
+      baseDoc,
+      'pi',
+      { name: 'demo', description: '新描述', own: { model: 'Alibaba/new' } },
+      'new body',
+    )
+    const fm = parseFm(md)
+    expect(fm.pi.model).toBe('Alibaba/new')
+    expect(fm.pi.inheritSkills).toBe(true)
+    expect(fm.pi.fallbackModels).toEqual(['Alibaba/glm-5.2-fast-preview', 'Alibaba/glm-5.1'])
+    expect(fm.claude).toEqual({ model: 'sonnet', tools: 'Read' })
+    expect(fm.description).toBe('新描述')
+    expect(md).toContain('new body')
+  })
+
+  it('claude 侧写入只改 claude 块，pi 块保留', () => {
+    const md = buildSubAgentMarkdown(
+      baseDoc,
+      'claude',
+      { name: 'demo', description: '描述', own: { model: 'opus' } },
+      'body',
+    )
+    const fm = parseFm(md)
+    expect(fm.claude.model).toBe('opus')
+    expect(fm.pi.model).toBe('Alibaba/old')
+    expect(fm.pi.fallbackModels).toHaveLength(2)
+  })
+
+  it('扁平存量在 pi 侧写回后仍保持扁平', () => {
+    const flat = { name: 'demo', description: 'd', model: 'Alibaba/old', color: 'blue' }
+    const md = buildSubAgentMarkdown(flat, 'pi', { name: 'demo', description: 'd', own: { model: 'Alibaba/new' } }, 'b')
+    const fm = parseFm(md)
+    expect(fm.model).toBe('Alibaba/new')
+    expect(fm.pi).toBeUndefined()
+    expect(fm.claude).toBeUndefined()
+  })
+
+  it('扁平存量在 claude 侧写回不污染 pi 字段', () => {
+    const flat = { name: 'demo', description: 'd', model: 'Alibaba/old', color: 'blue' }
+    const md = buildSubAgentMarkdown(flat, 'claude', { name: 'demo', description: 'd', own: { model: 'opus' } }, 'b')
+    const fm = parseFm(md)
+    expect(fm.model).toBe('Alibaba/old')
+    expect(fm.pi).toBeUndefined()
+  })
+
+  it('嵌套文档写入时保留未知顶层键', () => {
+    const withExtra = { ...baseDoc, version: 2 }
+    const md = buildSubAgentMarkdown(
+      withExtra,
+      'pi',
+      { name: 'demo', description: '描述', own: { model: 'Alibaba/new' } },
+      'body',
+    )
+    const fm = parseFm(md)
+    expect(fm.version).toBe(2)
+    expect(fm.pi.model).toBe('Alibaba/new')
+    expect(fm.claude).toEqual({ model: 'sonnet', tools: 'Read' })
+  })
+})
+
+describe('generateSubAgentMarkdown', () => {
+  const edited = { name: 'demo', description: '描述', model: 'Alibaba/x', color: 'red' }
+
+  function parseFm(md: string): Record<string, any> {
+    const m = md.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+    if (!m) throw new Error('invalid markdown')
+    return parseDocument(m[1]).toJS() as Record<string, any>
+  }
+
+  function bodyOf(md: string): string {
+    const m = md.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+    if (!m) throw new Error('invalid markdown')
+    return m[2]
+  }
+
+  it('claude 侧新建：生成 claude 块且含 model 与 color', () => {
+    const md = generateSubAgentMarkdown(edited, undefined, '正文', false)
+    const fm = parseFm(md)
+    expect(fm.claude).toBeDefined()
+    expect(fm.claude.model).toBe('Alibaba/x')
+    expect(fm.claude.color).toBe('red')
+    expect(fm.pi).toBeUndefined()
+  })
+
+  it('pi 侧新建：生成 pi 块且含 model，不写 color', () => {
+    const md = generateSubAgentMarkdown(edited, undefined, '正文', true)
+    const fm = parseFm(md)
+    expect(fm.pi).toBeDefined()
+    expect(fm.pi.model).toBe('Alibaba/x')
+    expect(fm.pi.color).toBeUndefined()
+    expect(fm.claude).toBeUndefined()
+  })
+
+  it('空对象基座等同于新建', () => {
+    const md = generateSubAgentMarkdown(edited, {}, '正文', false)
+    const fm = parseFm(md)
+    expect(fm.claude).toBeDefined()
+    expect(fm.claude.model).toBe('Alibaba/x')
+  })
+
+  it('空行往返稳定：body 以换行开头时反复保存不累积空行', () => {
+    const raw = {
+      name: 'demo',
+      description: '描述',
+      pi: { model: 'Alibaba/old' },
+    }
+    const md1 = generateSubAgentMarkdown(edited, raw, '\n正文', true)
+    const body1 = bodyOf(md1)
+    const md2 = generateSubAgentMarkdown(edited, raw, body1, true)
+
+    expect(md2).toBe(md1)
+    expect(bodyOf(md1)).toBe('\n正文')
+    expect(md1).not.toContain('---\n\n\n')
+  })
+
+  it('扁平存量 + claude 侧：不写入任何侧专有字段', () => {
+    const flat = { name: 'demo', description: '旧描述', model: 'Alibaba/old', color: 'blue' }
+    const md = generateSubAgentMarkdown(edited, flat, '正文', false)
+    const fm = parseFm(md)
+
+    expect(fm.model).toBe('Alibaba/old')
+    expect(fm.color).toBe('blue')
+    expect(fm.description).toBe('描述')
+    expect(fm.pi).toBeUndefined()
+    expect(fm.claude).toBeUndefined()
+  })
+
+  it('嵌套文档 + claude 侧：pi 块原样保留（含数组字段）', () => {
+    const raw = {
+      name: 'demo',
+      description: '描述',
+      pi: {
+        model: 'Alibaba/old',
+        fallbackModels: ['Alibaba/glm-5.2-fast-preview', 'Alibaba/glm-5.1'],
+        inheritSkills: true,
+      },
+      claude: { model: 'sonnet', tools: 'Read' },
+    }
+    const md = generateSubAgentMarkdown(edited, raw, '正文', false)
+    const fm = parseFm(md)
+
+    expect(fm.pi).toEqual({
+      model: 'Alibaba/old',
+      fallbackModels: ['Alibaba/glm-5.2-fast-preview', 'Alibaba/glm-5.1'],
+      inheritSkills: true,
+    })
+    expect(fm.claude.model).toBe('Alibaba/x')
+    expect(fm.claude.tools).toBe('Read')
+  })
+})

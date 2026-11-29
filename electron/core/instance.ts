@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 
 import { Flow, fromFile, startNode, node as getNode } from './model'
+import { assetDir } from './paths'
 import {
   Limits, ProcessFile, ProcessState, Status,
   genInvokeId, logTrace, TraceLogEntry, defaultLimits, formatLocalTime,
@@ -14,7 +15,7 @@ export function create(
   input?: string,
   limits: Limits = defaultLimits(),
 ): string {
-  const wfDir = path.join(root, '.workflows', workflow)
+  const wfDir = path.join(assetDir(root, 'workflows'), workflow)
   const flowPath = path.join(wfDir, 'meta-data', 'flow.json')
   const flow = fromFile(flowPath)
 

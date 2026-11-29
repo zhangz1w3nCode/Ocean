@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
+import { assetDir, resolveAssetRef } from './paths'
 import { Flow, Node, node as getNode, startNode, fromFile } from './model'
 import { Graph } from './graph'
 import {
@@ -21,7 +22,7 @@ import {
 // ---------------------------------------------------------------------------
 
 function instanceDir(root: string, workflow: string, instanceId: string): string {
-  return path.join(root, '.workflows', workflow, 'instance', instanceId)
+  return path.join(assetDir(root, 'workflows'), workflow, 'instance', instanceId)
 }
 
 // 实例运行期一律读实例目录下的 flow.json 快照（创建实例时冻结），
@@ -36,7 +37,7 @@ function loadFlow(root: string, workflow: string, instanceId: string): Flow {
       console.error(`警告：实例快照不可用，回退源工作流定义（${snapshot}）：${e.message}`)
     }
   }
-  return fromFile(path.join(root, '.workflows', workflow, 'meta-data', 'flow.json'))
+  return fromFile(path.join(assetDir(root, 'workflows'), workflow, 'meta-data', 'flow.json'))
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +318,7 @@ export function status(root: string, workflow: string, instanceId: string, json:
 // ---------------------------------------------------------------------------
 
 export function listWorkflows(root: string): string {
-  const base = path.join(root, '.workflows')
+  const base = assetDir(root, 'workflows')
   if (!fs.existsSync(base)) return ''
   const names: string[] = []
   for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
@@ -339,7 +340,7 @@ function instanceCellText(text: string): string {
 
 export function listInstances(root: string, workflowFilter?: string, keyword?: string): string {
   const rows: string[] = []
-  const base = path.join(root, '.workflows')
+  const base = assetDir(root, 'workflows')
   if (!fs.existsSync(base)) return ''
 
   const kws = (keyword || '')
@@ -442,7 +443,7 @@ function readNodeMd(root: string, node: Node): string {
   if (!refPath) {
     return `节点 ${node.data.label} 缺少 nodeRefPath`
   }
-  const full = path.join(root, refPath)
+  const full = resolveAssetRef(root, refPath)
   let raw: string
   try {
     raw = fs.readFileSync(full, 'utf-8')
@@ -476,7 +477,7 @@ function stripFrontmatter(content: string): string {
 // ---------------------------------------------------------------------------
 
 export function instanceWorkflow(root: string, instanceId: string): string {
-  const base = path.join(root, '.workflows')
+  const base = assetDir(root, 'workflows')
   if (!fs.existsSync(base)) throw new Error(`实例不存在: ${instanceId}`)
 
   function walkDir(dir: string, depth: number): string | undefined {
@@ -502,26 +503,50 @@ export function instanceWorkflow(root: string, instanceId: string): string {
 // resolve_root (from main.rs)
 // ---------------------------------------------------------------------------
 
+/**
+ * 判定目录是否为 Ocean 项目根：存在 `.ocean` 目录即可，不要求特定资产子目录。
+ *
+ * `$HOME/.ocean` 是全局配置目录（存放 cli-root 等），不是项目资产根，必须排除；
+ * 否则在 `~/` 下任意子目录执行 CLI 都会把 HOME 误认为项目根。
+ */
+function isProjectRoot(dir: string): boolean {
+  if (!fs.existsSync(path.join(dir, '.ocean'))) return false
+  const home = process.env.HOME || ''
+  if (home) {
+    try {
+      if (fs.realpathSync(dir) === fs.realpathSync(home)) return false
+    } catch {
+      // 路径不可解析时按非项目根处理
+    }
+  }
+  return true
+}
+
 export function resolveRoot(explicit?: string): string {
   if (explicit) return explicit
-  let cwd = process.cwd()
+
+  // CLI 默认操作**当前执行位置**：从 cwd 向上找第一个 Ocean 项目根。
+  // 以前只认 `.ocean/workflows`，导致「只有知识库、没有工作流」的项目在 cwd 下也被认定失败，
+  // 静默回退到 ~/.ocean/cli-root 指向的另一个项目，造成读写落到别的项目上。
+  let dir = process.cwd()
   while (true) {
-    if (fs.existsSync(path.join(cwd, '.workflows'))) return cwd
-    const parent = path.dirname(cwd)
-    if (parent === cwd) break
-    cwd = parent
+    if (isProjectRoot(dir)) return dir
+    const parent = path.dirname(dir)
+    if (parent === dir) break
+    dir = parent
   }
-  // cwd 向上找不到 .workflows/ 时，回退到 ~/.ocean/cli-root（Ocean 当前打开的项目）
+
+  // cwd 向上找不到时，回退到 ~/.ocean/cli-root（Ocean 当前打开的项目）
   try {
     const home = process.env.HOME || ''
     if (home) {
       const cliRoot = fs.readFileSync(path.join(home, '.ocean', 'cli-root'), 'utf-8').trim()
-      if (cliRoot && fs.existsSync(path.join(cliRoot, '.workflows'))) return cliRoot
+      if (cliRoot && isProjectRoot(cliRoot)) return cliRoot
     }
   } catch {
     // 忽略
   }
-  throw new Error('未找到 .workflows 目录，请用 --root 指定项目根')
+  throw new Error('未找到 .ocean 目录，请用 --root 指定项目根')
 }
 
 // ---------------------------------------------------------------------------

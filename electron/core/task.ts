@@ -5,16 +5,17 @@
 // renderer 直连后 store 侧裸消费会 unhandled rejection，这是 PR#112 审核实测复现过的静默故障面。
 //
 // 数据格式与状态机语义自 electron/core/taskStore.cjs 原样平移（迁移基线探针 2026-10-29 实测录制）：
-//   .tasks/{task-name}/TASK.md           — YAML frontmatter 记录元信息，正文为任务内容
-//   .tasks/{task-name}/context/*.md      — 任务上下文（多个独立 markdown 文件）
-//   .tasks/{task-name}/trace/trace.jsonl — 操作记录与事件流（追加式紧凑 JSON 行）
-// 仅「直接包含 TASK.md 的一级子目录」视为任务，日期归档目录（.tasks/{YYYY-MM-DD}/）自动排除。
+//   .ocean/tasks/{task-name}/TASK.md           — YAML frontmatter 记录元信息，正文为任务内容
+//   .ocean/tasks/{task-name}/context/*.md      — 任务上下文（多个独立 markdown 文件）
+//   .ocean/tasks/{task-name}/trace/trace.jsonl — 操作记录与事件流（追加式紧凑 JSON 行）
+// 仅「直接包含 TASK.md 的一级子目录」视为任务，日期归档目录（.ocean/tasks/{YYYY-MM-DD}/）自动排除。
 // 状态机仅前进：等待处理 --(手动 或 处理人由空变有自动)--> 处理中 --(手动)--> 已完成 | 已取消；
 // 等待处理也可直接手动流转到终态；终态锁定；手动选择优先于自动规则。
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as YAML from 'yaml'
+import { assetDir } from './paths'
 
 export const TASK_STATUS_PENDING = '等待处理'
 export const TASK_STATUS_RUNNING = '处理中'
@@ -111,7 +112,7 @@ export interface TaskSearchOptions {
 export type TaskResult<T> = ({ success: true } & T) | { success: false; error: string }
 
 export function dir(root: string): string {
-  return path.join(root, '.tasks')
+  return assetDir(root, 'tasks')
 }
 
 function taskDir(root: string, name: string): string {
@@ -145,7 +146,7 @@ function sanitizeTaskName(name: unknown): string | null {
   const trimmed = name.trim()
   if (!trimmed || trimmed.length > 100) return null
   if (trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) return null
-  // '.' 会被 path.join 解析为 .tasks 本身：把 TASK.md/trace 写到任务库根级，形成 list 不可见但可读写的幽灵任务
+  // '.' 会被 path.join 解析为 .ocean/tasks 本身：把 TASK.md/trace 写到任务库根级，形成 list 不可见但可读写的幽灵任务
   if (trimmed === '.') return null
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(trimmed)) return null

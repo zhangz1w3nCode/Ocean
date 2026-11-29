@@ -1,9 +1,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { resolveAssetDir } from './executor'
+import { assetDir } from './paths'
 
 export function baseDir(root: string): string {
-  return path.join(root, resolveAssetDir(root), 'skills')
+  return assetDir(root, 'skills')
 }
 
 export function list(root: string): string[] {

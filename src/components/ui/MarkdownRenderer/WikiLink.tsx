@@ -22,14 +22,14 @@ export function extractDisplayName(path: string): string {
   // 清理可能存在的反引号
   const cleanedPath = path.replace(/^`+|`+$/g, '')
 
-  // 特殊处理：技能路径 {资产根目录}/skills/{name}/SKILL.md
-  if (cleanedPath.includes('/skills/')) {
-    const match = cleanedPath.match(/\/skills\/([^/]+)\/SKILL\.md$/i)
-    if (match) return match[1]
+  // 特殊处理：技能路径 {资产根目录}/skills/{name}/SKILL.md 或 skills/{name}/SKILL.md
+  if (cleanedPath.includes('/skills/') || cleanedPath.startsWith('skills/')) {
+    const match = cleanedPath.match(/(^|\/)skills\/([^/]+)\/SKILL\.md$/i)
+    if (match) return match[2]
   }
 
-  // 特殊处理：工作流路径 {资产根目录}/workflows/{name}/WORKFLOW.md 或 .workflows/{name}/WORKFLOW.md
-  if (cleanedPath.includes('/workflows/') || cleanedPath.includes('.workflows/')) {
+  // 特殊处理：工作流路径 {资产根目录}/workflows/{name}/WORKFLOW.md、.workflows/{name}/WORKFLOW.md 或 workflows/{name}/WORKFLOW.md
+  if (cleanedPath.includes('/workflows/') || cleanedPath.includes('.workflows/') || cleanedPath.startsWith('workflows/')) {
     const match = cleanedPath.match(/(^|[\/.])workflows\/([^/]+)\/WORKFLOW\.md$/i)
     if (match) return match[2]
   }
@@ -56,26 +56,29 @@ export function getReferenceType(
   path: string,
   pureNameAssetNames: PureNameAssetNames = {},
 ): { icon: string; color: string; bgColor: string } {
-  if (path.includes('/agents/')) {
+  // WikiLink 传入的 rawPath 可能带首尾反引号（如 [[`nodes/x.md`]]），
+  // 先清理再判定，否则去点前缀的 startsWith 匹配会失效。
+  const cleanPath = path.replace(/^`+|`+$/g, '')
+
+  if (path.includes('/agents/') || path.includes('.agents/') || cleanPath.startsWith('agents/')) {
     return { icon: '智能体', color: '#9333EA', bgColor: '#F3E8FF' } // 紫色
   }
-  if (path.includes('/nodes/') || path.includes('.nodes/')) {
+  if (path.includes('/nodes/') || path.includes('.nodes/') || cleanPath.startsWith('nodes/')) {
     return { icon: '节点', color: '#2563EB', bgColor: '#DBEAFE' } // 蓝色
   }
-  if (path.includes('/workflows/') || path.includes('.workflows/')) {
+  if (path.includes('/workflows/') || path.includes('.workflows/') || cleanPath.startsWith('workflows/')) {
     return { icon: '工作流', color: '#DC2626', bgColor: '#FEE2E2' } // 红色
   }
-  if (path.includes('/resources/') || path.includes('.resources/')) {
+  if (path.includes('/resources/') || path.includes('.resources/') || cleanPath.startsWith('resources/')) {
     return { icon: '资源', color: '#059669', bgColor: '#D1FAE5' } // 绿色
   }
-  if (path.includes('/skills/')) {
+  if (path.includes('/skills/') || cleanPath.startsWith('skills/')) {
     return { icon: '技能', color: '#7C3AED', bgColor: '#EDE9FE' } // 紫罗兰色
   }
-  if (path.includes('/knowledges/') || path.includes('.knowledges/')) {
+  if (path.includes('/knowledges/') || path.includes('.knowledges/') || cleanPath.startsWith('knowledges/')) {
     return { icon: '知识', color: '#2563EB', bgColor: '#DBEAFE' } // 蓝色
   }
   // 纯名称引用（无路径分隔符且无 .md 扩展名）：技能名优先，其次工作流名，均未知时兜底为技能
-  const cleanPath = path.replace(/^`+|`+$/g, '')
   if (!cleanPath.includes('/') && !cleanPath.match(/\.(?:md|mdx)$/)) {
     const { skillNames, workflowNames } = pureNameAssetNames
     if (skillNames?.includes(cleanPath)) {

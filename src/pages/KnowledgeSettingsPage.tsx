@@ -159,7 +159,7 @@ export const KnowledgeSettingsPage: FC = () => {
             <div className="text-sm font-medium text-macos-text">知识库 git 托管</div>
           </div>
           <div className="text-xs text-macos-text-tertiary mb-3">
-            将 .knowledges 作为独立 git 仓库托管，知识审核的 diff、历史版本与提交均基于该仓库，与项目仓库解耦
+            将 .ocean/knowledges 作为独立 git 仓库托管，知识审核的 diff、历史版本与提交均基于该仓库，与项目仓库解耦
           </div>
 
           {/* 状态显示 */}
@@ -179,7 +179,7 @@ export const KnowledgeSettingsPage: FC = () => {
                   </span>
                 )}
                 <span className="px-2 py-0.5 bg-gray-50 rounded font-mono text-macos-text-tertiary whitespace-nowrap">
-                  .knowledges/.git
+                  .ocean/knowledges/.git
                 </span>
                 {!hasCommits && (
                   <span className="text-macos-text-tertiary">（暂无提交，首次审核通过后生成）</span>

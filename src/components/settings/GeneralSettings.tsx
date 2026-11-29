@@ -52,7 +52,7 @@ description: Ocean CLI 工具。通过 ocean 命令完成完整的自循环：�
 
 ### 任务管理
 
-任务存于项目根 \`.tasks/\`（与桌面端任务库同一份存储与状态机；\`.tasks/{YYYY-MM-DD}/\` 日期目录不视为任务）。
+任务存于 \`.ocean/tasks/\`（与桌面端任务库同一份存储与状态机；\`.ocean/tasks/{YYYY-MM-DD}/\` 日期目录不视为任务）。
 
 | 命令 | 作用 |
 |------|------|
@@ -104,13 +104,13 @@ description: Ocean CLI 工具。通过 ocean 命令完成完整的自循环：�
 - 内容输入三选一: \`--content "短内容"\` / \`--content-file <path>\` / stdin（例外：ocean knowledge 与 ocean task 不适用）
 - ocean knowledge create: \`--summary\` 与 \`--tags\` 必填不可为空；正文仅能用 \`--content "$(cat 文件)"\` 传入；正文开头不得包含 YAML frontmatter
 - ocean knowledge update: \`--content\`/\`--summary\`/\`--tags\` 三项均可选（缺省保留原值），至少一项有效；正文仅 \`--content "$(cat 文件)"\` 且开头不得含 YAML frontmatter；update 后 status 回退 pending
-- ocean knowledge domain: domain 即知识所在文件夹（相对 .knowledges），create/update 知识时自动写入 YAML 头 domain 字段；\`domain list\` 树形表格展示全部 domain 层级（名称列含树形前缀，不含知识卡片，JSON 为完整路径数组）、\`domain list <name>\` 仅列其直接子 domain（表格显示名称本身，JSON 为完整路径数组，不递归）、\`domain create <name>\` 建文件夹、\`domain search <keyword>\` 匹配名称、\`domain update <old> <new>\` 重命名并同步下属知识 domain 字段
+- ocean knowledge domain: domain 即知识所在文件夹（相对 .ocean/knowledges），create/update 知识时自动写入 YAML 头 domain 字段；\`domain list\` 树形表格展示全部 domain 层级（名称列含树形前缀，不含知识卡片，JSON 为完整路径数组）、\`domain list <name>\` 仅列其直接子 domain（表格显示名称本身，JSON 为完整路径数组，不递归）、\`domain create <name>\` 建文件夹、\`domain search <keyword>\` 匹配名称、\`domain update <old> <new>\` 重命名并同步下属知识 domain 字段
 - ocean task create/update/context save: 任务内容与上下文内容仅能用 \`--content "$(cat 文件)"\` 传入（禁用 --content-file / stdin，正文开头不得包含 YAML frontmatter）
 - ocean task update: \`--content\`/\`--handler\`/\`--repo\`/\`--tags\`/\`--related\` 未提供则保留原值；显式清空用 \`--no-handler\`/\`--no-repo\`/\`--no-tags\`/\`--no-related\`（数组 flag 逗号分隔，如 \`--repo Ocean,pi-agent\`）
 - ocean task 状态机（仅前进，终态锁定）: 等待处理 → 处理中 → 已完成|已取消；等待处理也可直接进终态；等待处理 → 处理中 必须已有处理人（本次 \`--handler\` 指定即自动流转，无需再加 \`--status\`）
 - ocean task 检索分工: \`list --keyword\` 只搜摘要字段（同桌面端），正文/上下文正文检索用 \`search\`
 - \`ocean workflow doctor\` 检查 10 项完整性（非空/起始/结束/出边/入边/孤立/分支/可达/边引用/文件引用）
-- asset/skill 目录随 assetRoot（.pi 或 .claude）自动变化，agent 不需手动判断
+- agents/skills 固定存于 \`.ocean/agents\`、\`.ocean/skills\`，不随资产来源设置变化；资产来源（pi 或 claude）只决定 agent frontmatter 的写入分侧
 `
 
 export const GeneralSettings: FC = () => {

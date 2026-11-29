@@ -451,7 +451,7 @@ search flag:
   --context N                   命中上下文行数（默认 2）
 
 domain 说明:
-  domain = 知识所在文件夹（相对 .knowledges）；create/update 知识时
+  domain = 知识所在文件夹（相对 .ocean/knowledges）；create/update 知识时
   自动写入 YAML 头的 domain 字段，顶层知识无 domain
   domain list 全景树形展示全部 domain（不含知识卡片）
   domain list <name> 仅列出其直接子 domain 名称`)
@@ -482,10 +482,14 @@ domain 说明:
 
 子命令:
   list                          列出所有智能体
-  read <name>                  读取智能体内容
+  read <name>                  读取智能体（按当前资产来源展示：公共的 name/description/正文 + 该侧专有字段）
   create <name>                创建智能体
   update <name>                更新智能体
   delete <name>                删除智能体
+
+说明：同一份 md 文件同时承载两侧配置，展示哪些字段取决于当前资产来源
+      （ocean config asset-root）。pi 侧只看 pi 块，claude 侧只看 claude 块，
+      扁平存量文件在 claude 侧不展示专有字段——写入与读取保持对称。
 
 常用 flag:
   --description <text>         智能体描述
@@ -560,7 +564,7 @@ flag:
   --related <n1,n2>            关联任务（逗号分隔，仅收录已存在的任务）
   --context <text>             初始上下文内容（写入 context/{--context-folder}/初始上下文.md）
   --context-folder <name>      初始上下文所在文件夹（传 --context 时必填）
-  --workflow <name>            绑定 Ocean 工作流（可选，必须是 .workflows/ 下已存在的工作流）
+  --workflow <name>            绑定 Ocean 工作流（可选，必须是 .ocean/workflows/ 下已存在的工作流）
   --workflow-instance <id>     绑定工作流实例（可选，必须属于所绑定工作流；不可脱离工作流单独指定）
 
 初始状态固定为「等待处理」（与桌面端一致）${common}`)
@@ -580,7 +584,7 @@ flag（未提供的字段保留原值）:
   --related-codebases <r1,r2>  关联仓库（逗号分隔 可使用ocean codebases list查看可用仓库）
   --tags <t1,t2>               标签（逗号分隔）
   --related <n1,n2>            关联任务（逗号分隔）
-  --workflow <name>            绑定 Ocean 工作流（必须是 .workflows/ 下已存在的工作流）
+  --workflow <name>            绑定 Ocean 工作流（必须是 .ocean/workflows/ 下已存在的工作流）
   --workflow-instance <id>     绑定工作流实例（必须属于所绑定工作流）
   --status <状态>             推进状态（等待处理|处理中|已完成|已取消）
 
@@ -647,8 +651,8 @@ flag:
 
 用法: ocean task <subcommand> [positional...] [--flags...]
 
-数据与语义：任务存在当前项目根目录的 .tasks/ 下，与桌面端同一份存储、同一个状态机
-（.tasks/{name}/TASK.md + context/*.md + trace/trace.jsonl；.tasks/{YYYY-MM-DD}/ 日期目录不视为任务）
+数据与语义：任务存在 .ocean/tasks/ 下，与桌面端同一份存储、同一个状态机
+（.ocean/tasks/{name}/TASK.md + context/*.md + trace/trace.jsonl；.ocean/tasks/{YYYY-MM-DD}/ 日期目录不视为任务）
 
 子命令:
   list                          列出任务（按更新时间倒序）
@@ -696,7 +700,7 @@ flag:
   --content-file <path>        update 长内容指向文件
   stdin                        update 管道输入（三选一）
 
-存储: .codebases/{name}/（README.md）`)
+存储: .ocean/codebases/{name}/（README.md）`)
       break
     case 'config':
       out(`ocean config — 配置管理
@@ -1069,6 +1073,9 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     }
     case 'doctor': {
       const name = args.positional[0]
+      // 不传工作流名时 doctor 内部会在 path.join 处抛裸 TypeError（"The \"path\" argument
+      // must be of type string"），用户看不到该传什么。提前转成用法错误。
+      if (!name) throw new UsageError('workflow doctor 需要指定工作流名称：ocean workflow doctor <工作流名>（可用 ocean workflow list 查看）')
       const json = args.flags.json === true
       printMarkdownTable(wfGraph.doctor(root, name, json))
       break
@@ -1448,7 +1455,53 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     case 'read': {
       const name = args.positional[0]
-      args.flags.json ? printJson({ content: stripFrontmatter(agentCrud.read(root, name)) }) : out(stripFrontmatter(agentCrud.read(root, name)))
+      // 与桌面端对齐：agent 是同一份 md 文件，但展示的字段随当前资产来源变化——
+      // 公共部分只有 name/description/正文，其余是该侧专有字段（model/color/tools 等）。
+      // 读哪一侧就只展示哪一侧，不把另一侧的字段泄露过来。
+      const view = agentCrud.readComposed(root, name)
+      const side = agentCrud.currentSide(root)
+      const body = view.body.trim()
+
+      if (args.flags.json) {
+        // own 在前、结构字段在后：侧块里若出现 name/description/side/nested/content
+        // 这类同名键，一律以文件结构为准，不能让它们静默篡改元信息。
+        printJson({
+          ...view.own,
+          name: view.shared.name ?? null,
+          description: view.shared.description ?? null,
+          side,
+          nested: view.nested,
+          content: body,
+        })
+        break
+      }
+
+      const LABELS: Record<string, string> = {
+        model: '模型',
+        color: '颜色',
+        tools: '工具',
+        systemPromptMode: '系统提示模式',
+        inheritProjectContext: '继承项目上下文',
+        inheritSkills: '继承技能',
+      }
+      const ORDER = ['model', 'color', 'tools', 'systemPromptMode', 'inheritProjectContext', 'inheritSkills']
+      const ownKeys = Object.keys(view.own)
+      const known = ORDER.filter((k) => ownKeys.includes(k))
+      const unknown = ownKeys.filter((k) => !ORDER.includes(k)).sort()
+
+      const rows: string[][] = [
+        ['名称', String(view.shared.name ?? '-')],
+        ['描述', String(view.shared.description ?? '-')],
+        ['资产来源', side],
+      ]
+      for (const k of [...known, ...unknown]) {
+        const v = view.own[k]
+        rows.push([LABELS[k] || k, v === undefined || v === null || v === '' ? '-' : String(v)])
+      }
+
+      printDataTable(['字段', '值'], rows)
+      rawOut('')
+      out(body || '（无正文内容）')
       break
     }
     case 'create': {

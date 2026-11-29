@@ -5,6 +5,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as taskCore from '../../core/task'
+import { assetDir } from '../../core/paths'
 import type { TaskSummary, TaskDetail, TaskWritePayload, TaskContextPayload, TaskSearchResult } from '../../core/task'
 import * as codebaseCore from '../../core/codebases'
 import { UsageError, printAction, printJson, printDataTable, rawOut, out } from './common'
@@ -98,7 +99,7 @@ export function filterTasks(tasks: TaskSummary[], status?: string, keyword?: str
   })
 }
 
-// 关联代码库校验：CLI 是自由输入面，传入的代码库名必须是当前项目 .codebases/ 下
+// 关联代码库校验：CLI 是自由输入面，传入的代码库名必须是当前项目 .ocean/codebases/ 下
 // 真实存在的（GUI 为选择模式天然满足）；不存在的直接拦截为用法错误
 async function validateRelatedCodebases(root: string, names: string[]): Promise<void> {
   if (!names.length) return
@@ -130,7 +131,7 @@ function validateWorkflowBinding(root: string, workflow: string | undefined, ins
     if (inst) throw new UsageError('绑定工作流实例时必须同时指定 --workflow <工作流名称>')
     return
   }
-  const wfDir = path.join(root, '.workflows', wf)
+  const wfDir = path.join(assetDir(root, 'workflows'), wf)
   if (!fs.existsSync(wfDir) || !fs.statSync(wfDir).isDirectory()) {
     throw new UsageError(`工作流不存在: ${wf}（可用 ocean workflow list 查看可用工作流）`)
   }

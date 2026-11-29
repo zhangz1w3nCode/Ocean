@@ -146,10 +146,10 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
     if (!node) return ''
     if (node.type === 'business') {
       const nodeName = node.data?.nodeDefName || node.data?.label || node.id
-      return `.nodes/${nodeName}.md`
+      return `nodes/${nodeName}.md`
     } else if (node.type === 'local') {
       const nodeName = node.data?.localNodeName || node.data?.label || node.id
-      return `.workflows/${workflow.name}/nodes/${nodeName}.md`
+      return `workflows/${workflow.name}/nodes/${nodeName}.md`
     } else if (node.type === 'process') {
       return node.data?.content || ''
     }

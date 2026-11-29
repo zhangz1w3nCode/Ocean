@@ -3,7 +3,8 @@
 import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload } from '../types'
 import { generateWorkflowMdContent } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
-import { parse, stringify, Document, isMap, isScalar, isSeq } from 'yaml'
+import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
+import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -45,7 +46,7 @@ declare global {
       subscribeInstanceDetail: (workflowName: string, instanceId: string) => Promise<{ success: boolean; detail?: any; error?: string }>
       unsubscribeInstanceDetail: () => Promise<{ success: boolean }>
       onInstanceDetailDelta: (callback: (delta: Record<string, any>) => void) => () => void
-      // 任务管理（存储在项目根 .tasks/ 目录）
+      // 任务管理（存储在 .ocean/tasks/ 目录）
       listTasks: () => Promise<{ success: boolean; tasks?: TaskSummary[]; error?: string }>
       readTaskDetail: (taskName: string) => Promise<{ success: boolean; detail?: TaskDetail; error?: string }>
       createTask: (payload: CreateTaskPayload) => Promise<{ success: boolean; task?: TaskSummary; error?: string }>
@@ -66,7 +67,7 @@ declare global {
       loadResourceFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteResourceFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllResourceFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
-      // 智能体文件相关（Markdown 格式，存储在 agents 目录）
+      // 智能体文件相关（Markdown 格式，存储在 .ocean/agents/ 目录）
       saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
       loadAgentFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteAgentFile: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -86,7 +87,7 @@ declare global {
       knowledgeGitRollback: (name: string) => Promise<{ success: boolean; action?: 'restored' | 'deleted'; error?: string }>
       loadKnowledgeGitConfig: () => Promise<{ success: boolean; config?: KnowledgeGitConfig | null; error?: string }>
       saveKnowledgeGitConfig: (config: KnowledgeGitConfig) => Promise<{ success: boolean; error?: string }>
-      // 技能文件相关（目录结构，存储在 skills 目录）
+      // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; error?: string }>
       saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
@@ -507,12 +508,12 @@ const buildWorkflowStages = (nodes: any[], edges: any[], workflowName: string): 
 
     if (targetNode.type === 'business') {
       // 业务节点：始终引用节点文件路径（使用相对路径）
-      branch.nodeRef = `.nodes/${targetNode.data?.nodeDefName || targetNode.data?.label}.md`
+      branch.nodeRef = `nodes/${targetNode.data?.nodeDefName || targetNode.data?.label}.md`
       branch.nodeName = targetNode.data?.nodeDefName || targetNode.data?.label
     } else if (targetNode.type === 'local') {
       // 局部节点：引用工作流nodes目录下的文件（使用相对路径）
       const localNodeName = targetNode.data?.localNodeName || targetNode.data?.label
-      branch.nodeRef = `.workflows/${workflowName}/nodes/${localNodeName}.md`
+      branch.nodeRef = `workflows/${workflowName}/nodes/${localNodeName}.md`
       branch.nodeName = localNodeName
     } else if (targetNode.type === 'process') {
       // 处理节点：直接存储节点内容（不引用节点文件）
@@ -620,12 +621,12 @@ const buildWorkflowStages = (nodes: any[], edges: any[], workflowName: string): 
       stage.condition = node.data?.condition
     } else if (node.type === 'business') {
       // 业务节点：始终引用节点文件路径（使用相对路径）
-      stage.nodeRef = `.nodes/${node.data?.nodeDefName || node.data?.label}.md`
+      stage.nodeRef = `nodes/${node.data?.nodeDefName || node.data?.label}.md`
       stage.nodeName = node.data?.nodeDefName || node.data?.label
     } else if (node.type === 'local') {
       // 局部节点：引用工作流nodes目录下的文件（使用相对路径）
       const localNodeName = node.data?.localNodeName || node.data?.label
-      stage.nodeRef = `.workflows/${workflowName}/nodes/${localNodeName}.md`
+      stage.nodeRef = `workflows/${workflowName}/nodes/${localNodeName}.md`
       stage.nodeName = localNodeName
     } else if (node.type === 'process') {
       // 处理节点：直接存储节点内容（不引用节点文件）
@@ -1080,7 +1081,7 @@ export const generateFlowJson = (nodes: any[], edges: any[]): string => {
       // 删除content字段，改为引用路径
       delete cleanNode.data.content
       // 添加节点引用路径
-      cleanNode.data.nodeRefPath = `.nodes/${node.data.nodeDefName}.md`
+      cleanNode.data.nodeRefPath = `nodes/${node.data.nodeDefName}.md`
     }
 
     return cleanNode
@@ -1847,31 +1848,7 @@ const parseSubAgentFrontmatter = (content: string): { metadata: Record<string, a
   return { metadata: {}, body: content }
 }
 
-// 生成 sub-agent Markdown（以原始 frontmatter 为基础，只更新被编辑的字段，不覆盖其他 key）
-const generateSubAgentMarkdown = (
-  edited: { name: string; description: string; model: string; color: string },
-  rawFrontmatter: Record<string, any> | undefined,
-  content: string,
-  isPi: boolean
-): string => {
-  const frontmatter: Record<string, any> = { ...(rawFrontmatter || {}) }
-
-  // 只更新被编辑的字段
-  frontmatter.name = edited.name
-  frontmatter.description = edited.description
-  frontmatter.model = edited.model
-
-  // color：Claude 格式为必有字段（新建默认 blue）；Pi 格式不主动写，仅原有才更新
-  if (isPi) {
-    if ('color' in frontmatter) {
-      frontmatter.color = edited.color
-    }
-  } else {
-    frontmatter.color = edited.color || 'blue'
-  }
-
-  return `---\n${stringify(frontmatter).trim()}\n---\n${content}`
-}
+// 生成 sub-agent Markdown：实现已移至 ./subAgentView（纯函数，可单测）
 
 // 保存智能体文件列表（每个智能体保存为独立的 Markdown 文件）
 export const saveAgentFilesToLocal = async (agents: any[]): Promise<boolean> => {
@@ -1950,6 +1927,9 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
 
     if (result.success && result.files) {
       const agents: any[] = []
+      const freshRoot = await window.electronAPI!.loadAssetRoot()
+      const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
+      const side: Side = isPi ? 'pi' : 'claude'
 
       for (const fileName of result.files) {
         const agentName = fileName.replace(/\.md$/, '')
@@ -1957,13 +1937,14 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
         if (contentResult.success && contentResult.content) {
           const { metadata, body } = parseSubAgentFrontmatter(contentResult.content)
 
+          const view = composeAgentView(metadata, side)
           agents.push({
             id: `agent-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            name: metadata.name || agentName,
+            name: (view.shared.name as string) || agentName,
             type: 'sub-agent',
-            description: metadata.description || '',
-            model: metadata.model || 'haiku',
-            color: metadata.color || 'blue',
+            description: (view.shared.description as string) || '',
+            model: (view.own.model as string) || 'haiku',
+            color: (view.own.color as string) || 'blue',
             rawFrontmatter: metadata,
             content: body,
             createdAt: contentResult.mtime || new Date().toISOString(),
@@ -2391,7 +2372,7 @@ export const saveKnowledgeRawFile = async (
   }
 }
 
-// 列出知识库子目录树（项目根 .knowledges/ 下）
+// 列出知识库子目录树（.ocean/knowledges/ 下）
 export const listKnowledgeFoldersFromLocal = async (): Promise<KnowledgeFolder[]> => {
   if (!isElectron()) return []
   try {
@@ -2419,7 +2400,7 @@ export const loadKnowledgeBaseline = async (
   }
 }
 
-// ===== 知识库独立 git 仓库操作（.knowledges 自身仓库） =====
+// ===== 知识库独立 git 仓库操作（.ocean/knowledges 自身仓库） =====
 
 export interface KnowledgeGitCommit {
   hash: string
@@ -2436,7 +2417,7 @@ export interface KnowledgeGitStatus {
   branchError?: string
 }
 
-// 查询 .knowledges 是否已开启 git 托管
+// 查询 .ocean/knowledges 是否已开启 git 托管
 export const loadKnowledgeGitStatus = async (): Promise<KnowledgeGitStatus> => {
   if (!isElectron()) return { managed: false, branch: null, hasCommits: false }
   try {
@@ -2453,7 +2434,7 @@ export const loadKnowledgeGitStatus = async (): Promise<KnowledgeGitStatus> => {
   }
 }
 
-// 开启 .knowledges git 托管（init + 现有知识初始基线提交）
+// 开启 .ocean/knowledges git 托管（init + 现有知识初始基线提交）
 export const initKnowledgeGit = async (): Promise<{ success: boolean; error?: string }> => {
   if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
   try {
@@ -2489,7 +2470,7 @@ export const loadKnowledgeGitShow = async (filepath: string, rev: string): Promi
   }
 }
 
-// 提交知识文件到 .knowledges 的 main 分支
+// 提交知识文件到 .ocean/knowledges 的 main 分支
 export const commitKnowledgeGit = async (
   filepath: string,
   message: string,
@@ -4271,13 +4252,17 @@ export const loadSingleAgentFileFromLocal = async (agentName: string): Promise<a
     const contentResult = await window.electronAPI!.loadAgentFile(agentName)
     if (!contentResult.success || !contentResult.content) return null
     const { metadata, body } = parseSubAgentFrontmatter(contentResult.content)
+    const freshRoot = await window.electronAPI!.loadAssetRoot()
+    const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
+    const side: Side = isPi ? 'pi' : 'claude'
+    const view = composeAgentView(metadata, side)
     return {
       id: `agent-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      name: metadata.name || agentName,
+      name: (view.shared.name as string) || agentName,
       type: 'sub-agent',
-      description: metadata.description || '',
-      model: metadata.model || 'haiku',
-      color: metadata.color || 'blue',
+      description: (view.shared.description as string) || '',
+      model: (view.own.model as string) || 'haiku',
+      color: (view.own.color as string) || 'blue',
       rawFrontmatter: metadata,
       content: body,
       createdAt: contentResult.mtime || new Date().toISOString(),
