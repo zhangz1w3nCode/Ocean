@@ -15,6 +15,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as YAML from 'yaml'
+import { assetDir } from './paths'
 
 export const TASK_STATUS_PENDING = '等待处理'
 export const TASK_STATUS_RUNNING = '处理中'
@@ -111,7 +112,7 @@ export interface TaskSearchOptions {
 export type TaskResult<T> = ({ success: true } & T) | { success: false; error: string }
 
 export function dir(root: string): string {
-  return path.join(root, '.tasks')
+  return assetDir(root, 'tasks')
 }
 
 function taskDir(root: string, name: string): string {
