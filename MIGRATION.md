@@ -68,16 +68,73 @@ done
 
 搬完后进入应用确认各类资产列表非空。命令行可用 `ocean workflow doctor <工作流名>` 检查单个工作流完整性（注意需要传工作流名），或 `ocean workflow list` 先看能否列出工作流。
 
-## 不需要做的事（重要）
+## 引用写法也要统一
 
-**文件内部的引用字符串一个字都不用改。**
+**引用字符串里的点前缀也要去掉**，与目录名保持一致：
 
-- `flow.json` 里的 `nodeRefPath: ".nodes/xxx.md"` —— 保持原样
-- 知识卡片里的 `[[.knowledges/xxx]]` —— 保持原样
-- `.nodes` 里 `resource: [[`.resources/xxx.md`|标题]]` —— 保持原样
-- 技能里的路径说明 —— 保持原样
+```
+.nodes/xxx.md       →  nodes/xxx.md
+.knowledges/xxx.md  →  knowledges/xxx.md
+.resources/xxx.md   →  resources/xxx.md
+```
 
-Ocean 解析引用时会把带点（`.nodes/x`）和去点（`nodes/x`）两种写法都映射到 `.ocean/nodes/x`。这是本次迁移能不动存量数据的原因。
+**为什么要改**：Ocean 的解析器同时接受两种写法（`.nodes/x` 和 `nodes/x` 都映射到 `.ocean/nodes/x`），但两种写法并存会让数据产生歧义——看的人无法判断哪个是准的。统一成去点形式后，节点路径就是 `<资产类型>/<相对路径>`，只有一种读法。
+
+**需要改的**：
+
+- `flow.json` 里的 `nodeRefPath: ".nodes/xxx.md"` → `"nodes/xxx.md"`
+- 知识卡片里的 `[[.knowledges/xxx]]` → `[[knowledges/xxx]]`
+- `.nodes` 里 `resource: [[`.resources/xxx.md`|标题]]` → `resource: [[`resources/xxx.md`|标题]]`
+- 技能里的路径说明 `.knowledges/xxx` → `knowledges/xxx`
+
+**不需要改的**（历史存档，改了就失真）：
+
+- `.ocean/workflows/*/instance/` 下的实例执行记录
+- `.ocean/tasks/` 下的历史任务记录
+
+这些是「当时发生的事实」，保持原样。解析器仍能读它们。
+
+### 改写脚本
+
+在项目根执行（**先备份**，见上一节）：
+
+```bash
+python3 - <<'SCRIPT'
+import os, re, pathlib
+
+# 只改活跃资产目录；instance 历史记录不动，tasks 目录整个跳过
+TARGETS = ['.ocean/knowledges', '.ocean/nodes', '.ocean/resources',
+           '.ocean/codebases', '.ocean/skills', '.ocean/agents', '.ocean/workflows']
+PAT = re.compile(r'\.(knowledges|nodes|tasks|workflows|resources|codebases)/')
+
+changed = 0
+for base in TARGETS:
+    if not os.path.isdir(base):
+        continue
+    for root, _, files in os.walk(base):
+        rel = root.replace(os.sep, '/')
+        if '/instance/' in rel:
+            continue
+        for name in files:
+            if not name.endswith(('.md', '.json')):
+                continue
+            path = pathlib.Path(root, name)
+            try:
+                text = path.read_text(encoding='utf-8')
+            except (UnicodeDecodeError, OSError):
+                continue
+            new = PAT.sub(r'\1/', text)
+            if new != text:
+                path.write_text(new, encoding='utf-8')
+                changed += 1
+                print('改写', path)
+print('完成，共改写', changed, '个文件')
+SCRIPT
+```
+
+脚本只做三件事：找 `.<资产类型>/`、去掉那个点、跳过 `/instance/`。不会碰 `.pi/`、`.claude/`、`.git/`、`.ocean/` 这些其他点目录。
+
+**漏改也不会坏**：`resolveAssetRef` 继续兼容带点形式，所以即使某个文件被跳过，读取仍然正常。统一改写是为了消除歧义，不是修 bug。
 
 ## Agent 侧的影响
 
