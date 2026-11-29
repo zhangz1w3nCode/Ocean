@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Document } from 'yaml'
+import { parseDocument, Document } from 'yaml'
 import { resolveAssetDir } from './executor'
 
 export function dir(root: string): string {
@@ -87,48 +87,45 @@ export function update(root: string, name: string, content: string, opts?: {
 }): void {
   const filePath = path.join(dir(root), `${name}.md`)
   if (!fs.existsSync(filePath)) throw new Error(`智能体不存在: ${name}`)
+
   const raw = fs.readFileSync(filePath, 'utf-8')
-  const { fields } = parseFrontmatter(raw)
-  if (opts?.description !== undefined) fields.description = opts.description
-  if (opts?.model) fields.model = opts.model
-  if (opts?.color) fields.color = opts.color
-  if (opts?.tools !== undefined) fields.tools = opts.tools
-  if (opts?.systemPromptMode) fields.systemPromptMode = opts.systemPromptMode
-  if (opts?.inheritProjectContext !== undefined) fields.inheritProjectContext = String(opts.inheritProjectContext)
-  if (opts?.inheritSkills !== undefined) fields.inheritSkills = String(opts.inheritSkills)
-  const updated = buildFrontmatter(fields, content)
-  fs.writeFileSync(filePath, updated, 'utf-8')
+  const { fm } = splitRaw(raw)
+  if (fm === null) {
+    fs.writeFileSync(filePath, content, 'utf-8')
+    return
+  }
+
+  const doc = parseDocument(fm)
+  const obj = (doc.toJS() ?? {}) as Record<string, unknown>
+  const side = currentSide(root)
+
+  if (opts?.description !== undefined) doc.set('description', opts.description)
+
+  if (isNestedDoc(obj)) {
+    const setOwn = (key: string, value: unknown) => {
+      if (value !== undefined) doc.setIn([side, key], value)
+    }
+    setOwn('model', opts?.model)
+    setOwn('color', opts?.color)
+    setOwn('tools', opts?.tools)
+    setOwn('systemPromptMode', opts?.systemPromptMode)
+    setOwn('inheritProjectContext', opts?.inheritProjectContext)
+    setOwn('inheritSkills', opts?.inheritSkills)
+  } else if (side === 'pi') {
+    if (opts?.model) doc.set('model', opts.model)
+    if (opts?.color) doc.set('color', opts.color)
+    if (opts?.tools !== undefined) doc.set('tools', opts.tools)
+    if (opts?.systemPromptMode) doc.set('systemPromptMode', opts.systemPromptMode)
+    if (opts?.inheritProjectContext !== undefined) {
+      doc.set('inheritProjectContext', opts.inheritProjectContext)
+    }
+    if (opts?.inheritSkills !== undefined) doc.set('inheritSkills', opts.inheritSkills)
+  }
+
+  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${content}\n`, 'utf-8')
 }
 
 export function del(root: string, name: string): void {
   const filePath = path.join(dir(root), `${name}.md`)
   if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
-}
-
-// --- frontmatter helpers ---
-
-function parseFrontmatter(raw: string): { fields: Record<string, string>, body: string } {
-  const match = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
-  if (!match) return { fields: {}, body: raw }
-  const block = match[1]
-  const body = match[2] || ''
-  const fields: Record<string, string> = {}
-  for (const line of block.split('\n')) {
-    const idx = line.indexOf(':')
-    if (idx > 0) {
-      const key = line.substring(0, idx).trim()
-      const val = line.substring(idx + 1).trim()
-      if (key) fields[key] = val
-    }
-  }
-  return { fields, body }
-}
-
-function buildFrontmatter(fields: Record<string, string>, body: string): string {
-  let fm = '---\n'
-  for (const [key, val] of Object.entries(fields)) {
-    fm += `${key}: ${val}\n`
-  }
-  fm += `---\n\n${body}\n`
-  return fm
 }

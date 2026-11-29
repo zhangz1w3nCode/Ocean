@@ -69,3 +69,106 @@ describe('create', () => {
     expect(() => agent.create(root, 'demo', 'body', {})).toThrow('智能体已存在: demo')
   })
 })
+
+describe('update', () => {
+  const nestedPi = [
+    '---',
+    'name: demo',
+    'description: 原描述',
+    'pi:',
+    '  model: Alibaba/old',
+    '  color: blue',
+    '  fallbackModels:',
+    '    - Alibaba/glm-5.2-fast-preview',
+    '    - Alibaba/glm-5.1',
+    '  inheritSkills: true',
+    'claude:',
+    '  model: sonnet',
+    '  tools: Read, Grep',
+    '---',
+    '',
+    'old body',
+    '',
+  ].join('\n')
+
+  it('pi 侧更新只改 pi 块，claude 块原样保留', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'pi', 'demo', nestedPi)
+
+    agent.update(root, 'demo', 'new body', { model: 'Alibaba/new', description: '新描述' })
+
+    const raw = readAgent(root, 'pi', 'demo')
+    expect(raw).toContain('model: Alibaba/new')
+    expect(raw).toContain('description: 新描述')
+    expect(raw).toContain('model: sonnet')
+    expect(raw).toContain('tools: Read, Grep')
+    expect(raw).toContain('new body')
+  })
+
+  it('claude 侧更新只改 claude 块，pi 块原样保留', () => {
+    setSide(root, 'claude')
+    writeAgent(root, 'claude', 'demo', nestedPi)
+
+    agent.update(root, 'demo', 'body claude', { model: 'opus' })
+
+    const raw = readAgent(root, 'claude', 'demo')
+    expect(raw).toContain('model: opus')
+    expect(raw).toContain('model: Alibaba/old')
+    expect(raw).toContain('inheritSkills: true')
+  })
+
+  it('fallbackModels 数组在更新后完整保留（回归：旧扁平解析会丢失数组）', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'pi', 'demo', nestedPi)
+
+    agent.update(root, 'demo', 'body', { model: 'Alibaba/new' })
+
+    const raw = readAgent(root, 'pi', 'demo')
+    expect(raw).toContain('- Alibaba/glm-5.2-fast-preview')
+    expect(raw).toContain('- Alibaba/glm-5.1')
+  })
+
+  it('扁平存量文件在 pi 侧更新后仍保持扁平结构', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'pi', 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: Alibaba/old',
+      'color: blue',
+      '---',
+      '',
+      'old body',
+      '',
+    ].join('\n'))
+
+    agent.update(root, 'demo', 'new body', { model: 'Alibaba/new' })
+
+    const raw = readAgent(root, 'pi', 'demo')
+    expect(raw).toContain('model: Alibaba/new')
+    expect(raw).not.toContain('pi:')
+    expect(raw).toContain('new body')
+  })
+
+  it('扁平存量文件在 claude 侧更新不污染 pi 字段', () => {
+    setSide(root, 'claude')
+    writeAgent(root, 'claude', 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: Alibaba/old',
+      'color: blue',
+      '---',
+      '',
+      'old body',
+      '',
+    ].join('\n'))
+
+    agent.update(root, 'demo', 'body2', { model: 'opus' })
+
+    const raw = readAgent(root, 'claude', 'demo')
+    expect(raw).toContain('model: Alibaba/old')
+    expect(raw).not.toContain('model: opus')
+    expect(raw).toContain('body2')
+  })
+})
