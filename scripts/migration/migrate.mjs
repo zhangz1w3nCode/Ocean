@@ -93,6 +93,15 @@ function isDir(p) {
   }
 }
 
+/** 空目录：新版应用首次启动会由 init-project-dir 建出空目录，应允许接管，否则迁移永远卡在「目标已存在」 */
+function isEmptyDir(p) {
+  try {
+    return fs.statSync(p).isDirectory() && fs.readdirSync(p).length === 0
+  } catch {
+    return false
+  }
+}
+
 /** 统计目录内文件数，用于预览「搬了多少」 */
 function countFiles(dir) {
   let n = 0
@@ -123,16 +132,22 @@ function planMoves(root) {
 
     if (sources.length === 0) continue
 
-    if (isDir(dest)) {
-      skipped.push({ kind, dest, sources, reason: '目标已存在，跳过（请手动确认是否合并）' })
+    if (isDir(dest) && !isEmptyDir(dest)) {
+      skipped.push({ kind, dest, sources, reason: '目标已存在且有内容，跳过（请手动确认是否合并）' })
       continue
     }
 
-    // 双源并存（.pi/skills 与 .claude/skills 都在）：只搬第一个，另一个原地保留并提示
+    // 双源并存（.pi/skills 与 .claude/skills 都在）：只搬第一个，需提示第二个的去向
     const [primary, ...rest] = sources
-    moves.push({ kind, from: primary, to: dest, fileCount: countFiles(primary) })
+    moves.push({
+      kind,
+      from: primary,
+      to: dest,
+      fileCount: countFiles(primary),
+      replacesEmptyDir: isDir(dest) && isEmptyDir(dest),
+    })
     for (const r of rest) {
-      skipped.push({ kind, dest, sources: [r], reason: `与 ${primary} 并存，仅搬第一份；此份原地保留` })
+      skipped.push({ kind, dest, sources: [r], reason: `与 ${primary} 并存，仅搬第一份（${countFiles(r)} 个文件）；此份原地保留，需自行处理` })
     }
   }
 
@@ -148,6 +163,8 @@ function applyMoves(moves) {
   for (const m of moves) {
     try {
       fs.mkdirSync(path.dirname(m.to), { recursive: true })
+      // 空目录先移除，否则 rename 会因目标已存在而 ENOTEMPTY
+      if (m.replacesEmptyDir) fs.rmdirSync(m.to)
       fs.renameSync(m.from, m.to)
       done.push(m)
     } catch (err) {
@@ -257,7 +274,8 @@ function main() {
   if (moves.length > 0) {
     console.log(`搬家计划（${moves.length} 项）：`)
     for (const m of moves) {
-      console.log(`  ${rel(m.from)}  ->  ${rel(m.to)}   (${m.fileCount} 个文件)`)
+      const note = m.replacesEmptyDir ? '  (接管空目录)' : ''
+      console.log(`  ${rel(m.from)}  ->  ${rel(m.to)}   (${m.fileCount} 个文件)${note}`)
     }
     console.log('')
   }
