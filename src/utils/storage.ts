@@ -4,7 +4,7 @@ import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig,
 import { generateWorkflowMdContent } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
-import { buildSubAgentMarkdown, composeAgentView, type Side } from './subAgentView'
+import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -1848,39 +1848,7 @@ const parseSubAgentFrontmatter = (content: string): { metadata: Record<string, a
   return { metadata: {}, body: content }
 }
 
-// 生成 sub-agent Markdown（以原始 frontmatter 为基础，只更新被编辑的字段，不覆盖其他 key）
-// 公共内容只有 name/description/body；model、color、tools 等全部是侧专有字段
-const generateSubAgentMarkdown = (
-  edited: { name: string; description: string; model: string; color: string },
-  rawFrontmatter: Record<string, any> | undefined,
-  content: string,
-  isPi: boolean
-): string => {
-  const side: Side = isPi ? 'pi' : 'claude'
-  const own: Record<string, unknown> = { model: edited.model || 'haiku' }
-  if (side === 'pi') {
-    if (rawFrontmatter && 'color' in rawFrontmatter) own.color = edited.color
-  } else {
-    own.color = edited.color || 'blue'
-  }
-  // 归一化 body 前导换行：buildSubAgentMarkdown 固定输出 '---\n...\n---\n\n' 分隔，
-  // 而 parseSubAgentFrontmatter 会把紧随 '---\n' 的第一个 '\n' 算进 body，
-  // 不归一化会导致每次保存累积一个空行。
-  //
-  // 新建 agent（无原始 frontmatter）时预置嵌套基座：空基座会被 isNestedDoc 判为扁平，
-  // 而扁平分支只在 pi 侧写专有字段，导致 claude 侧新建时 model/color 丢失。
-  // 预置 [side] 块使新建一律生成嵌套格式，与 core 侧 create 行为一致。
-  const isNew = !rawFrontmatter || Object.keys(rawFrontmatter).length === 0
-  const base: Record<string, any> = isNew
-    ? { name: edited.name, description: edited.description, [side]: {} }
-    : rawFrontmatter!
-
-  return buildSubAgentMarkdown(base, side, {
-    name: edited.name,
-    description: edited.description,
-    own,
-  }, content.replace(/^\n+/, ''))
-}
+// 生成 sub-agent Markdown：实现已移至 ./subAgentView（纯函数，可单测）
 
 // 保存智能体文件列表（每个智能体保存为独立的 Markdown 文件）
 export const saveAgentFilesToLocal = async (agents: any[]): Promise<boolean> => {

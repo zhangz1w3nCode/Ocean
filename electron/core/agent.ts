@@ -150,10 +150,10 @@ export function update(root: string, name: string, content: string, opts?: {
     setOwn('inheritProjectContext', opts?.inheritProjectContext)
     setOwn('inheritSkills', opts?.inheritSkills)
   } else if (side === 'pi') {
-    if (opts?.model) doc.set('model', opts.model)
-    if (opts?.color) doc.set('color', opts.color)
+    if (opts?.model !== undefined) doc.set('model', opts.model)
+    if (opts?.color !== undefined) doc.set('color', opts.color)
     if (opts?.tools !== undefined) doc.set('tools', opts.tools)
-    if (opts?.systemPromptMode) doc.set('systemPromptMode', opts.systemPromptMode)
+    if (opts?.systemPromptMode !== undefined) doc.set('systemPromptMode', opts.systemPromptMode)
     if (opts?.inheritProjectContext !== undefined) {
       doc.set('inheritProjectContext', opts.inheritProjectContext)
     }
