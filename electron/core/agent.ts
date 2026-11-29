@@ -1,9 +1,32 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Document } from 'yaml'
 import { resolveAssetDir } from './executor'
 
 export function dir(root: string): string {
   return path.join(root, resolveAssetDir(root), 'agents')
+}
+
+type Side = 'pi' | 'claude'
+
+const SHARED_KEYS = ['name', 'description'] as const
+
+export function currentSide(root: string): Side {
+  return resolveAssetDir(root) === '.pi' ? 'pi' : 'claude'
+}
+
+export function splitRaw(raw: string): { fm: string | null; body: string } {
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/)
+  if (!m) return { fm: null, body: raw }
+  return { fm: m[1], body: m[2] ?? '' }
+}
+
+export function isNestedDoc(obj: Record<string, unknown>): boolean {
+  for (const k of ['pi', 'claude']) {
+    const v = obj[k]
+    if (v && typeof v === 'object' && !Array.isArray(v)) return true
+  }
+  return false
 }
 
 export function list(root: string): string[] {
@@ -32,27 +55,25 @@ export function create(root: string, name: string, content: string, opts?: {
   const d = dir(root)
   const filePath = path.join(d, `${name}.md`)
   if (fs.existsSync(filePath)) throw new Error(`智能体已存在: ${name}`)
-  const model = opts?.model || 'haiku'
-  const systemPromptMode = opts?.systemPromptMode || 'inherit'
-  const assetDir = resolveAssetDir(root)
 
-  let fm = `---\nname: ${name}\n`
-  if (opts?.description) fm += `description: ${opts.description}\n`
-  fm += `model: ${model}\n`
-  // color: pi 不写（除非提供），claude 默认 blue（与 GUI storage.ts:1837-1845 一致）
-  if (opts?.color) {
-    fm += `color: ${opts.color}\n`
-  } else if (assetDir === '.claude') {
-    fm += `color: blue\n`
-  }
-  if (opts?.tools) fm += `tools: ${opts.tools}\n`
-  fm += `systemPromptMode: ${systemPromptMode}\n`
-  if (opts?.inheritProjectContext) fm += `inheritProjectContext: true\n`
-  if (opts?.inheritSkills) fm += `inheritSkills: true\n`
-  fm += `---\n\n${content}\n`
+  const side = currentSide(root)
+  const doc = new Document({})
+  doc.set('name', name)
+  if (opts?.description) doc.set('description', opts.description)
+
+  const own: Record<string, unknown> = {}
+  own.model = opts?.model || 'haiku'
+  own.systemPromptMode = opts?.systemPromptMode || 'inherit'
+  if (opts?.color) own.color = opts.color
+  else if (side === 'claude') own.color = 'blue'
+  if (opts?.tools) own.tools = opts.tools
+  if (opts?.inheritProjectContext) own.inheritProjectContext = true
+  if (opts?.inheritSkills) own.inheritSkills = true
+
+  doc.set(side, own)
 
   fs.mkdirSync(d, { recursive: true })
-  fs.writeFileSync(filePath, fm, 'utf-8')
+  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${content}\n`, 'utf-8')
 }
 
 export function update(root: string, name: string, content: string, opts?: {
