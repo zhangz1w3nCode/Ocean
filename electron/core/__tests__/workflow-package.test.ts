@@ -57,8 +57,8 @@ describe('workflow-package', () => {
   const seedProject = (withMissingNode = false) => {
     write(`.workflows/${workflow}/meta-data/flow.json`, flowJson(withMissingNode))
     write(`.workflows/${workflow}/WORKFLOW.md`, '# 审批流设计')
-    write('.nodes/节点甲.md', '---\nname: 节点甲\n---\n甲的内容')
-    if (!withMissingNode) write('.nodes/节点乙.md', '乙的内容')
+    write('.ocean/nodes/节点甲.md', '---\nname: 节点甲\n---\n甲的内容')
+    if (!withMissingNode) write('.ocean/nodes/节点乙.md', '乙的内容')
   }
 
   beforeEach(() => {
@@ -125,10 +125,10 @@ describe('workflow-package', () => {
         fs.readFileSync(path.join(target, '.workflows', workflow, 'meta-data', 'flow.json'), 'utf-8'),
       )
       expect(targetFlow.name).toBe(workflow)
-      expect(fs.readFileSync(path.join(target, '.nodes', '节点甲.md'), 'utf-8')).toContain('甲的内容')
+      expect(fs.readFileSync(path.join(target, '.ocean', 'nodes', '节点甲.md'), 'utf-8')).toContain('甲的内容')
       expect(fs.existsSync(path.join(target, '.workflows', workflow, 'WORKFLOW.md'))).toBe(true)
       expect(result.writtenFiles).toContain(`.workflows/${workflow}/meta-data/flow.json`)
-      expect(result.writtenFiles).toContain('.nodes/节点乙.md')
+      expect(result.writtenFiles).toContain('.ocean/nodes/节点乙.md')
     } finally {
       fs.rmSync(target, { recursive: true, force: true })
     }
@@ -140,7 +140,7 @@ describe('workflow-package', () => {
 
     // 目标环境下预先存在同名工作流与同名全局节点（内容不同）
     write(`.workflows/${workflow}/meta-data/flow.json`, '{"name":"旧版本","nodes":[]}')
-    write('.nodes/节点甲.md', '旧内容')
+    write('.ocean/nodes/节点甲.md', '旧内容')
 
     const inspection = inspectPackage(root, buffer)
     expect(inspection.workflowExists).toBe(true)
@@ -149,7 +149,7 @@ describe('workflow-package', () => {
     const result = importPackage(root, buffer)
     expect(result.overwrittenWorkflow).toBe(true)
     expect(result.overwrittenNodes).toEqual(['节点甲.md', '节点乙.md'].sort())
-    expect(fs.readFileSync(path.join(root, '.nodes', '节点甲.md'), 'utf-8')).toContain('甲的内容')
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', '节点甲.md'), 'utf-8')).toContain('甲的内容')
     const flow = JSON.parse(fs.readFileSync(path.join(wfDir, 'meta-data', 'flow.json'), 'utf-8'))
     expect(flow.nodes).toHaveLength(5)
   })

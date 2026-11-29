@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
+import { resolveAssetRef } from './paths'
 import { Flow, Node, node as getNode, startNode, fromFile } from './model'
 import { Graph } from './graph'
 import {
@@ -442,7 +443,7 @@ function readNodeMd(root: string, node: Node): string {
   if (!refPath) {
     return `节点 ${node.data.label} 缺少 nodeRefPath`
   }
-  const full = path.join(root, refPath)
+  const full = resolveAssetRef(root, refPath)
   let raw: string
   try {
     raw = fs.readFileSync(full, 'utf-8')

@@ -93,9 +93,9 @@ const getWorkflowsDir = () => {
   return dataDir
 }
 
-// 节点数据存储目录（项目根 .nodes，跨资产来源共享，不随 assetRoot 变化）
+// 节点数据存储目录（.ocean/nodes）
 const getNodesDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.nodes')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'nodes')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }

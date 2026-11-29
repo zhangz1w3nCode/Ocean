@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import dagre from '@dagrejs/dagre'
+import { resolveAssetRef } from './paths'
 import { generateWorkflowMd } from './workflow-md-generator'
 
 // --- path helpers ---
@@ -396,7 +397,7 @@ export function doctor(root: string, wfName: string, json: boolean = false): str
   const missingFiles: string[] = []
   for (const node of businessNodes) {
     const refPath = node.data.nodeRefPath
-    const fullPath = path.join(root, refPath)
+    const fullPath = resolveAssetRef(root, refPath)
     if (!fs.existsSync(fullPath)) missingFiles.push(`${node.id} -> ${refPath}`)
   }
   results.push({

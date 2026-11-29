@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { assetDir, resolveAssetRef } from './paths'
 
 // 工作流导出包（.zip）格式：
 //   manifest.json                         包元信息与节点清单
@@ -175,7 +176,7 @@ export function buildPackage(
       continue
     }
 
-    const src = path.join(root, ref.refPath)
+    const src = resolveAssetRef(root, ref.refPath)
     if (!fs.existsSync(src)) {
       warnings.push(`全局节点文件缺失，已跳过：${ref.refPath}`)
       continue
@@ -254,7 +255,7 @@ export function inspectPackage(root: string, buffer: Uint8Array): InspectPackage
   }
 
   const conflictingNodes = [...globalNames]
-    .filter((fileName) => fs.existsSync(path.join(root, '.nodes', fileName)))
+    .filter((fileName) => fs.existsSync(path.join(assetDir(root, 'nodes'), fileName)))
     .sort()
 
   return {
@@ -306,8 +307,8 @@ export function importPackage(root: string, buffer: Uint8Array): ImportPackageRe
     if (entry.startsWith(GLOBAL_NODES_PREFIX)) {
       const fileName = entry.slice(GLOBAL_NODES_PREFIX.length)
       if (!fileName) continue
-      if (fs.existsSync(path.join(root, '.nodes', fileName))) overwrittenNodes.push(fileName)
-      writeFile(path.join(root, '.nodes', fileName), strFromU8(data))
+      if (fs.existsSync(path.join(assetDir(root, 'nodes'), fileName))) overwrittenNodes.push(fileName)
+      writeFile(path.join(assetDir(root, 'nodes'), fileName), strFromU8(data))
     }
   }
 
