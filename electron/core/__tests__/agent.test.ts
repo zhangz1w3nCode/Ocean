@@ -214,7 +214,30 @@ describe('readComposed', () => {
     expect(c.own.inheritSkills).toBeUndefined()
   })
 
-  it('扁平存量视为 pi 侧，其余字段进 own', () => {
+  it('扁平存量文件在 pi 侧完整暴露专有字段', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'pi', 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: Alibaba/x',
+      'color: blue',
+      '---',
+      '',
+      'flat body',
+      '',
+    ].join('\n'))
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.nested).toBe(false)
+    expect(c.shared.name).toBe('demo')
+    expect(c.shared.description).toBe('d')
+    expect(c.own.model).toBe('Alibaba/x')
+    expect(c.own.color).toBe('blue')
+    expect(c.body.trim()).toBe('flat body')
+  })
+
+  it('扁平存量文件在 claude 侧不暴露 pi 侧专有字段', () => {
     setSide(root, 'claude')
     writeAgent(root, 'claude', 'demo', [
       '---',
@@ -231,8 +254,8 @@ describe('readComposed', () => {
     const c = agent.readComposed(root, 'demo')
     expect(c.nested).toBe(false)
     expect(c.shared.name).toBe('demo')
-    expect(c.own.model).toBe('Alibaba/x')
-    expect(c.own.color).toBe('blue')
+    expect(c.shared.description).toBe('d')
+    expect(c.own).toEqual({})
     expect(c.body.trim()).toBe('flat body')
   })
 

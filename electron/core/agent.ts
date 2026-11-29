@@ -73,8 +73,10 @@ export function readComposed(root: string, name: string): ComposedAgent {
   }
 
   const own: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(obj)) {
-    if (!(SHARED_KEYS as readonly string[]).includes(key)) own[key] = value
+  if (currentSide(root) === 'pi') {
+    for (const [key, value] of Object.entries(obj)) {
+      if (!(SHARED_KEYS as readonly string[]).includes(key)) own[key] = value
+    }
   }
   return { shared, own, body, nested: false }
 }
