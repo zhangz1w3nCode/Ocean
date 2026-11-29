@@ -47,3 +47,31 @@ describe('resolveAssetRef', () => {
     expect(resolveAssetRef(root, 'README.md')).toBe(path.join('/proj', 'README.md'))
   })
 })
+
+describe('resolveAssetRef 的旧版 .pi/.claude 前缀', () => {
+  it('.pi/agents/ 映射到 .ocean/agents/', () => {
+    expect(resolveAssetRef(root, '.pi/agents/检索员.md'))
+      .toBe(path.join('/proj', '.ocean', 'agents', '检索员.md'))
+  })
+
+  it('.claude/agents/ 同样映射', () => {
+    expect(resolveAssetRef(root, '.claude/agents/检索员.md'))
+      .toBe(path.join('/proj', '.ocean', 'agents', '检索员.md'))
+  })
+
+  it('.pi/skills/ 保留子路径', () => {
+    expect(resolveAssetRef(root, '.pi/skills/timeline/SKILL.md'))
+      .toBe(path.join('/proj', '.ocean', 'skills', 'timeline', 'SKILL.md'))
+  })
+
+  it('.claude/skills/ 同样映射', () => {
+    expect(resolveAssetRef(root, '.claude/skills/x/SKILL.md'))
+      .toBe(path.join('/proj', '.ocean', 'skills', 'x', 'SKILL.md'))
+  })
+
+  it('.pi/ 下的非资产目录仍然原样透传', () => {
+    expect(resolveAssetRef(root, '.pi/SYSTEM.md')).toBe(path.join('/proj', '.pi', 'SYSTEM.md'))
+    expect(resolveAssetRef(root, '.claude/settings.local.json'))
+      .toBe(path.join('/proj', '.claude', 'settings.local.json'))
+  })
+})

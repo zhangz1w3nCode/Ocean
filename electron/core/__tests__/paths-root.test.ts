@@ -49,3 +49,58 @@ describe('resolveRoot', () => {
     }
   })
 })
+
+describe('resolveRoot 的 ~/.ocean/cli-root 回退探针', () => {
+  let fakeHome: string
+  let realHome: string | undefined
+
+  function restoreHome() {
+    if (realHome === undefined) delete process.env.HOME
+    else process.env.HOME = realHome
+  }
+
+  beforeEach(() => {
+    realHome = process.env.HOME
+    fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-home-'))
+    fs.mkdirSync(path.join(fakeHome, '.ocean'), { recursive: true })
+    process.env.HOME = fakeHome
+  })
+
+  afterEach(() => {
+    restoreHome()
+    fs.rmSync(fakeHome, { recursive: true, force: true })
+  })
+
+  it('cwd 上溯找不到时，回退到 cli-root 记录的项目根', () => {
+    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-cliroot-'))
+    fs.mkdirSync(path.join(projectRoot, '.ocean', 'workflows'), { recursive: true })
+    fs.writeFileSync(path.join(fakeHome, '.ocean', 'cli-root'), projectRoot, 'utf-8')
+
+    const unrelated = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-unrelated-'))
+    try {
+      process.chdir(unrelated)
+      expect(resolveRoot()).toBe(projectRoot)
+    } finally {
+      process.chdir(originalCwd)
+      fs.rmSync(projectRoot, { recursive: true, force: true })
+      fs.rmSync(unrelated, { recursive: true, force: true })
+    }
+  })
+
+  it('cli-root 记录的项目根没有 .ocean/workflows 时抛错（旧版 .workflows 不被认）', () => {
+    const staleRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-cliroot-stale-'))
+    // 只放旧版目录，证明探针不会再认旧路径
+    fs.mkdirSync(path.join(staleRoot, '.workflows'), { recursive: true })
+    fs.writeFileSync(path.join(fakeHome, '.ocean', 'cli-root'), staleRoot, 'utf-8')
+
+    const unrelated = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-unrelated2-'))
+    try {
+      process.chdir(unrelated)
+      expect(() => resolveRoot()).toThrow('未找到 .ocean/workflows 目录')
+    } finally {
+      process.chdir(originalCwd)
+      fs.rmSync(staleRoot, { recursive: true, force: true })
+      fs.rmSync(unrelated, { recursive: true, force: true })
+    }
+  })
+})

@@ -110,7 +110,7 @@ description: Ocean CLI 工具。通过 ocean 命令完成完整的自循环：�
 - ocean task 状态机（仅前进，终态锁定）: 等待处理 → 处理中 → 已完成|已取消；等待处理也可直接进终态；等待处理 → 处理中 必须已有处理人（本次 \`--handler\` 指定即自动流转，无需再加 \`--status\`）
 - ocean task 检索分工: \`list --keyword\` 只搜摘要字段（同桌面端），正文/上下文正文检索用 \`search\`
 - \`ocean workflow doctor\` 检查 10 项完整性（非空/起始/结束/出边/入边/孤立/分支/可达/边引用/文件引用）
-- asset/skill 目录随 assetRoot（.pi 或 .claude）自动变化，agent 不需手动判断
+- agents/skills 固定存于 \`.ocean/agents\`、\`.ocean/skills\`，不随资产来源设置变化；资产来源（pi 或 claude）只决定 agent frontmatter 的写入分侧
 `
 
 export const GeneralSettings: FC = () => {
