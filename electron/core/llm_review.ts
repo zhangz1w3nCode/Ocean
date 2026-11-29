@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { resolveAssetRef } from './paths'
 
 // ---------------------------------------------------------------------------
 // LLM 智能审核产物客户端
@@ -147,6 +148,10 @@ function extractFilePaths(text: string): string[] {
   // 2) 直接出现的项目相对路径（.tasks/.ocean/.workflows/.nodes/.knowledges/.timelines/.experiences/.resources/.pi/.claude 等开头）
   const bare = text.match(/\.(?:tasks|ocean|workflows|nodes|knowledges|timelines|experiences|resources|pi|claude)\/[\w\-\.\/\[\]\u4e00-\u9fff]*\.(?:md|json|ya?ml|txt|csv)/g) || []
   for (const b of bare) found.add(b)
+  // 2b) 去点形式的资产路径（nodes/x.md、workflows/w/WORKFLOW.md 等，新写入约定）。
+  //     前面不能是 . / 字母数字，避免与 2) 的带点形式或普通相对路径重复捕获。
+  const bareAsset = text.match(/(?<![\w.\/])(?:knowledges|nodes|tasks|workflows|resources|codebases|skills|agents)\/[\w\-\.\/\[\]\u4e00-\u9fff]*\.(?:md|json|ya?ml|txt|csv)/g) || []
+  for (const b of bareAsset) found.add(b)
   // 3) 裸绝对路径（/tmp/...、/Users/... 等，无引号包裹）
   const absolute = text.match(/(?<![\w.])\/(?:[\w\-\.]+\/)+[\w\-\.\u4e00-\u9fff]*\.(?:md|json|ya?ml|txt|csv)/g) || []
   for (const a of absolute) found.add(a)
@@ -166,7 +171,7 @@ function buildReferencedFilesBlock(root: string, artifact: string): string {
   if (paths.length === 0) return ''
   const sections: string[] = ['\n\n## 产物引用的文件内容（审核时已自动解析原文，产物原文保持不变，追加于此供实质验证）']
   for (const rel of paths) {
-    const full = path.isAbsolute(rel) ? rel : path.join(root, rel)
+    const full = path.isAbsolute(rel) ? rel : resolveAssetRef(root, rel)
     try {
       const stat = fs.statSync(full)
       if (!stat.isFile()) {

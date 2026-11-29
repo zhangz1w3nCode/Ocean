@@ -57,8 +57,8 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
   const [newTagInput, setNewTagInput] = useState('')
   const tagInputRef = useRef<HTMLInputElement>(null)
 
-  // 计算排除路径（编辑模式下排除当前知识库；知识库跨来源共享，固定在项目根 .knowledges）
-  const excludePath = mode === 'edit' && initialData ? `.knowledges/${initialData.filepath || initialData.name}.md` : undefined
+  // 计算排除路径（编辑模式下排除当前知识库）
+  const excludePath = mode === 'edit' && initialData ? `knowledges/${initialData.filepath || initialData.name}.md` : undefined
 
   // 编辑/预览模式
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit')

@@ -7,27 +7,25 @@ import { useResourceStore } from '../stores/resourceStore'
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useSkillStore } from '../stores/skillStore'
 import { useCodebaseStore } from '../stores/codebaseStore'
-import { useSettingsStore } from '../stores/settingsStore'
+import { buildReferencePath } from '../utils/referencePath'
 
 interface UseReferenceItemsOptions {
-  excludePath?: string  // 排除特定路径（如 ".claude/agents/xxx.md" 或 ".pi/agents/xxx.md"）
+  excludePath?: string  // 排除特定路径（如 "agents/xxx.md"）
 }
 
-// 库引用配置（subDir 为资产根目录下的相对子目录）
-const libraryConfig: { category: ReferenceCategory; name: string; subDir: string }[] = [
-  { category: 'agents', name: '智能体库', subDir: 'agents/' },
-  { category: 'nodes', name: '节点库', subDir: 'nodes/' },
-  { category: 'workflows', name: '工作流库', subDir: 'workflows/' },
-  { category: 'resources', name: '资源文件库', subDir: 'resources/' },
-  { category: 'skills', name: '技能库', subDir: 'skills/' },
-  { category: 'knowledges', name: '知识库', subDir: 'knowledges/' },
-  { category: 'codebases', name: '代码库', subDir: 'codebases/' },
+// 库引用配置（路径由 buildReferencePath 统一生成）
+const libraryConfig: { category: ReferenceCategory; name: string }[] = [
+  { category: 'agents', name: '智能体库' },
+  { category: 'nodes', name: '节点库' },
+  { category: 'workflows', name: '工作流库' },
+  { category: 'resources', name: '资源文件库' },
+  { category: 'skills', name: '技能库' },
+  { category: 'knowledges', name: '知识库' },
+  { category: 'codebases', name: '代码库' },
 ]
 
 export function useReferenceItems(options: UseReferenceItemsOptions = {}): ReferenceItem[] {
   const { excludePath } = options
-  const assetRoot = useSettingsStore((state) => state.assetRoot)
-  const assetDir = assetRoot === 'pi' ? '.pi' : '.claude'
 
   const agentFiles = useAgentStore((state) => state.agentFiles)
   const nodeDefinitions = useNodeStore((state) => state.nodeDefinitions)
@@ -42,17 +40,18 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
 
     // 智能体 - 先添加库引用，再添加具体文件
     const agentLibrary = libraryConfig.find(c => c.category === 'agents')!
-    if (`${assetDir}/${agentLibrary.subDir}` !== excludePath) {
+    const agentLibraryPath = buildReferencePath('agents', '', true)
+    if (agentLibraryPath !== excludePath) {
       items.push({
         id: 'library-agents',
         name: agentLibrary.name,
         category: 'agents',
-        path: `${assetDir}/${agentLibrary.subDir}`,
+        path: agentLibraryPath,
         isLibrary: true,
       })
     }
     agentFiles.forEach((agent) => {
-      const path = `${assetDir}/agents/${agent.name}.md`
+      const path = buildReferencePath('agents', agent.name, false)
       if (path !== excludePath) {
         items.push({
           id: agent.id,
@@ -65,19 +64,19 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     })
 
     // 节点 - 先添加库引用，再添加具体文件
-    // 节点为跨资产来源共享资产，路径为 .nodes/
     const nodeLibrary = libraryConfig.find(c => c.category === 'nodes')!
-    if (`.nodes/` !== excludePath) {
+    const nodeLibraryPath = buildReferencePath('nodes', '', true)
+    if (nodeLibraryPath !== excludePath) {
       items.push({
         id: 'library-nodes',
         name: nodeLibrary.name,
         category: 'nodes',
-        path: '.nodes/',
+        path: nodeLibraryPath,
         isLibrary: true,
       })
     }
     nodeDefinitions.forEach((node) => {
-      const path = `.nodes/${node.name}.md`
+      const path = buildReferencePath('nodes', node.name, false)
       if (path !== excludePath) {
         items.push({
           id: node.id,
@@ -90,19 +89,19 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     })
 
     // 工作流 - 先添加库引用，再添加具体文件
-    // 工作流为跨资产来源共享资产，路径为 .workflows/
     const workflowLibrary = libraryConfig.find(c => c.category === 'workflows')!
-    if (`.workflows/` !== excludePath) {
+    const workflowLibraryPath = buildReferencePath('workflows', '', true)
+    if (workflowLibraryPath !== excludePath) {
       items.push({
         id: 'library-workflows',
         name: workflowLibrary.name,
         category: 'workflows',
-        path: '.workflows/',
+        path: workflowLibraryPath,
         isLibrary: true,
       })
     }
     workflows.forEach((workflow) => {
-      // 工作流引用只拼接 workflow 名称，不拼接相对路径（CLI/主进程按名称寻址 .workflows/{name}/）
+      // 工作流引用只拼接 workflow 名称，不拼接相对路径（CLI/主进程按名称寻址 workflows/{name}/）
       const path = workflow.name
       if (path !== excludePath) {
         items.push({
@@ -115,19 +114,20 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
       }
     })
 
-    // 资源文件 - 先添加库引用，再添加具体文件（资源文件跨资产来源共享，固定在项目根 .resources）
+    // 资源文件 - 先添加库引用，再添加具体文件
     const resourceLibrary = libraryConfig.find(c => c.category === 'resources')!
-    if (`.resources/` !== excludePath) {
+    const resourceLibraryPath = buildReferencePath('resources', '', true)
+    if (resourceLibraryPath !== excludePath) {
       items.push({
         id: 'library-resources',
         name: resourceLibrary.name,
         category: 'resources',
-        path: '.resources/',
+        path: resourceLibraryPath,
         isLibrary: true,
       })
     }
     resourceFiles.forEach((resource) => {
-      const path = `.resources/${resource.name}.md`
+      const path = buildReferencePath('resources', resource.name, false)
       if (path !== excludePath) {
         items.push({
           id: resource.id,
@@ -142,12 +142,13 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     // 技能 - 先添加库引用，再添加具体文件
     // 技能引用只拼接 skill 名称，不拼接相对路径
     const skillLibrary = libraryConfig.find(c => c.category === 'skills')!
-    if (`${assetDir}/${skillLibrary.subDir}` !== excludePath) {
+    const skillLibraryPath = buildReferencePath('skills', '', true)
+    if (skillLibraryPath !== excludePath) {
       items.push({
         id: 'library-skills',
         name: skillLibrary.name,
         category: 'skills',
-        path: `${assetDir}/${skillLibrary.subDir}`,
+        path: skillLibraryPath,
         isLibrary: true,
       })
     }
@@ -164,20 +165,21 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
       }
     })
 
-    // 知识库 - 先添加库引用，再添加具体文件（知识库跨资产来源共享，固定在项目根 .knowledges）
+    // 知识库 - 先添加库引用，再添加具体文件
     const knowledgeLibrary = libraryConfig.find(c => c.category === 'knowledges')!
-    if (`.knowledges/` !== excludePath) {
+    const knowledgeLibraryPath = buildReferencePath('knowledges', '', true)
+    if (knowledgeLibraryPath !== excludePath) {
       items.push({
         id: 'library-knowledges',
         name: knowledgeLibrary.name,
         category: 'knowledges',
-        path: `.knowledges/`,
+        path: knowledgeLibraryPath,
         isLibrary: true,
       })
     }
     knowledgeFiles.filter((k) => k.status === 'validated').forEach((knowledge) => {
       const knowledgePath = knowledge.filepath || (knowledge.category ? `${knowledge.category}/${knowledge.name}` : knowledge.name)
-      const path = `.knowledges/${knowledgePath}.md`
+      const path = buildReferencePath('knowledges', knowledgePath, false)
       if (path !== excludePath) {
         items.push({
           id: knowledge.id,
@@ -189,19 +191,20 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
       }
     })
 
-    // 代码库 - 先添加库引用，再添加具体代码库（跨资产来源共享，固定在项目根 .codebases）
+    // 代码库 - 先添加库引用，再添加具体代码库
     const codebaseLibrary = libraryConfig.find(c => c.category === 'codebases')!
-    if (`.codebases/` !== excludePath) {
+    const codebaseLibraryPath = buildReferencePath('codebases', '', true)
+    if (codebaseLibraryPath !== excludePath) {
       items.push({
         id: 'library-codebases',
         name: codebaseLibrary.name,
         category: 'codebases',
-        path: `.codebases/`,
+        path: codebaseLibraryPath,
         isLibrary: true,
       })
     }
     codebases.forEach((codebase) => {
-      const path = `.codebases/${codebase.name}/`
+      const path = buildReferencePath('codebases', codebase.name, false)
       if (path !== excludePath) {
         items.push({
           id: `codebase-${codebase.name}`,
@@ -214,5 +217,5 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     })
 
     return items
-  }, [excludePath, assetRoot, agentFiles, nodeDefinitions, workflows, resourceFiles, skillFiles, knowledgeFiles, codebases])
+  }, [excludePath, agentFiles, nodeDefinitions, workflows, resourceFiles, skillFiles, knowledgeFiles, codebases])
 }
