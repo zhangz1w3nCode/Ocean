@@ -43,3 +43,19 @@ describe('getReferenceType 路径形态引用（不回归）', () => {
     expect(getReferenceType('.pi/skills/example/SKILL.md')).toEqual(SKILL)
   })
 })
+
+describe('getReferenceType 去点形式引用', () => {
+  const NODE = { icon: '节点', color: '#2563EB', bgColor: '#DBEAFE' }
+
+  it('裸去点前缀判定正确', () => {
+    expect(getReferenceType('nodes/代码审核.md')).toEqual(NODE)
+    expect(getReferenceType('workflows/example/WORKFLOW.md')).toEqual(WORKFLOW)
+  })
+
+  it('WikiLink 传入的带反引号 rawPath 同样判定正确', () => {
+    // [[`nodes/x.md`]] 的 match[1] 是 '`nodes/x.md'（带前导反引号）
+    expect(getReferenceType('`nodes/代码审核.md')).toEqual(NODE)
+    expect(getReferenceType('`workflows/example/WORKFLOW.md')).toEqual(WORKFLOW)
+    expect(getReferenceType('`skills/example/SKILL.md`')).toEqual(SKILL)
+  })
+})

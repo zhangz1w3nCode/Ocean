@@ -65,6 +65,11 @@ export interface KnowledgeLink {
 const extractTargetName = (cleanedPath: string): string => {
   const pathWithoutExt = cleanedPath.replace(/\.(md|mdx)$/, '')
 
+  // 处理去点形式：knowledges/ocean/xxx -> ocean/xxx
+  if (pathWithoutExt.startsWith('knowledges/')) {
+    return pathWithoutExt.substring('knowledges/'.length)
+  }
+
   // 处理项目根共享知识库路径：.knowledges/ocean/xxx -> ocean/xxx
   const sharedKnowledgesIdx = pathWithoutExt.indexOf('.knowledges/')
   if (sharedKnowledgesIdx >= 0) {
@@ -140,20 +145,21 @@ export function parseKnowledgeLinks(content: string): KnowledgeLink[] {
     const isDuplicate = links.some(link => link.targetName === targetName)
     if (!isDuplicate) {
       // 根据路径判断关系类型
+      // 同时支持带点（.nodes/）与去点（nodes/）两种前缀写法
       let relation = '引用'
-      if (rawPath.includes('/agents/')) {
+      if (rawPath.includes('/agents/') || cleanedPath.startsWith('agents/')) {
         relation = '引用智能体'
-      } else if (rawPath.includes('/nodes/') || rawPath.includes('.nodes/')) {
+      } else if (rawPath.includes('/nodes/') || rawPath.includes('.nodes/') || cleanedPath.startsWith('nodes/')) {
         relation = '引用节点'
-      } else if (rawPath.includes('/workflows/') || rawPath.includes('.workflows/')) {
+      } else if (rawPath.includes('/workflows/') || rawPath.includes('.workflows/') || cleanedPath.startsWith('workflows/')) {
         relation = '引用工作流'
-      } else if (rawPath.includes('/resources/') || rawPath.includes('.resources/')) {
+      } else if (rawPath.includes('/resources/') || rawPath.includes('.resources/') || cleanedPath.startsWith('resources/')) {
         relation = '引用资源'
-      } else if (rawPath.includes('/abilities/')) {
+      } else if (rawPath.includes('/abilities/') || cleanedPath.startsWith('abilities/')) {
         relation = '引用能力'
-      } else if (rawPath.includes('/skills/')) {
+      } else if (rawPath.includes('/skills/') || cleanedPath.startsWith('skills/')) {
         relation = '引用技能'
-      } else if (rawPath.includes('/knowledges/') || rawPath.includes('.knowledges/')) {
+      } else if (rawPath.includes('/knowledges/') || rawPath.includes('.knowledges/') || cleanedPath.startsWith('knowledges/')) {
         relation = '引用知识'
       } else if (!cleanedPath.includes('/') && !cleanedPath.match(/\.(?:md|mdx)$/)) {
         // 纯名称引用（无路径分隔符且无 .md 扩展名）视为技能引用

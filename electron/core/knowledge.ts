@@ -1,10 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { assetDir } from './paths'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
 
 export function dir(root: string): string {
-  return path.join(root, '.knowledges')
+  return assetDir(root, 'knowledges')
 }
 
 export function list(root: string): string[] {

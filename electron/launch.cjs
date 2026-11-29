@@ -120,9 +120,9 @@ const getAgentsDir = () => {
   return dataDir
 }
 
-// 知识库文件存储目录（项目根 .knowledges，跨资产来源共享，不随 assetRoot 变化）
+// 知识库文件存储目录（.ocean/knowledges）
 const getKnowledgesDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.knowledges')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'knowledges')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
