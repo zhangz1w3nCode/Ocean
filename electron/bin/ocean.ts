@@ -482,10 +482,14 @@ domain 说明:
 
 子命令:
   list                          列出所有智能体
-  read <name>                  读取智能体内容
+  read <name>                  读取智能体（按当前资产来源展示：公共的 name/description/正文 + 该侧专有字段）
   create <name>                创建智能体
   update <name>                更新智能体
   delete <name>                删除智能体
+
+说明：同一份 md 文件同时承载两侧配置，展示哪些字段取决于当前资产来源
+      （ocean config asset-root）。pi 侧只看 pi 块，claude 侧只看 claude 块，
+      扁平存量文件在 claude 侧不展示专有字段——写入与读取保持对称。
 
 常用 flag:
   --description <text>         智能体描述
@@ -1448,7 +1452,51 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     case 'read': {
       const name = args.positional[0]
-      args.flags.json ? printJson({ content: stripFrontmatter(agentCrud.read(root, name)) }) : out(stripFrontmatter(agentCrud.read(root, name)))
+      // 与桌面端对齐：agent 是同一份 md 文件，但展示的字段随当前资产来源变化——
+      // 公共部分只有 name/description/正文，其余是该侧专有字段（model/color/tools 等）。
+      // 读哪一侧就只展示哪一侧，不把另一侧的字段泄露过来。
+      const view = agentCrud.readComposed(root, name)
+      const side = agentCrud.currentSide(root)
+      const body = view.body.trim()
+
+      if (args.flags.json) {
+        printJson({
+          name: view.shared.name ?? null,
+          description: view.shared.description ?? null,
+          side,
+          nested: view.nested,
+          ...view.own,
+          content: body,
+        })
+        break
+      }
+
+      const LABELS: Record<string, string> = {
+        model: '模型',
+        color: '颜色',
+        tools: '工具',
+        systemPromptMode: '系统提示模式',
+        inheritProjectContext: '继承项目上下文',
+        inheritSkills: '继承技能',
+      }
+      const ORDER = ['model', 'color', 'tools', 'systemPromptMode', 'inheritProjectContext', 'inheritSkills']
+      const ownKeys = Object.keys(view.own)
+      const known = ORDER.filter((k) => ownKeys.includes(k))
+      const unknown = ownKeys.filter((k) => !ORDER.includes(k)).sort()
+
+      const rows: string[][] = [
+        ['名称', String(view.shared.name ?? '-')],
+        ['描述', String(view.shared.description ?? '-')],
+        ['资产来源', side],
+      ]
+      for (const k of [...known, ...unknown]) {
+        const v = view.own[k]
+        rows.push([LABELS[k] || k, v === undefined || v === null || v === '' ? '-' : String(v)])
+      }
+
+      printDataTable(['字段', '值'], rows)
+      rawOut('')
+      out(body || '（无正文内容）')
       break
     }
     case 'create': {
