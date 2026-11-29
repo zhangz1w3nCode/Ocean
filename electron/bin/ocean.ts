@@ -1073,6 +1073,9 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     }
     case 'doctor': {
       const name = args.positional[0]
+      // 不传工作流名时 doctor 内部会在 path.join 处抛裸 TypeError（"The \"path\" argument
+      // must be of type string"），用户看不到该传什么。提前转成用法错误。
+      if (!name) throw new UsageError('workflow doctor 需要指定工作流名称：ocean workflow doctor <工作流名>（可用 ocean workflow list 查看）')
       const json = args.flags.json === true
       printMarkdownTable(wfGraph.doctor(root, name, json))
       break
@@ -1460,12 +1463,14 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       const body = view.body.trim()
 
       if (args.flags.json) {
+        // own 在前、结构字段在后：侧块里若出现 name/description/side/nested/content
+        // 这类同名键，一律以文件结构为准，不能让它们静默篡改元信息。
         printJson({
+          ...view.own,
           name: view.shared.name ?? null,
           description: view.shared.description ?? null,
           side,
           nested: view.nested,
-          ...view.own,
           content: body,
         })
         break
