@@ -19,7 +19,9 @@
 
 **代码不会自动搬迁数据。** 不搬的话，打开项目后所有资产列表都会显示为空。
 
-⚠️ **执行前先备份**。下面的 `mv` 是破坏性操作，且这些目录通常不在 git 追踪范围内（`.gitignore` 忽略了它们）。建议先整体复制一份：
+⚠️ **执行前先备份**。下面的 `mv` 是破坏性操作。注意：`.pi/`、`.claude/`、`.knowledges/`、`.nodes/`、`.tasks/`、`.workflows/`、`.resources/` 都在 `.gitignore` 里，但 **`.codebases/` 不在**——如果你的 `.codebases` 里有被 git 跟踪的内容，`mv` 后 git 会看到一批删除记录，建议用 `git mv` 而非 `mv`，或先提交当前状态。
+
+整体备份建议：
 
 ```bash
 cp -R <你的项目根> <你的项目根>.backup-$(date +%Y%m%d)
@@ -64,7 +66,7 @@ for pair in "skills:.pi/skills:.claude/skills" "agents:.pi/agents:.claude/agents
 done
 ```
 
-搬完后进入应用确认各类资产列表非空，再清理残留的空目录。
+搬完后进入应用确认各类资产列表非空。命令行可用 `ocean workflow doctor <工作流名>` 检查单个工作流完整性（注意需要传工作流名），或 `ocean workflow list` 先看能否列出工作流。
 
 ## 不需要做的事（重要）
 
