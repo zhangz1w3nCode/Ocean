@@ -35,8 +35,11 @@ export const ApplyModal: FC<ApplyModalProps> = ({
   // 技能内容（可编辑）
   const [skillContent, setSkillContent] = useState('')
 
-  // 根据当前工作流名称生成工作流路径
-  const workflowPath = `workflows/${workflowName}/WORKFLOW.md`
+  // 根据当前工作流名称生成工作流路径。
+  // 这里必须写完整的 `.ocean/` 前缀，不能用去点形式：
+  // 这段内容会被写进技能文件，由外部 agent 在项目根直接读取文件，
+  // 去点形式（workflows/x/WORKFLOW.md）只有 Ocean 自己的 resolveAssetRef 能解析。
+  const workflowPath = `.ocean/workflows/${workflowName}/WORKFLOW.md`
 
   // 生成默认技能内容
   const generateDefaultSkillContent = () => `# 用户需求
@@ -108,11 +111,15 @@ export const ApplyModal: FC<ApplyModalProps> = ({
     setIsCreating(true)
 
     try {
-      // 工作流资产在 .ocean/workflows/ 下，引用写法去点；内容中可能残留任意旧前缀（.pi / .claude / .workflows），统一归一化为去点形式，不影响用户其他编辑内容
+      // 工作流资产在 .ocean/workflows/ 下。技能内容会被外部 agent 在项目根直接读取，
+      // 因此这里统一归一化为**物理可解析的完整路径**（带 .ocean/ 前缀），而不是去点形式——
+      // 去点形式只有 Ocean 的 resolveAssetRef 能解析，外部 agent 在磁盘上找不到。
+      // 内容中可能残留任意旧前缀（.pi / .claude / .workflows），一并归一化，不影响用户其他编辑内容。
+      const canonicalWorkflowPath = `.ocean/workflows/${workflowName}/WORKFLOW.md`
       let finalContent = skillContent
-      finalContent = finalContent.split(`.pi/workflows/${workflowName}/WORKFLOW.md`).join(`workflows/${workflowName}/WORKFLOW.md`)
-      finalContent = finalContent.split(`.claude/workflows/${workflowName}/WORKFLOW.md`).join(`workflows/${workflowName}/WORKFLOW.md`)
-      finalContent = finalContent.split(`.workflows/${workflowName}/WORKFLOW.md`).join(`workflows/${workflowName}/WORKFLOW.md`)
+      finalContent = finalContent.split(`.pi/workflows/${workflowName}/WORKFLOW.md`).join(canonicalWorkflowPath)
+      finalContent = finalContent.split(`.claude/workflows/${workflowName}/WORKFLOW.md`).join(canonicalWorkflowPath)
+      finalContent = finalContent.split(`.workflows/${workflowName}/WORKFLOW.md`).join(canonicalWorkflowPath)
       // 创建技能
       const result = await createSkill({
         name: skillName.trim(),
