@@ -48,7 +48,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
   onConfirm,
 }) => {
   const { addToast } = useToastStore()
-  // 「关联仓库」可选项：当前项目 .codebases/ 下的代码库名称，打开表单时拉取
+  // 「关联仓库」可选项：当前项目 .ocean/codebases/ 下的代码库名称，打开表单时拉取
   const codebases = useCodebaseStore(s => s.codebases)
   useEffect(() => {
     if (isOpen) void useCodebaseStore.getState().loadCodebases()
@@ -59,7 +59,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
   const [repoList, setRepoList] = useState<string[]>([])
   const [tagsList, setTagsList] = useState<string[]>([])
   const [relatedTaskList, setRelatedTaskList] = useState<string[]>([])
-  // 绑定工作流 / 实例（可选项）：候选来自当前项目 .workflows/（经 preload IPC 读取）
+  // 绑定工作流 / 实例（可选项）：候选来自当前项目 .ocean/workflows/（经 preload IPC 读取）
   const [boundWorkflow, setBoundWorkflow] = useState('')
   const [boundInstance, setBoundInstance] = useState('')
   const [workflowOptions, setWorkflowOptions] = useState<string[]>([])

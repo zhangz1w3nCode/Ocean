@@ -55,7 +55,7 @@ export interface Workflow {
   nodeCount?: number
   thumbnail?: string
   // 新增字段：支持文件夹结构
-  folderPath?: string // 工作流文件夹路径（相对于项目根 .workflows/）
+  folderPath?: string // 工作流文件夹路径（相对于项目根 .ocean/workflows/）
   hasMetadata?: boolean // 是否有meta-data目录
   inputs?: string[] // 输入物料
   outputs?: string[] // 输出产物
@@ -448,13 +448,13 @@ export interface InstanceDetail {
 }
 
 // ==================== 任务管理 ====================
-// 数据落盘在项目根 .tasks/{task-name}/：
+// 数据落盘在 .ocean/tasks/{task-name}/：
 //   TASK.md（YAML frontmatter + 正文=任务内容）、context/*.md、trace/trace.jsonl
 
 // 任务状态（仅前进：等待处理 → 处理中 →（已完成 | 已取消）；终态锁定）
 export type TaskStatus = '等待处理' | '处理中' | '已完成' | '已取消'
 
-// 任务列表项（对应 .tasks/{task-name}/TASK.md frontmatter）
+// 任务列表项（对应 .ocean/tasks/{task-name}/TASK.md frontmatter）
 export interface TaskSummary {
   name: string
   status: TaskStatus
@@ -470,7 +470,7 @@ export interface TaskSummary {
   updatedAt: string
 }
 
-// 任务上下文（.tasks/{task-name}/context/*.md 或 context/{folder}/*.md）
+// 任务上下文（.ocean/tasks/{task-name}/context/*.md 或 context/{folder}/*.md）
 export interface TaskContextFile {
   name: string
   /** 所属文件夹（文件夹是唯一合法布局） */
@@ -479,7 +479,7 @@ export interface TaskContextFile {
   updatedAt: string
 }
 
-// 任务 trace 事件（.tasks/{task-name}/trace/trace.jsonl，紧凑 JSON 行）
+// 任务 trace 事件（.ocean/tasks/{task-name}/trace/trace.jsonl，紧凑 JSON 行）
 export interface TaskTraceEvent {
   ts: string
   type: string

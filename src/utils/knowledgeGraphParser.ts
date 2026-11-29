@@ -13,7 +13,8 @@
  * - [[知识A.md|引用]] - 带关系名称
  * - [[知识A.md]] - 不带关系名称，默认"关联"
  * - [[./知识A.md|引用]] - 带相对路径前缀
- * - [[.knowledges/知识A.md|引用]] - 项目根共享知识库路径
+ * - [[knowledges/知识A.md|引用]] - 去点形式（相对 .ocean/，新写入约定）
+ * - [[.knowledges/知识A.md|引用]] - 带点形式（存量兼容）
  * - [[{资产根目录}/knowledges/知识A.md|引用]] - 带完整路径前缀（历史格式兼容）
  * - [[`xxx.md`|引用]] - 路径包含反引号的混合格式
  * - [[`skill-name`|引用]] - 纯 skill 名称引用
@@ -35,7 +36,8 @@ function cleanBackticks(path: string): string {
  * 支持以下情况：
  * - `知识A.md` - 简单文件名
  * - `./知识A.md` - 相对路径
- * - `.knowledges/知识A.md` - 项目根共享知识库路径
+ * - `knowledges/知识A.md` - 去点形式（相对 .ocean/，新写入约定）
+ * - `.knowledges/知识A.md` - 带点形式（存量兼容）
  * - `{资产根目录}/knowledges/知识A.md` - 完整路径（历史格式兼容）
  * - `{资产根目录}/agents/xxx.md` - 其他业务模块引用
  * - `skill-name` - 纯 skill 名称引用
@@ -56,7 +58,8 @@ export interface KnowledgeLink {
 
 /**
  * 从链接路径中提取知识目标名称（支持子目录路径）
- * - .knowledges/ocean/backend/api.md -> ocean/backend/api
+ * - knowledges/ocean/backend/api.md -> ocean/backend/api（去点，新写入）
+ * - .knowledges/ocean/backend/api.md -> ocean/backend/api（带点，存量兼容）
  * - {资产根目录}/knowledges/backend/api.md -> backend/api（历史格式兼容）
  * - ./backend/api.md -> backend/api
  * - backend/api.md -> backend/api
@@ -70,7 +73,7 @@ const extractTargetName = (cleanedPath: string): string => {
     return pathWithoutExt.substring('knowledges/'.length)
   }
 
-  // 处理项目根共享知识库路径：.knowledges/ocean/xxx -> ocean/xxx
+  // 处理带点形式（存量兼容）：.knowledges/ocean/xxx -> ocean/xxx
   const sharedKnowledgesIdx = pathWithoutExt.indexOf('.knowledges/')
   if (sharedKnowledgesIdx >= 0) {
     return pathWithoutExt.substring(sharedKnowledgesIdx + '.knowledges/'.length)

@@ -701,7 +701,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           描述你想要创建的技能
         </label>
         <Textarea
-          placeholder="例如：帮我创建一个代码分析技能，可以检查代码质量、发现潜在问题...&#10;&#10;Agentic 模式会：&#10;1. 首先查看 .claude/skills/ 目录下已有的技能文档&#10;2. 参考已有文档的格式和风格&#10;3. 根据你的描述创建新的技能文档"
+          placeholder="例如：帮我创建一个代码分析技能，可以检查代码质量、发现潜在问题...&#10;&#10;Agentic 模式会：&#10;1. 首先查看 .ocean/skills/ 目录下已有的技能文档&#10;2. 参考已有文档的格式和风格&#10;3. 根据你的描述创建新的技能文档"
           value={userDescription}
           onChange={(e) => {
             setUserDescription(e.target.value)

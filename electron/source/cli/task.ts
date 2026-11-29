@@ -99,7 +99,7 @@ export function filterTasks(tasks: TaskSummary[], status?: string, keyword?: str
   })
 }
 
-// 关联代码库校验：CLI 是自由输入面，传入的代码库名必须是当前项目 .codebases/ 下
+// 关联代码库校验：CLI 是自由输入面，传入的代码库名必须是当前项目 .ocean/codebases/ 下
 // 真实存在的（GUI 为选择模式天然满足）；不存在的直接拦截为用法错误
 async function validateRelatedCodebases(root: string, names: string[]): Promise<void> {
   if (!names.length) return

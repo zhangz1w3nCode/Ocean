@@ -396,7 +396,7 @@ ipcMain.handle('rename-workflow-folder', (_, oldName, newName) => {
 
 // ===== 工作流实例相关 IPC =====
 
-// 列出所有工作流实例（扫描 .workflows/*/instance/*/ 目录，解析 process.md frontmatter）
+// 列出所有工作流实例（扫描 .ocean/workflows/*/instance/*/ 目录，解析 process.md frontmatter）
 ipcMain.handle('list-workflow-instances', () => {
   try {
     const workflowsDir = getWorkflowsDir()
@@ -1092,8 +1092,8 @@ ipcMain.handle('delete-knowledge-file', (_, name) => {
   }
 })
 
-// ===== 知识库独立 git 仓库支持（.knowledges 作为独立仓库，与父项目仓库解耦） =====
-// 知识审核全链路固定使用该本地分支，不随 .knowledges 外部 checkout 漂移
+// ===== 知识库独立 git 仓库支持（.ocean/knowledges 作为独立仓库，与父项目仓库解耦） =====
+// 知识审核全链路固定使用该本地分支，不随 .ocean/knowledges 外部 checkout 漂移
 const KNOWLEDGE_GIT_BRANCH = 'ocean-knowledge'
 
 // 归一化知识相对路径：去掉 .md 后缀，拒绝绝对路径/反斜杠/空段/./..
@@ -1110,7 +1110,7 @@ const normalizeKnowledgeRel = (name) => {
   return normalized
 }
 
-// 在 .knowledges 独立仓库内执行 git 命令
+// 在 .ocean/knowledges 独立仓库内执行 git 命令
 const runGitInKnowledges = (args, opts) => {
   const knowledgesDir = getKnowledgesDir()
   return child_process.spawnSync('git', ['-C', knowledgesDir, ...args], {
@@ -1119,7 +1119,7 @@ const runGitInKnowledges = (args, opts) => {
   })
 }
 
-// .knowledges 自身是否为 git 仓库根（而非父仓库的子目录）
+// .ocean/knowledges 自身是否为 git 仓库根（而非父仓库的子目录）
 // 解析真实路径（消除 macOS /tmp -> /private/tmp 之类的符号链接差异）
 const realPath = (p) => {
   try {
@@ -1315,7 +1315,7 @@ ipcMain.handle('knowledge-git-show', (_, name, rev) => {
   }
 })
 
-// 提交知识文件到 .knowledges 的固定分支 ocean-knowledge（审核通过）
+// 提交知识文件到 .ocean/knowledges 的固定分支 ocean-knowledge（审核通过）
 ipcMain.handle('knowledge-git-commit', (_, name, message) => {
   try {
     const normalized = normalizeKnowledgeRel(name)
@@ -1407,7 +1407,7 @@ ipcMain.handle('save-knowledge-git-config', (_, config) => {
   }
 })
 
-// 读取知识文件在 .knowledges 固定分支最新提交中的基线内容（审核页 diff 用）
+// 读取知识文件在 .ocean/knowledges 固定分支最新提交中的基线内容（审核页 diff 用）
 // 返回 null 表示无基线（如知识库未托管 / 文件为新建未提交）
 ipcMain.handle('get-knowledge-baseline', (_, name) => {
   try {

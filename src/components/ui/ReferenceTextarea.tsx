@@ -7,7 +7,7 @@ interface ReferenceTextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElem
   label?: string
   error?: string
   invalid?: boolean
-  excludePath?: string  // 排除特定路径（如 ".nodes/xxx.md"）
+  excludePath?: string  // 排除特定路径（如 "nodes/xxx.md"）
 }
 
 // 引用路径的正则匹配：反引号包裹的任意单行内容均视为引用块（与 MarkdownEditor 保持一致）
