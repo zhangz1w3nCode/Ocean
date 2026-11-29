@@ -46,7 +46,7 @@ declare global {
       subscribeInstanceDetail: (workflowName: string, instanceId: string) => Promise<{ success: boolean; detail?: any; error?: string }>
       unsubscribeInstanceDetail: () => Promise<{ success: boolean }>
       onInstanceDetailDelta: (callback: (delta: Record<string, any>) => void) => () => void
-      // 任务管理（存储在项目根 .tasks/ 目录）
+      // 任务管理（存储在 .ocean/tasks/ 目录）
       listTasks: () => Promise<{ success: boolean; tasks?: TaskSummary[]; error?: string }>
       readTaskDetail: (taskName: string) => Promise<{ success: boolean; detail?: TaskDetail; error?: string }>
       createTask: (payload: CreateTaskPayload) => Promise<{ success: boolean; task?: TaskSummary; error?: string }>
@@ -67,7 +67,7 @@ declare global {
       loadResourceFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteResourceFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllResourceFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
-      // 智能体文件相关（Markdown 格式，存储在 agents 目录）
+      // 智能体文件相关（Markdown 格式，存储在 .ocean/agents/ 目录）
       saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
       loadAgentFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteAgentFile: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -87,7 +87,7 @@ declare global {
       knowledgeGitRollback: (name: string) => Promise<{ success: boolean; action?: 'restored' | 'deleted'; error?: string }>
       loadKnowledgeGitConfig: () => Promise<{ success: boolean; config?: KnowledgeGitConfig | null; error?: string }>
       saveKnowledgeGitConfig: (config: KnowledgeGitConfig) => Promise<{ success: boolean; error?: string }>
-      // 技能文件相关（目录结构，存储在 skills 目录）
+      // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; error?: string }>
       saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
@@ -2372,7 +2372,7 @@ export const saveKnowledgeRawFile = async (
   }
 }
 
-// 列出知识库子目录树（项目根 .knowledges/ 下）
+// 列出知识库子目录树（.ocean/knowledges/ 下）
 export const listKnowledgeFoldersFromLocal = async (): Promise<KnowledgeFolder[]> => {
   if (!isElectron()) return []
   try {
@@ -2400,7 +2400,7 @@ export const loadKnowledgeBaseline = async (
   }
 }
 
-// ===== 知识库独立 git 仓库操作（.knowledges 自身仓库） =====
+// ===== 知识库独立 git 仓库操作（.ocean/knowledges 自身仓库） =====
 
 export interface KnowledgeGitCommit {
   hash: string
@@ -2417,7 +2417,7 @@ export interface KnowledgeGitStatus {
   branchError?: string
 }
 
-// 查询 .knowledges 是否已开启 git 托管
+// 查询 .ocean/knowledges 是否已开启 git 托管
 export const loadKnowledgeGitStatus = async (): Promise<KnowledgeGitStatus> => {
   if (!isElectron()) return { managed: false, branch: null, hasCommits: false }
   try {
@@ -2434,7 +2434,7 @@ export const loadKnowledgeGitStatus = async (): Promise<KnowledgeGitStatus> => {
   }
 }
 
-// 开启 .knowledges git 托管（init + 现有知识初始基线提交）
+// 开启 .ocean/knowledges git 托管（init + 现有知识初始基线提交）
 export const initKnowledgeGit = async (): Promise<{ success: boolean; error?: string }> => {
   if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
   try {
@@ -2470,7 +2470,7 @@ export const loadKnowledgeGitShow = async (filepath: string, rev: string): Promi
   }
 }
 
-// 提交知识文件到 .knowledges 的 main 分支
+// 提交知识文件到 .ocean/knowledges 的 main 分支
 export const commitKnowledgeGit = async (
   filepath: string,
   message: string,

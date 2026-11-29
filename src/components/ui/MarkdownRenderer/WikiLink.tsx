@@ -60,7 +60,7 @@ export function getReferenceType(
   // 先清理再判定，否则去点前缀的 startsWith 匹配会失效。
   const cleanPath = path.replace(/^`+|`+$/g, '')
 
-  if (path.includes('/agents/') || cleanPath.startsWith('agents/')) {
+  if (path.includes('/agents/') || path.includes('.agents/') || cleanPath.startsWith('agents/')) {
     return { icon: '智能体', color: '#9333EA', bgColor: '#F3E8FF' } // 紫色
   }
   if (path.includes('/nodes/') || path.includes('.nodes/') || cleanPath.startsWith('nodes/')) {

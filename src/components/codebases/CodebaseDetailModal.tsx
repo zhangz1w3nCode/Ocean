@@ -67,7 +67,7 @@ export const CodebaseDetailModal: FC<CodebaseDetailModalProps> = ({
         </div>
         <div className="flex-1 min-w-0">
           <h2 className="text-xl font-semibold text-macos-text mb-1">{codebase.name}</h2>
-          <span className="text-sm text-macos-text-tertiary">.codebases/{codebase.name}/README.md</span>
+          <span className="text-sm text-macos-text-tertiary">.ocean/codebases/{codebase.name}/README.md</span>
         </div>
       </div>
 

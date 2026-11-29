@@ -90,10 +90,10 @@ export const WorkflowSettingsPage: FC = () => {
             <div className="p-4 rounded-lg border border-gray-100">
               <div className="text-sm font-medium text-macos-text mb-1">工作流存储路径</div>
               <div className="text-xs text-macos-text-tertiary">
-                工作流定义和实例数据存储在项目根目录的 .workflows/ 目录下
+                工作流定义和实例数据存储在 .ocean/workflows/ 目录下
               </div>
               <div className="mt-2 px-3 py-2 bg-gray-50 rounded text-xs font-mono text-macos-text-secondary">
-                .workflows/
+                .ocean/workflows/
               </div>
             </div>
 
@@ -109,10 +109,10 @@ export const WorkflowSettingsPage: FC = () => {
             <div className="p-4 rounded-lg border border-gray-100">
               <div className="text-sm font-medium text-macos-text mb-1">节点存储路径</div>
               <div className="text-xs text-macos-text-tertiary">
-                节点定义存储在项目根目录的 .nodes/ 目录下，跨资产来源共享
+                节点定义存储在 .ocean/nodes/ 目录下，跨资产来源共享
               </div>
               <div className="mt-2 px-3 py-2 bg-gray-50 rounded text-xs font-mono text-macos-text-secondary">
-                .nodes/
+                .ocean/nodes/
               </div>
             </div>
 
