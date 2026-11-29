@@ -3,7 +3,8 @@
 import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload } from '../types'
 import { generateWorkflowMdContent } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
-import { parse, stringify, Document, isMap, isScalar, isSeq } from 'yaml'
+import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
+import { buildSubAgentMarkdown, composeAgentView, type Side } from './subAgentView'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -1848,29 +1849,37 @@ const parseSubAgentFrontmatter = (content: string): { metadata: Record<string, a
 }
 
 // 生成 sub-agent Markdown（以原始 frontmatter 为基础，只更新被编辑的字段，不覆盖其他 key）
+// 公共内容只有 name/description/body；model、color、tools 等全部是侧专有字段
 const generateSubAgentMarkdown = (
   edited: { name: string; description: string; model: string; color: string },
   rawFrontmatter: Record<string, any> | undefined,
   content: string,
   isPi: boolean
 ): string => {
-  const frontmatter: Record<string, any> = { ...(rawFrontmatter || {}) }
-
-  // 只更新被编辑的字段
-  frontmatter.name = edited.name
-  frontmatter.description = edited.description
-  frontmatter.model = edited.model
-
-  // color：Claude 格式为必有字段（新建默认 blue）；Pi 格式不主动写，仅原有才更新
-  if (isPi) {
-    if ('color' in frontmatter) {
-      frontmatter.color = edited.color
-    }
+  const side: Side = isPi ? 'pi' : 'claude'
+  const own: Record<string, unknown> = { model: edited.model || 'haiku' }
+  if (side === 'pi') {
+    if (rawFrontmatter && 'color' in rawFrontmatter) own.color = edited.color
   } else {
-    frontmatter.color = edited.color || 'blue'
+    own.color = edited.color || 'blue'
   }
+  // 归一化 body 前导换行：buildSubAgentMarkdown 固定输出 '---\n...\n---\n\n' 分隔，
+  // 而 parseSubAgentFrontmatter 会把紧随 '---\n' 的第一个 '\n' 算进 body，
+  // 不归一化会导致每次保存累积一个空行。
+  //
+  // 新建 agent（无原始 frontmatter）时预置嵌套基座：空基座会被 isNestedDoc 判为扁平，
+  // 而扁平分支只在 pi 侧写专有字段，导致 claude 侧新建时 model/color 丢失。
+  // 预置 [side] 块使新建一律生成嵌套格式，与 core 侧 create 行为一致。
+  const isNew = !rawFrontmatter || Object.keys(rawFrontmatter).length === 0
+  const base: Record<string, any> = isNew
+    ? { name: edited.name, description: edited.description, [side]: {} }
+    : rawFrontmatter!
 
-  return `---\n${stringify(frontmatter).trim()}\n---\n${content}`
+  return buildSubAgentMarkdown(base, side, {
+    name: edited.name,
+    description: edited.description,
+    own,
+  }, content.replace(/^\n+/, ''))
 }
 
 // 保存智能体文件列表（每个智能体保存为独立的 Markdown 文件）
@@ -1950,6 +1959,9 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
 
     if (result.success && result.files) {
       const agents: any[] = []
+      const freshRoot = await window.electronAPI!.loadAssetRoot()
+      const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
+      const side: Side = isPi ? 'pi' : 'claude'
 
       for (const fileName of result.files) {
         const agentName = fileName.replace(/\.md$/, '')
@@ -1957,13 +1969,14 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
         if (contentResult.success && contentResult.content) {
           const { metadata, body } = parseSubAgentFrontmatter(contentResult.content)
 
+          const view = composeAgentView(metadata, side)
           agents.push({
             id: `agent-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            name: metadata.name || agentName,
+            name: (view.shared.name as string) || agentName,
             type: 'sub-agent',
-            description: metadata.description || '',
-            model: metadata.model || 'haiku',
-            color: metadata.color || 'blue',
+            description: (view.shared.description as string) || '',
+            model: (view.own.model as string) || 'haiku',
+            color: (view.own.color as string) || 'blue',
             rawFrontmatter: metadata,
             content: body,
             createdAt: contentResult.mtime || new Date().toISOString(),
@@ -4271,13 +4284,17 @@ export const loadSingleAgentFileFromLocal = async (agentName: string): Promise<a
     const contentResult = await window.electronAPI!.loadAgentFile(agentName)
     if (!contentResult.success || !contentResult.content) return null
     const { metadata, body } = parseSubAgentFrontmatter(contentResult.content)
+    const freshRoot = await window.electronAPI!.loadAssetRoot()
+    const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
+    const side: Side = isPi ? 'pi' : 'claude'
+    const view = composeAgentView(metadata, side)
     return {
       id: `agent-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      name: metadata.name || agentName,
+      name: (view.shared.name as string) || agentName,
       type: 'sub-agent',
-      description: metadata.description || '',
-      model: metadata.model || 'haiku',
-      color: metadata.color || 'blue',
+      description: (view.shared.description as string) || '',
+      model: (view.own.model as string) || 'haiku',
+      color: (view.own.color as string) || 'blue',
       rawFrontmatter: metadata,
       content: body,
       createdAt: contentResult.mtime || new Date().toISOString(),
