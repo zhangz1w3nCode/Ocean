@@ -43,6 +43,42 @@ export function read(root: string, name: string): string {
   return fs.readFileSync(filePath, 'utf-8')
 }
 
+export interface ComposedAgent {
+  shared: Record<string, unknown>
+  own: Record<string, unknown>
+  body: string
+  nested: boolean
+}
+
+export function readComposed(root: string, name: string): ComposedAgent {
+  const raw = read(root, name)
+  const { fm, body } = splitRaw(raw)
+  if (fm === null) {
+    return { shared: {}, own: {}, body: raw, nested: false }
+  }
+
+  const obj = (parseDocument(fm).toJS() ?? {}) as Record<string, unknown>
+  const shared: Record<string, unknown> = {}
+  for (const key of SHARED_KEYS) {
+    if (key in obj) shared[key] = obj[key]
+  }
+
+  if (isNestedDoc(obj)) {
+    const side = currentSide(root)
+    const block = obj[side]
+    const own = block && typeof block === 'object' && !Array.isArray(block)
+      ? { ...(block as Record<string, unknown>) }
+      : {}
+    return { shared, own, body, nested: true }
+  }
+
+  const own: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(obj)) {
+    if (!(SHARED_KEYS as readonly string[]).includes(key)) own[key] = value
+  }
+  return { shared, own, body, nested: false }
+}
+
 export function create(root: string, name: string, content: string, opts?: {
   description?: string
   model?: string

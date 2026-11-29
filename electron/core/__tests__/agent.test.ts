@@ -172,3 +172,77 @@ describe('update', () => {
     expect(raw).toContain('body2')
   })
 })
+
+describe('readComposed', () => {
+  const nested = [
+    '---',
+    'name: demo',
+    'description: 描述',
+    'pi:',
+    '  model: Alibaba/x',
+    '  inheritSkills: true',
+    'claude:',
+    '  model: sonnet',
+    '  tools: Read',
+    '---',
+    '',
+    'body here',
+    '',
+  ].join('\n')
+
+  it('pi 侧只暴露共用字段与 pi 块', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'pi', 'demo', nested)
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.nested).toBe(true)
+    expect(c.shared.name).toBe('demo')
+    expect(c.shared.description).toBe('描述')
+    expect(c.own.model).toBe('Alibaba/x')
+    expect(c.own.inheritSkills).toBe(true)
+    expect(c.own.tools).toBeUndefined()
+    expect(c.body.trim()).toBe('body here')
+  })
+
+  it('claude 侧只暴露共用字段与 claude 块', () => {
+    setSide(root, 'claude')
+    writeAgent(root, 'claude', 'demo', nested)
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.own.model).toBe('sonnet')
+    expect(c.own.tools).toBe('Read')
+    expect(c.own.inheritSkills).toBeUndefined()
+  })
+
+  it('扁平存量视为 pi 侧，其余字段进 own', () => {
+    setSide(root, 'claude')
+    writeAgent(root, 'claude', 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: Alibaba/x',
+      'color: blue',
+      '---',
+      '',
+      'flat body',
+      '',
+    ].join('\n'))
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.nested).toBe(false)
+    expect(c.shared.name).toBe('demo')
+    expect(c.own.model).toBe('Alibaba/x')
+    expect(c.own.color).toBe('blue')
+    expect(c.body.trim()).toBe('flat body')
+  })
+
+  it('无 frontmatter 时 body 为全文', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'pi', 'demo', 'just text')
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.shared).toEqual({})
+    expect(c.own).toEqual({})
+    expect(c.body).toBe('just text')
+  })
+})
