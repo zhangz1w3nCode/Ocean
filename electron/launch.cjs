@@ -33,29 +33,9 @@ const getAssetRoot = () => {
   return 'claude'
 }
 
-// 获取资产根目录名（.claude 或 .pi）
-const getAssetDir = () => {
-  return getAssetRoot() === 'pi' ? '.pi' : '.claude'
-}
-
 // 生成路径 hash 作为项目 ID
 const generateProjectId = (projectPath) => {
   return crypto.createHash('md5').update(projectPath).digest('hex').slice(0, 16)
-}
-
-// 数据迁移：.workflow-maker -> 当前资产根目录(.claude/.pi)
-const migrateDataDir = (projectPath) => {
-  const oldDir = path.join(projectPath, '.workflow-maker')
-  const newDir = path.join(projectPath, getAssetDir())
-
-  if (fs.existsSync(oldDir) && !fs.existsSync(newDir)) {
-    try {
-      fs.renameSync(oldDir, newDir)
-      console.log('数据迁移成功:', oldDir, '->', newDir)
-    } catch (error) {
-      console.error('数据迁移失败:', error)
-    }
-  }
 }
 
 // 获取当前项目路径
@@ -80,8 +60,6 @@ const setProjectPath = (projectPath) => {
   } catch {
     // 忽略写入失败
   }
-  // 迁移数据
-  migrateDataDir(projectPath)
 }
 
 // 工作流数据存储目录（.ocean/workflows）
