@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 
 import { ProcessFile, formatLocalTime, statusAsStr, sortedJsonStringify } from './state'
+import { assetDir } from './paths'
 import { artifactDir, getLatestVersion, listVersions, readContentAtVersion, updateDetail } from './artifact'
 
 // ---------------------------------------------------------------------------
@@ -34,7 +35,7 @@ interface ArtifactEntry {
 // ---------------------------------------------------------------------------
 
 function instanceDir(root: string, workflow: string, instanceId: string): string {
-  return path.join(root, '.workflows', workflow, 'instance', instanceId)
+  return path.join(assetDir(root, 'workflows'), workflow, 'instance', instanceId)
 }
 
 function nodeDisplay(node: string, branch?: string): string {

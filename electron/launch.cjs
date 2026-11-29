@@ -84,9 +84,9 @@ const setProjectPath = (projectPath) => {
   migrateDataDir(projectPath)
 }
 
-// 工作流数据存储目录（项目根 .workflows，跨资产来源共享，不随 assetRoot 变化）
+// 工作流数据存储目录（.ocean/workflows）
 const getWorkflowsDir = () => {
-  const dataDir = path.join(getProjectRoot(), '.workflows')
+  const dataDir = path.join(getProjectRoot(), '.ocean', 'workflows')
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }

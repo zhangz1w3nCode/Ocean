@@ -18,7 +18,6 @@ let root: string
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-task-'))
-  fs.mkdirSync(path.join(root, '.workflows'), { recursive: true })
 })
 
 afterEach(() => {

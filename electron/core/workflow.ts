@@ -1,13 +1,13 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import dagre from '@dagrejs/dagre'
-import { resolveAssetRef } from './paths'
+import { assetDir, resolveAssetRef } from './paths'
 import { generateWorkflowMd } from './workflow-md-generator'
 
 // --- path helpers ---
 
 function workflowDir(root: string, name: string): string {
-  return path.join(root, '.workflows', name)
+  return path.join(assetDir(root, 'workflows'), name)
 }
 
 function flowJsonPath(root: string, name: string): string {
@@ -250,7 +250,7 @@ export function generate(root: string, wfName: string): void {
   // clean flow: regenerate nodeRefPath for business nodes (与 GUI storage.ts:1051-1056 一致)
   for (const node of flow.nodes) {
     if (node.type === 'business' && node.data?.nodeDefName) {
-      node.data.nodeRefPath = `.nodes/${node.data.nodeDefName}.md`
+      node.data.nodeRefPath = `nodes/${node.data.nodeDefName}.md`
     }
   }
 

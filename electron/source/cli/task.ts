@@ -5,6 +5,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as taskCore from '../../core/task'
+import { assetDir } from '../../core/paths'
 import type { TaskSummary, TaskDetail, TaskWritePayload, TaskContextPayload, TaskSearchResult } from '../../core/task'
 import * as codebaseCore from '../../core/codebases'
 import { UsageError, printAction, printJson, printDataTable, rawOut, out } from './common'
@@ -130,7 +131,7 @@ function validateWorkflowBinding(root: string, workflow: string | undefined, ins
     if (inst) throw new UsageError('绑定工作流实例时必须同时指定 --workflow <工作流名称>')
     return
   }
-  const wfDir = path.join(root, '.workflows', wf)
+  const wfDir = path.join(assetDir(root, 'workflows'), wf)
   if (!fs.existsSync(wfDir) || !fs.statSync(wfDir).isDirectory()) {
     throw new UsageError(`工作流不存在: ${wf}（可用 ocean workflow list 查看可用工作流）`)
   }

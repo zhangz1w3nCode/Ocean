@@ -1,6 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
+import { assetDir } from './paths'
+
 export function artifactDir(
   root: string,
   workflow: string,
@@ -10,7 +12,7 @@ export function artifactDir(
   version?: string,
 ): string {
   const base = path.join(
-    root, '.workflows', workflow, 'instance', instanceId, 'artifacts', nodeName, invoke,
+    assetDir(root, 'workflows'), workflow, 'instance', instanceId, 'artifacts', nodeName, invoke,
   )
   return version ? path.join(base, version) : base
 }

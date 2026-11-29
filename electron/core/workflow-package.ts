@@ -8,7 +8,7 @@ import { assetDir, resolveAssetRef } from './paths'
 //   workflow/meta-data/flow.json          图定义
 //   workflow/WORKFLOW.md                  设计文档（可选）
 //   workflow/nodes/<name>.md              局部节点（对应 <wf>/nodes）
-//   nodes/<name>.md                       全局节点（对应项目根 .nodes，仅含被引用的）
+//   nodes/<name>.md                       全局节点（对应 .ocean/nodes，仅含被引用的）
 // 实例运行数据（instance/）不导出。
 
 export const PACKAGE_FORMAT = 'ocean-workflow-package'
@@ -58,7 +58,7 @@ export interface ImportPackageResult {
 export class WorkflowPackageError extends Error {}
 
 function workflowDirOf(root: string, workflowName: string): string {
-  return path.join(root, '.workflows', workflowName)
+  return path.join(assetDir(root, 'workflows'), workflowName)
 }
 
 function assertSafeWorkflowName(name: string): string {
@@ -89,7 +89,7 @@ function readJsonFile(filePath: string): any {
   return JSON.parse(raw)
 }
 
-/** 从 flow.json 提取节点引用：全局节点指向 .nodes/，局部节点指向 .workflows/<wf>/nodes/ */
+/** 从 flow.json 提取节点引用：全局节点指向 nodes/，局部节点指向 workflows/<wf>/nodes/ */
 function collectNodeRefs(flow: any, workflowName: string): { refs: PackageNodeRef[]; warnings: string[] } {
   const refs: PackageNodeRef[] = []
   const warnings: string[] = []
@@ -103,8 +103,12 @@ function collectNodeRefs(flow: any, workflowName: string): { refs: PackageNodeRe
     const label = node?.data?.label ?? node?.id ?? '未命名节点'
 
     let type: 'global' | 'local'
-    if (normalized.startsWith('.nodes/')) type = 'global'
-    else if (normalized.startsWith(`.workflows/${workflowName}/nodes/`)) type = 'local'
+    // 兼容去点（新写入）与带点（存量）两种写法
+    if (normalized.startsWith('.nodes/') || normalized.startsWith('nodes/')) type = 'global'
+    else if (
+      normalized.startsWith(`.workflows/${workflowName}/nodes/`)
+      || normalized.startsWith(`workflows/${workflowName}/nodes/`)
+    ) type = 'local'
     else {
       warnings.push(`节点引用不在支持的目录内，已跳过：${refPath}（节点「${label}」）`)
       continue
@@ -191,7 +195,7 @@ export function buildPackage(
   // 未被 flow.json 引用但存在于 nodes/ 的局部节点也一并导出，避免遗漏
   for (const localName of localNames) {
     if (manifestNodes.some((r) => r.type === 'local' && r.name === localName)) continue
-    manifestNodes.push({ name: localName, type: 'local', refPath: `.workflows/${name}/nodes/${localName}` })
+    manifestNodes.push({ name: localName, type: 'local', refPath: `workflows/${name}/nodes/${localName}` })
   }
 
   const manifest: PackageManifest = {
