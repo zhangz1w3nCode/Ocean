@@ -81,6 +81,18 @@ async function clickInScope(scopeSelector, t) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pos[0], y: pos[1], button: 'left', clickCount: 1 })
   return true
 }
+// 状态下拉：点开以「待审/已拒绝/已通过」开头的触发按钮，再在浮层里选项
+async function selectStatus(label) {
+  const opened = await cdp.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('main button')].find((b) => b.offsetParent !== null && /^(待审|已拒绝|已通过)/.test(b.textContent.trim()))
+    if (!btn) return false
+    btn.click()
+    return true
+  })()`)
+  if (!opened) return false
+  await sleep(350)
+  return clickOption(label)
+}
 // 下拉菜单选项：只在下拉浮层内匹配（避免命中同名一级导航）
 async function clickOption(t) {
   const pos = await cdp.evaluate(`(() => {
@@ -250,13 +262,13 @@ record('4b', '搜索命中资产名', searchOk, searchBody.includes('审核新�
 // 状态筛选切换
 await setInput('input[type="text"]', '')
 await sleep(500)
-await clickStarts('已拒绝')
+await selectStatus('已拒绝')
 await sleep(800)
 const rejectedEmpty = (await text()).includes('暂无已拒绝的变更')
-await clickStarts('已通过')
+await selectStatus('已通过')
 await sleep(800)
 const approvedHasBaseline = (await text()).includes('资产托管基线')
-await clickStarts('待审')
+await selectStatus('待审')
 await sleep(800)
 record('4c', '状态筛选切换（已拒绝空态 / 已通过含基线提交 / 回到待审）', rejectedEmpty && approvedHasBaseline)
 await shot('04-review-manage-cards.png')
@@ -290,7 +302,7 @@ record('5c', '一条 commit 且只含该资产路径', commitsAfter.length === c
 record('5d', '队列快照目录消失', snapshotGone)
 // 已通过列表 + 角标消失
 await setInput('input[type="text"]', '')
-await clickStarts('已通过')
+await selectStatus('已通过')
 await sleep(1000)
 const approvedHasNew = (await text()).includes('审核新节点')
 record('5e', '「已通过」列表出现该条', approvedHasNew)
@@ -370,7 +382,7 @@ const rejectNoCommit = commitsAfterReject[0] === String(commitCountBefore + 1)
 const rejectedSnapshotKept = fs.existsSync(path.join(OCEAN, 'reviewQueue', 'nodes', '示例节点'))
 record('6d', '拒绝后线上未变、git 无新提交、快照保留', liveUnchanged && rejectNoCommit && rejectedSnapshotKept,
   `commits=${commitsAfterReject[0]} snapshotKept=${rejectedSnapshotKept}`)
-await clickStarts('已拒绝')
+await selectStatus('已拒绝')
 await sleep(1000)
 const rejectedBody = await text()
 record('6e', '已拒绝卡片显示拒绝原因', rejectedBody.includes('描述不清') && rejectedBody.includes('示例节点'))

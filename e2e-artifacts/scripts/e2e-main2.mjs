@@ -51,6 +51,18 @@ async function clickStarts(t) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pos[0], y: pos[1], button: 'left', clickCount: 1 })
   return true
 }
+// 状态下拉：点开以「待审/已拒绝/已通过」开头的触发按钮，再在浮层里选项
+async function selectStatus(label) {
+  const opened = await cdp.evaluate(`(() => {
+    const btn = [...document.querySelectorAll('main button')].find((b) => b.offsetParent !== null && /^(待审|已拒绝|已通过)/.test(b.textContent.trim()))
+    if (!btn) return false
+    btn.click()
+    return true
+  })()`)
+  if (!opened) return false
+  await sleep(350)
+  return clickOption(label)
+}
 const setInput = (selector, value) => cdp.evaluate(`(() => {
   const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((x) => x.offsetParent !== null)
   if (!el) return 'not found'
@@ -78,7 +90,7 @@ const createSkill = await cdp.evaluate(`(async () => {
 const createSkillObj = JSON.parse(createSkill)
 await gotoMain('审核')
 await gotoSub('审核管理')
-await clickStarts('待审')
+await selectStatus('待审')
 await sleep(500)
 await setInput('input[type="text"]', 'demo-multi')
 await sleep(900)

@@ -34,10 +34,17 @@ const TYPE_OPTIONS: { value: ReviewTypeFilter; label: string }[] = [
   })),
 ]
 
-const STATUS_TABS: { id: ReviewStatusFilter; label: string }[] = [
-  { id: 'pending', label: '待审' },
-  { id: 'rejected', label: '已拒绝' },
-  { id: 'approved', label: '已通过' },
+const STATUS_LABELS: Record<ReviewStatusFilter, string> = {
+  pending: '待审',
+  rejected: '已拒绝',
+  approved: '已通过',
+}
+
+// 待审条数写进下拉项文本（不在控件上加额外角标）
+const buildStatusOptions = (pendingCount: number): { value: string; label: string }[] => [
+  { value: 'pending', label: pendingCount > 0 ? `${STATUS_LABELS.pending}（${pendingCount}）` : STATUS_LABELS.pending },
+  { value: 'rejected', label: STATUS_LABELS.rejected },
+  { value: 'approved', label: STATUS_LABELS.approved },
 ]
 
 export const ReviewManagePage: FC = () => {
@@ -149,34 +156,21 @@ export const ReviewManagePage: FC = () => {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {/* 页面头部：状态切换 + 类型筛选 + 搜索 */}
-      <div className="h-16 px-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-0.5 bg-gray-50 rounded-lg">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                statusFilter === tab.id
-                  ? 'bg-white text-macos-text border border-gray-200'
-                  : 'text-macos-text-secondary hover:text-macos-text'
-              }`}
-            >
-              {tab.label}
-              {tab.id === 'pending' && pending.length > 0 && (
-                <span className="ml-1.5 text-xs text-amber-600">{pending.length}</span>
-              )}
-            </button>
-          ))}
-        </div>
-
+      {/* 页面头部：类型 / 状态筛选 + 搜索 */}
+      <div className="h-16 px-6 flex items-center justify-end gap-3">
+        <Dropdown
+          value={typeFilter}
+          options={TYPE_OPTIONS}
+          onChange={(v) => setTypeFilter(v as ReviewTypeFilter)}
+          className="w-28"
+        />
+        <Dropdown
+          value={statusFilter}
+          options={buildStatusOptions(pending.length)}
+          onChange={(v) => setStatusFilter(v as ReviewStatusFilter)}
+          className="w-32"
+        />
         <div className="flex items-center gap-3">
-          <Dropdown
-            value={typeFilter}
-            options={TYPE_OPTIONS}
-            onChange={(v) => setTypeFilter(v as ReviewTypeFilter)}
-            className="w-28"
-          />
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-macos-text-tertiary" />
             <input
