@@ -387,7 +387,7 @@ flag:
   read <name>                  读 WORKFLOW.md
   read-flow <name>             读 flow.json
   generate <name>              dagre 自动布局 + 生成 WORKFLOW.md
-  doctor <name>                检查工作流完整性（10 项检查）
+  doctor <name>                检查工作流完整性（11 项检查）
   delete <name>                删除工作流
   rename <old> <new>           重命名工作流
   local-node list/read/create/delete <wf> [name]   局部节点 CRUD
