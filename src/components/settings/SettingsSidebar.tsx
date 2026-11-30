@@ -69,7 +69,7 @@ export const SettingsSidebar: FC = () => {
     },
     {
       id: 'asset' as SettingsCategory,
-      label: '资产来源',
+      label: '来源',
       icon: Layers,
     }
   ]
