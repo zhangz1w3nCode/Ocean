@@ -112,7 +112,8 @@ export function readReviewConfig(root: string): ReviewGitConfig {
       return { ...DEFAULT_REVIEW_CONFIG }
     }
   }
-  // 旧的 knowledge-git.json 只作为一次性迁移来源：拷入 LLM 字段后写新配置，旧文件不再读写
+  // 旧的 knowledge-git.json 只作为一次性迁移来源：这里只读取值，不落盘。
+  // 读配置必须保持只读（状态查询、CLI status 都走这里），迁移结果在 init 时持久化。
   const legacyPath = path.join(repoDir(root), LEGACY_KNOWLEDGE_CONFIG_FILE)
   const migrated = { ...DEFAULT_REVIEW_CONFIG }
   if (fs.existsSync(legacyPath)) {
@@ -125,7 +126,6 @@ export function readReviewConfig(root: string): ReviewGitConfig {
     } catch {
       // 旧配置损坏时忽略，使用默认值
     }
-    writeReviewConfig(root, migrated)
   }
   return migrated
 }
@@ -221,6 +221,8 @@ export function initReviewGit(root: string): {
   try {
     fs.mkdirSync(repoDir(root), { recursive: true })
     fs.writeFileSync(path.join(repoDir(root), '.gitignore'), GITIGNORE_CONTENT, 'utf-8')
+    // 初始化时把配置（含旧 knowledge-git.json 的一次性迁移结果）落盘
+    writeReviewConfig(root, config)
   } catch (e: any) {
     return { success: false, error: `写入 .gitignore 失败: ${e?.message ?? String(e)}` }
   }

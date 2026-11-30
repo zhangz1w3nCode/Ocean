@@ -10,6 +10,7 @@ import {
   gitStatus,
   initReviewGit,
   isManaged,
+  readReviewConfig,
   setBranch,
 } from '../review-git'
 
@@ -74,6 +75,26 @@ describe('review-git', () => {
     const res = setBranch(root, 'assets-2')
     expect(res.success).toBe(true)
     expect(gitStatus(root).branch).toBe('assets-2')
+  })
+
+  it('读配置是只读的：旧 knowledge-git.json 只在 init 时迁移落盘', () => {
+    const root = tmpRoot()
+    fs.writeFileSync(
+      path.join(root, '.ocean', 'knowledge-git.json'),
+      JSON.stringify({ llmCommitMessageEnabled: true, llmModel: 'm1', llmProviderId: 'p1', llmCommitMessagePrompt: 'x{{diff}}' }),
+      'utf-8',
+    )
+    const config = readReviewConfig(root)
+    expect(config.llmCommitMessageEnabled).toBe(true)
+    expect(config.llmModel).toBe('m1')
+    // 只是查询，不产生任何新文件（CLI status 不能污染真实项目）
+    expect(fs.existsSync(path.join(root, '.ocean', 'review-git.json'))).toBe(false)
+
+    initReviewGit(root)
+    const persisted = JSON.parse(fs.readFileSync(path.join(root, '.ocean', 'review-git.json'), 'utf-8'))
+    expect(persisted.branch).toBe(DEFAULT_BRANCH)
+    expect(persisted.llmCommitMessageEnabled).toBe(true)
+    expect(persisted.llmModel).toBe('m1')
   })
 
   it('资产目录内有旧 git 仓库时拒绝开启托管', () => {
