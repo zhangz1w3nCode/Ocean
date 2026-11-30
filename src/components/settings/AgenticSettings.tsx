@@ -241,8 +241,8 @@ export const AgenticSettings: FC = () => {
 
   return (
     <div className="h-full flex flex-col">
-      {/* 页面头部 */}
-      <div className="flex items-center justify-end mb-6">
+      {/* 页面头部（与 LLMSettings 同构：h-16 px-6） */}
+      <div className="h-16 px-6 flex items-center justify-end">
         {/* 总开关 */}
         <div className="flex items-center gap-3 px-4 py-2 bg-gray-50 rounded-lg border border-gray-200">
           <div className="flex items-center gap-2">
@@ -259,7 +259,7 @@ export const AgenticSettings: FC = () => {
       </div>
 
       {/* 内容区域 */}
-      <div className="flex-1 space-y-6 overflow-y-auto">
+      <div className="flex-1 p-6 space-y-6 overflow-y-auto">
         {/* LLM 配置状态 */}
         {!hasLLMConfig && (
           <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">

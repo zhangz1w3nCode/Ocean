@@ -57,36 +57,38 @@ export const AssetSourceSettings: FC = () => {
     ].join(' ')
 
   return (
-    <div className="h-full max-w-sm overflow-y-auto">
-      <div className="grid grid-cols-2 gap-3">
-        {sourceOptions.map((option) => {
-          const isActive = assetRoot === option.id
-          const Icon = option.icon
-          return (
-            <button
-              key={option.id}
-              onClick={() => {
-                setAssetRoot(option.id)
-                addToast('切换成功', 'success')
-              }}
-              className={getCardClass(isActive)}
-            >
-              {isActive && (
-                <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-gray-900 flex items-center justify-center">
-                  <Check size={12} className="text-white" strokeWidth={3} />
+    <div className="flex-1 p-6 overflow-y-auto">
+      <div className="max-w-sm">
+        <div className="grid grid-cols-2 gap-3">
+          {sourceOptions.map((option) => {
+            const isActive = assetRoot === option.id
+            const Icon = option.icon
+            return (
+              <button
+                key={option.id}
+                onClick={() => {
+                  setAssetRoot(option.id)
+                  addToast('切换成功', 'success')
+                }}
+                className={getCardClass(isActive)}
+              >
+                {isActive && (
+                  <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-gray-900 flex items-center justify-center">
+                    <Check size={12} className="text-white" strokeWidth={3} />
+                  </span>
+                )}
+
+                <div className={isActive ? 'text-gray-900' : 'text-gray-400'}>
+                  <Icon size={40} />
+                </div>
+
+                <span className={`text-sm font-medium ${isActive ? 'text-gray-900' : 'text-gray-600'}`}>
+                  {option.name}
                 </span>
-              )}
-
-              <div className={isActive ? 'text-gray-900' : 'text-gray-400'}>
-                <Icon size={40} />
-              </div>
-
-              <span className={`text-sm font-medium ${isActive ? 'text-gray-900' : 'text-gray-600'}`}>
-                {option.name}
-              </span>
-            </button>
-          )
-        })}
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
