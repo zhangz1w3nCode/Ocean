@@ -601,6 +601,8 @@ export interface ReviewGitStatus {
   pendingCommits: number
   // 待审条数
   pendingReviews: number
+  // 是否存在待迁移的旧知识库仓库 .ocean/knowledges/.git
+  legacyKnowledgeRepo: boolean
 }
 
 export interface ReviewConfig {

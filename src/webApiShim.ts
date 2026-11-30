@@ -19,7 +19,6 @@ const CHANNEL_OVERRIDES: Record<string, string> = {
   saveLLMConfig: 'save-llm-config',
   loadLLMConfig: 'load-llm-config',
   testLLMConnection: 'test-llm-connection',
-  loadKnowledgeBaseline: 'get-knowledge-baseline',
 }
 
 export const methodToChannel = (method: string): string =>
@@ -41,9 +40,7 @@ const INVOKE_METHODS = [
   'saveResourceFile', 'loadResourceFile', 'deleteResourceFile', 'loadAllResourceFiles',
   'saveAgentFile', 'loadAgentFile', 'deleteAgentFile', 'loadAllAgentFiles',
   'saveKnowledgeFile', 'loadKnowledgeFile', 'deleteKnowledgeFile', 'loadAllKnowledgeFiles',
-  'listKnowledgeFolders', 'loadKnowledgeBaseline',
-  'knowledgeGitStatus', 'knowledgeGitInit', 'knowledgeGitLog', 'knowledgeGitShow',
-  'knowledgeGitCommit', 'knowledgeGitRollback', 'loadKnowledgeGitConfig', 'saveKnowledgeGitConfig',
+  'listKnowledgeFolders',
   'createSkillDirectory', 'saveSkillFile', 'loadSkillFile', 'deleteSkillDirectory',
   'loadAllSkillDirectories', 'saveSkillResource', 'loadSkillResource', 'deleteSkillResource',
   'listSkillResources',
@@ -80,6 +77,7 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   reviewGitStatus: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, pendingCommits: 0, pendingReviews: 0 }),
   reviewGitInit: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewGitBranchSet: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewGitLegacyRemove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewList: () => ({ success: false, error: '审核托管暂仅支持桌面端', pending: [], rejected: [], approved: [] }),
   reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
   reviewApprove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),

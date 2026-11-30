@@ -192,6 +192,22 @@ function findNestedRepos(root: string): string[] {
   return found
 }
 
+// 旧知识库仓库位置：.ocean/knowledges/.git（D2 迁移时要下线）
+export function hasLegacyKnowledgeRepo(root: string): boolean {
+  return fs.existsSync(path.join(repoDir(root), 'knowledges', '.git'))
+}
+
+// 删除旧知识库仓库（只删 .git，知识文件原样保留），删完即可正常初始化托管
+export function removeLegacyKnowledgeRepo(root: string): { success: boolean; error?: string } {
+  const gitDir = path.join(repoDir(root), 'knowledges', '.git')
+  try {
+    if (fs.existsSync(gitDir)) fs.rmSync(gitDir, { recursive: true, force: true })
+    return { success: true }
+  } catch (e: any) {
+    return { success: false, error: `删除 .ocean/knowledges/.git 失败: ${e?.message ?? String(e)}` }
+  }
+}
+
 // 开启托管：git init（默认 ocean-assets）+ 白名单 .gitignore + 现有内容基线提交
 export function initReviewGit(root: string): {
   success: boolean

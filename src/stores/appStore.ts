@@ -2,13 +2,16 @@ import { create } from 'zustand'
 import { saveAppConfig } from '../utils/storage'
 import type { AppConfig } from '../types'
 
-export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'settings' | 'tasks' | 'codebases'
+export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
 
 // 工作流区域二级导航子页面
 export type WorkflowSubPage = 'nodes' | 'workflows' | 'instances' | 'settings'
 
 // 知识区域二级导航子页面
-export type KnowledgeSubPage = 'library' | 'graph' | 'catalog' | 'review' | 'settings'
+export type KnowledgeSubPage = 'library' | 'graph' | 'catalog'
+
+// 审核区域二级导航子页面
+export type ReviewSubPage = 'manage' | 'settings'
 
 // 任务区域二级导航子页面
 export type TaskSubPage = 'library'
@@ -17,7 +20,7 @@ export type TaskSubPage = 'library'
 export type CodebaseSubPage = 'manage' | 'settings'
 
 // 默认导航顺序
-const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'tasks', 'codebases', 'resources', 'settings']
+const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
 
 interface AppState {
   currentPage: PageType
@@ -45,6 +48,9 @@ interface AppState {
   // 知识二级导航
   knowledgeSubPage: KnowledgeSubPage
   setKnowledgeSubPage: (page: KnowledgeSubPage) => void
+  // 审核二级导航
+  reviewSubPage: ReviewSubPage
+  setReviewSubPage: (page: ReviewSubPage) => void
   // 任务二级导航
   taskSubPage: TaskSubPage
   setTaskSubPage: (page: TaskSubPage) => void
@@ -132,6 +138,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 知识二级导航 - 默认展示知识库
   knowledgeSubPage: 'library',
   setKnowledgeSubPage: (page) => set({ knowledgeSubPage: page }),
+  // 审核二级导航 - 默认展示审核管理
+  reviewSubPage: 'manage',
+  setReviewSubPage: (page) => set({ reviewSubPage: page }),
   // 任务二级导航 - 默认展示任务库
   taskSubPage: 'library',
   setTaskSubPage: (page) => set({ taskSubPage: page }),

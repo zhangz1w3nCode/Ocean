@@ -8,9 +8,11 @@ import {
   alignToBranchHead,
   commitPaths,
   gitStatus,
+  hasLegacyKnowledgeRepo,
   initReviewGit,
   isManaged,
   readReviewConfig,
+  removeLegacyKnowledgeRepo,
   setBranch,
 } from '../review-git'
 
@@ -122,6 +124,24 @@ describe('review-git', () => {
     const names = execFileSync('git', ['-C', path.join(root, '.ocean'), 'show', '--name-only', '--format=', 'HEAD'], { encoding: 'utf-8' })
       .split('\n').filter(Boolean)
     expect(names).toEqual(['nodes/b.md'])
+  })
+
+  it('旧知识仓库只删 .git，保留知识文件，删完即可初始化', () => {
+    const root = tmpRoot()
+    const knowledges = path.join(root, '.ocean', 'knowledges')
+    fs.mkdirSync(path.join(knowledges, 'entities'), { recursive: true })
+    fs.writeFileSync(path.join(knowledges, 'entities', 'foo.md'), '---\nname: foo\n---\n')
+    fs.mkdirSync(path.join(knowledges, '.git'), { recursive: true })
+    fs.writeFileSync(path.join(knowledges, '.git', 'HEAD'), 'ref: refs/heads/ocean-knowledge\n')
+
+    expect(hasLegacyKnowledgeRepo(root)).toBe(true)
+    const res = removeLegacyKnowledgeRepo(root)
+    expect(res.success).toBe(true)
+    expect(hasLegacyKnowledgeRepo(root)).toBe(false)
+    expect(fs.existsSync(path.join(knowledges, 'entities', 'foo.md'))).toBe(true)
+    expect(initReviewGit(root).success).toBe(true)
+    expect(execFileSync('git', ['-C', path.join(root, '.ocean'), 'ls-files'], { encoding: 'utf-8' }))
+      .toContain('knowledges/entities/foo.md')
   })
 
   it('alignToBranchHead 也能清掉失败提交留下的 staged 改动', () => {
