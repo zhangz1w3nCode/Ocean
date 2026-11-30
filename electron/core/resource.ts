@@ -36,17 +36,17 @@ export function create(root: string, name: string, content: string, opts?: {
   fs.writeFileSync(filePath, fm, 'utf-8')
 }
 
-export function update(root: string, name: string, content: string, opts?: {
+export function update(root: string, name: string, content: string | null, opts?: {
   type?: string
   description?: string
 }): void {
   const filePath = path.join(dir(root), `${name}.md`)
   if (!fs.existsSync(filePath)) throw new Error(`资源不存在: ${name}`)
   const raw = fs.readFileSync(filePath, 'utf-8')
-  const { fields } = parseFrontmatter(raw)
+  const { fields, body } = parseFrontmatter(raw)
   if (opts?.type) fields.type = opts.type
   if (opts?.description) fields.description = opts.description
-  const updated = buildFrontmatter(fields, content)
+  const updated = buildFrontmatter(fields, content === null ? normalizeBody(body) : content)
   fs.writeFileSync(filePath, updated, 'utf-8')
 }
 
@@ -72,6 +72,11 @@ function parseFrontmatter(raw: string): { fields: Record<string, string>, body: 
     }
   }
   return { fields, body }
+}
+
+// 保留原正文时也需归一，否则每次更新会累积空行
+function normalizeBody(body: string): string {
+  return body.replace(/^\n+/, '').replace(/\n+$/, '')
 }
 
 function buildFrontmatter(fields: Record<string, string>, body: string): string {
