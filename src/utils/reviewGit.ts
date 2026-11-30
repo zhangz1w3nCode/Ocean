@@ -9,23 +9,9 @@
 import type { LLMProvider, ReviewFileDiff } from '../types'
 import { generateWithLLM } from '../services/llmService'
 
-/** 默认提交信息提示词（{{diff}} 为变更内容占位符） */
-export const DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT = `## 角色
-你是一个严格遵守 Angular 提交规范的 Git 提交信息生成助手。
-
-## 任务
-阅读下面资产快照的变更内容，判断这次变更的性质，输出一条符合 Angular 规范的 Git 提交信息，作为该资产本次审核通过的提交说明。
-
-## 输出要求
-- 只输出一行提交信息，不要输出解释、不要使用 Markdown 代码块
-- 格式：<type>(<asset-kind>): <简短描述>
-- type 从 fix / feat / docs / refactor / chore 中选择最贴切的一个
-- 描述用简洁的中文概括这次资产内容的具体变化
-- 变更内容如下：
-
-{{diff}}`
-
-export const getDefaultReviewCommitMessagePrompt = (): string => DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT
+export { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT, getDefaultReviewCommitMessagePrompt } from './reviewPrompt'
+import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
+import type { AssetKind } from '../types'
 
 // 剥离 YAML 头，仅对正文做 diff（与审核弹窗保持一致）
 export const stripFrontmatter = (raw: string): string => {
@@ -117,6 +103,31 @@ export function pickCommitMessage(content: string | null | undefined): string | 
 // 生成超时上限：超时按失败处理，回退默认提交信息
 export const REVIEW_COMMIT_MESSAGE_TIMEOUT_MS = 20000
 
+// Angular 允许的 type（LLM 给出别的值时回退 chore）
+const COMMIT_TYPES = ['feat', 'fix', 'docs', 'refactor', 'chore', 'test', 'perf', 'style', 'build', 'ci'] as const
+
+/**
+ * 规范化提交信息的 scope：必须使用资产的英文 kind（如 nodes），不能是中文标签。
+ * 无法解析成 `<type>(<scope>): <desc>` 时，整体降级为 `chore(<kind>): <text>`。
+ */
+export function normalizeCommitScope(message: string, kind: AssetKind): string {
+  const text = String(message || '').trim()
+  if (!text) return `chore(${kind}): 内容变更`
+  const match = /^([a-zA-Z]+)\s*\(([^)]*)\)\s*:\s*(.+)$/.exec(text)
+  if (!match) return `chore(${kind}): ${text}`
+  const type = COMMIT_TYPES.includes(match[1].toLowerCase() as typeof COMMIT_TYPES[number])
+    ? match[1].toLowerCase()
+    : 'chore'
+  const desc = match[3].trim() || '内容变更'
+  return `${type}(${kind}): ${desc}`
+}
+
+// 把资产类型写进提示词（{{kind}} 占位符替换 + 末尾明确要求英文 scope）
+export function applyAssetKindToPrompt(prompt: string, kind: AssetKind): string {
+  const withKind = prompt.includes('{{kind}}') ? prompt.replace(/\{\{kind\}\}/g, kind) : prompt
+  return `${withKind}\n\n（资产类型：${kind}。提交信息的 scope 必须写成 ${kind}，不要写成中文。）`
+}
+
 /**
  * 用 LLM 生成审核通过的提交信息。失败或超时（20s）返回 null，由调用方回退到默认提交信息。
  * CLI 不调用此函数（默认 message 由 core 生成）。
@@ -126,10 +137,12 @@ export const generateReviewCommitMessage = async (
   model: string,
   promptTemplate: string,
   files: ReviewFileDiff[],
+  kind?: AssetKind,
 ): Promise<string | null> => {
   try {
     const diffText = buildFilesDiff(files)
-    const prompt = applyPromptTemplate(promptTemplate || DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT, diffText)
+    const basePrompt = applyPromptTemplate(promptTemplate || DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT, diffText)
+    const prompt = kind ? applyAssetKindToPrompt(basePrompt, kind) : basePrompt
     // 指定模型：覆盖 provider.defaultModel（generateWithLLM 内部以 defaultModel 调 API）
     const effectiveProvider: LLMProvider = model ? { ...provider, defaultModel: model } : provider
     const result = await Promise.race([
@@ -138,7 +151,10 @@ export const generateReviewCommitMessage = async (
         setTimeout(() => resolve({ success: false, error: 'timeout' }), REVIEW_COMMIT_MESSAGE_TIMEOUT_MS)),
     ])
     if (!result.success) return null
-    return pickCommitMessage(result.content)
+    const picked = pickCommitMessage(result.content)
+    if (!picked) return null
+    // scope 固定成英文 kind（模型可能给出中文标签）
+    return kind ? normalizeCommitScope(picked, kind) : picked
   } catch (error) {
     console.error('生成审核提交信息失败:', error)
     return null

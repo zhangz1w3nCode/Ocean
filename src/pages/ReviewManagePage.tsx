@@ -93,6 +93,7 @@ export const ReviewManagePage: FC = () => {
             resolved.model,
             config.llmCommitMessagePrompt,
             files,
+            detailEntry.kind,
           )
           if (generated) message = generated
           else addToast('生成提交信息失败，改用默认提交信息', 'warning')

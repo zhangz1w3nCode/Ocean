@@ -51,6 +51,20 @@ describe('review-queue', () => {
     expect(readEntry(r, 'nodes', 'n', a.timestamp!)).toBeNull()
   })
 
+  it('处理完最后一个条目时删除空的 <kind>/<name>/ 目录', () => {
+    const r = root()
+    const a = enqueue(r, { kind: 'nodes', name: 'n', files: [{ relPath: 'n.md', content: '---\nname: n\n---\n' }] })
+    const b = enqueue(r, { kind: 'nodes', name: 'n', files: [{ relPath: 'n.md', content: '---\nname: n\n---\n第二版\n' }] })
+    const assetDir = path.join(r, '.ocean', 'reviewQueue', 'nodes', 'n')
+    removeEntry(r, 'nodes', 'n', a.timestamp!)
+    // 还有一条待审：父目录必须保留
+    expect(fs.existsSync(assetDir)).toBe(true)
+    removeEntry(r, 'nodes', 'n', b.timestamp!)
+    // 最后一条处理完：<kind>/<name> 清空后删除，但 nodes 层保留
+    expect(fs.existsSync(assetDir)).toBe(false)
+    expect(fs.existsSync(path.join(r, '.ocean', 'reviewQueue', 'nodes'))).toBe(true)
+  })
+
   it('知识子目录路径按层级保存，同一资产多条待审按时间戳升序', () => {
     const r = root()
     const a = enqueue(r, { kind: 'knowledges', name: 'entities/foo', files: [{ relPath: 'entities/foo.md', content: '---\nname: foo\n---\n' }] })

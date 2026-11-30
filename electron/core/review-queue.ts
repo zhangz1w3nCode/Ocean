@@ -266,5 +266,22 @@ export function removeEntry(root: string, kind: AssetKind, name: string, ts: str
   const dir = entryDir(root, kind, norm, ts)
   if (!fs.existsSync(dir)) return false
   fs.rmSync(dir, { recursive: true, force: true })
+  pruneEmptyParents(path.dirname(dir), reviewQueueRoot(root))
   return true
+}
+
+// 删掉空掉的 <kind>/<name>/（以及更深层级的空目录），但保留 reviewQueue 根与 <kind> 层
+function pruneEmptyParents(startDir: string, stopDir: string): void {
+  let current = path.resolve(startDir)
+  const stop = path.resolve(stopDir)
+  // 至少保留到 <kind> 层，避免把 kind 目录也删掉
+  while (current.startsWith(stop + path.sep) && path.dirname(current) !== stop) {
+    try {
+      if (fs.readdirSync(current).length > 0) return
+      fs.rmdirSync(current)
+    } catch {
+      return
+    }
+    current = path.dirname(current)
+  }
 }

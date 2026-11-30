@@ -631,6 +631,8 @@ export interface ReviewLlmProvider {
   defaultModel: string
   availableModels: string[]
   isEnabled: boolean
+  // pi 来源：是否为 pi settings.json 的默认 provider
+  isDefault?: boolean
 }
 
 // 单个资产的变更历史（托管分支上触及该资产的提交）

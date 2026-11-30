@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT,
+  applyAssetKindToPrompt,
   applyPromptTemplate,
   buildFilesDiff,
   buildUnifiedDiff,
+  normalizeCommitScope,
   pickCommitMessage,
   stripFrontmatter,
 } from './reviewGit'
@@ -52,6 +54,33 @@ describe('reviewGit', () => {
     expect(applyPromptTemplate('只有说明', 'DIFF')).toBe('只有说明\n\nDIFF')
     // 默认提示词必须带占位符
     expect(DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT).toContain('{{diff}}')
+  })
+
+  it('normalizeCommitScope 把 scope 固定成英文 kind', () => {
+    // 模型给了中文 scope → 改成英文 kind
+    expect(normalizeCommitScope('docs(节点): 新增待审正文', 'nodes')).toBe('docs(nodes): 新增待审正文')
+    // 已是英文则保留 type 与描述
+    expect(normalizeCommitScope('feat(nodes): 新增巡检', 'nodes')).toBe('feat(nodes): 新增巡检')
+    // 未知 type 回退 chore
+    expect(normalizeCommitScope('update(nodes): x', 'skills')).toBe('chore(skills): x')
+    // 没有约定前缀 → 整体降级为 chore(kind)
+    expect(normalizeCommitScope('新增一段说明', 'workflows')).toBe('chore(workflows): 新增一段说明')
+    // 空内容
+    expect(normalizeCommitScope('   ', 'knowledges')).toBe('chore(knowledges): 内容变更')
+  })
+
+  it('applyAssetKindToPrompt 替换 {{kind}} 并追加英文 scope 要求', () => {
+    const prompt = applyAssetKindToPrompt('前\nkind={{kind}}\n后', 'resources')
+    expect(prompt).toContain('kind=resources')
+    expect(prompt).toContain('（资产类型：resources')
+    expect(prompt).toContain('scope 必须写成 resources')
+    // 没有占位符时只追加要求
+    expect(applyAssetKindToPrompt('说明', 'agents')).toContain('资产类型：agents')
+  })
+
+  it('默认提示词要求英文 kind 标识', () => {
+    expect(DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT).toContain('nodes / resources / agents / skills / workflows / knowledges')
+    expect(DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT).toContain('不要翻译成中文')
   })
 
   it('pickCommitMessage 取第一行非空内容并去掉代码块标记', () => {

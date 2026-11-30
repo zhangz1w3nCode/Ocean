@@ -16,6 +16,8 @@ export interface PiProviderInfo {
   api: string
   defaultModel: string
   availableModels: string[]
+  // 是否为 ~/.pi/agent/settings.json 里的 defaultProvider（UI 未保存过配置时默认预选它）
+  isDefault?: boolean
   isEnabled: true
   createdAt: string
   updatedAt: string
@@ -130,6 +132,7 @@ export function listPiProviders(homeDir: string = os.homedir()): PiProviderInfo[
       api: entry.api || 'openai-completions',
       defaultModel: isDefault ? (settings?.defaultModel || '') : (entry.models[0] || ''),
       availableModels: entry.models,
+      isDefault,
       isEnabled: true,
       createdAt: now,
       updatedAt: now,

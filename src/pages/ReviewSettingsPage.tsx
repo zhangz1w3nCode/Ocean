@@ -69,8 +69,12 @@ export const ReviewSettingsPage: FC = () => {
     ...piProviders,
     ...(llmProviders as unknown as ReviewLlmProvider[]),
   ]
+  // 未保存过配置（llmProviderId 为空）时，预选 pi settings.json 的 defaultProvider
   const selectedProvider =
-    allProviders.find((p) => p.id === config.llmProviderId) || allProviders[0] || null
+    allProviders.find((p) => p.id === config.llmProviderId) ||
+    allProviders.find((p) => p.isDefault) ||
+    allProviders[0] ||
+    null
   const modelOptions = (() => {
     if (!selectedProvider) return []
     const list = [...(selectedProvider.availableModels || [])]

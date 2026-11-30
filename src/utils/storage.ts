@@ -6,6 +6,7 @@ import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
 import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
+import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -2169,7 +2170,8 @@ export const listKnowledgeFoldersFromLocal = async (): Promise<KnowledgeFolder[]
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   branch: 'ocean-assets',
   llmCommitMessageEnabled: false,
-  llmCommitMessagePrompt: '',
+  // 默认就把提示词写进去：空串会让人以为提示词为空（生成时虽然会回退到默认值）
+  llmCommitMessagePrompt: DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT,
   llmProviderId: '',
   llmModel: '',
 }
@@ -2382,7 +2384,12 @@ export const loadReviewConfig = async (): Promise<ReviewConfig> => {
   try {
     const result = await window.electronAPI!.loadReviewConfig()
     if (result.success && result.config) {
-      return { ...DEFAULT_REVIEW_CONFIG, ...result.config }
+      const merged = { ...DEFAULT_REVIEW_CONFIG, ...result.config }
+      // 旧配置里存过空提示词：读出来直接补成默认值，UI 不再显示空文本域
+      if (!merged.llmCommitMessagePrompt || !merged.llmCommitMessagePrompt.trim()) {
+        merged.llmCommitMessagePrompt = DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT
+      }
+      return merged
     }
     return { ...DEFAULT_REVIEW_CONFIG }
   } catch (error) {
@@ -2394,7 +2401,14 @@ export const loadReviewConfig = async (): Promise<ReviewConfig> => {
 export const saveReviewConfig = async (config: ReviewConfig): Promise<boolean> => {
   if (!isElectron()) return false
   try {
-    const result = await window.electronAPI!.saveReviewConfig(config)
+    // 提示词为空时落盘默认值：review-git.json 里不应出现 "llmCommitMessagePrompt": ""
+    const toSave: ReviewConfig = {
+      ...config,
+      llmCommitMessagePrompt: config.llmCommitMessagePrompt && config.llmCommitMessagePrompt.trim()
+        ? config.llmCommitMessagePrompt
+        : DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT,
+    }
+    const result = await window.electronAPI!.saveReviewConfig(toSave)
     return !!result.success
   } catch (error) {
     console.error('保存资产托管配置失败:', error)

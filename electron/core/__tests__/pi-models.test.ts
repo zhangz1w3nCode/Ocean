@@ -48,6 +48,9 @@ describe('pi-models.listPiProviders', () => {
     expect(alibaba.defaultModel).toBe('deepseek-v4.1-flash-1017')
     // 密钥来自 auth.json（models.json 没有 inline key）
     expect(alibaba.apiKey).toBe('auth-key-alibaba')
+    // settings.json 的 defaultProvider 被标记为 isDefault（UI 未保存配置时预选它）
+    expect(alibaba.isDefault).toBe(true)
+    expect(providers.find((p) => p.id === 'pi:Inline')!.isDefault).toBe(false)
     // 与 app provider 同构的字段
     expect(alibaba.isEnabled).toBe(true)
     expect(alibaba.type).toBe('custom')
