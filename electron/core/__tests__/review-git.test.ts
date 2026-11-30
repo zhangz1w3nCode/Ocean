@@ -107,6 +107,33 @@ describe('review-git', () => {
     expect(isManaged(root)).toBe(false)
   })
 
+  it('commitPaths 不把其他已暂存改动带进提交', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# a2\n')
+    // 一个不属于本次通过的 staged 改动
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'staged.md'), '# staged\n')
+    execFileSync('git', ['-C', path.join(root, '.ocean'), 'add', '--', 'nodes/staged.md'])
+
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'b.md'), '# b\n')
+    const res = commitPaths(root, ['.ocean/nodes/b.md'], 'feat(nodes): add b')
+    expect(res.success).toBe(true)
+
+    const names = execFileSync('git', ['-C', path.join(root, '.ocean'), 'show', '--name-only', '--format=', 'HEAD'], { encoding: 'utf-8' })
+      .split('\n').filter(Boolean)
+    expect(names).toEqual(['nodes/b.md'])
+  })
+
+  it('alignToBranchHead 也能清掉失败提交留下的 staged 改动', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# staged-dirty\n')
+    execFileSync('git', ['-C', path.join(root, '.ocean'), 'add', '--', 'nodes/a.md'])
+    expect(alignToBranchHead(root).success).toBe(true)
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
+    expect(gitStatus(root).uncommitted).toBe(0)
+  })
+
   it('alignToBranchHead 丢弃工作区改动', () => {
     const root = tmpRoot()
     initReviewGit(root)

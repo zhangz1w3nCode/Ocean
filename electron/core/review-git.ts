@@ -295,7 +295,8 @@ export function alignToBranchHead(root: string): { success: boolean; error?: str
 
   const tracked = runGit(root, ['ls-files', '--', ...paths])
   if (tracked.status === 0 && String(tracked.stdout || '').trim()) {
-    const restore = runGit(root, ['checkout', '--', ...paths])
+    // 必须显式以 HEAD 为源：git checkout -- <path> 是从索引恢复，提交失败留下的 staged 改动清不掉
+    const restore = runGit(root, ['checkout', 'HEAD', '--', ...paths])
     if (restore.status !== 0) return { success: false, error: errText(restore) || '还原资产目录失败' }
   }
 
@@ -340,10 +341,11 @@ export function commitPaths(
   const add = runGit(root, ['add', '-A', '--', ...paths])
   if (add.status !== 0) return { success: false, error: errText(add) || 'git add 失败' }
 
-  const staged = runGit(root, ['diff', '--cached', '--quiet'])
+  // 无变更判断与提交都限定到这些路径：一条通过只能有该资产的改动进提交
+  const staged = runGit(root, ['diff', '--cached', '--quiet', '--', ...paths])
   if (staged.status === 0) return { success: true, noChanges: true }
 
-  const commit = runGit(root, [...identityArgs(), 'commit', '-m', message])
+  const commit = runGit(root, [...identityArgs(), 'commit', '-m', message, '--', ...paths])
   if (commit.status !== 0) return { success: false, error: errText(commit) || 'git commit 失败' }
 
   const hash = runGit(root, ['rev-parse', '--short', 'HEAD'])
