@@ -8,7 +8,8 @@ export interface SaveAssetInput {
   kind: AssetKind
   name: string
   files: QueueFile[]
-  source: QueueSource
+  // 不传时按线上是否已存在推断（只影响审核卡展示）
+  source?: QueueSource
 }
 
 export interface SaveAssetResult {
@@ -53,6 +54,11 @@ function validateFiles(kind: AssetKind, name: string, files: QueueFile[]): strin
   return null
 }
 
+// 资产线上是否已存在（用于推断来源：新建 / 更新）
+export function assetExistsLive(root: string, kind: AssetKind, name: string): boolean {
+  return fs.existsSync(liveAssetPath(root, kind, name))
+}
+
 // 统一写入入口：未托管直写；已托管先对齐托管分支 HEAD，再进审核队列
 export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult {
   const { kind, files } = input
@@ -75,7 +81,12 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   const aligned = alignToBranchHead(root)
   if (!aligned.success) return { success: false, error: aligned.error || '无法对齐托管分支 HEAD' }
 
-  const queued = enqueue(root, { kind, name, files, source: input.source })
+  const queued = enqueue(root, {
+    kind,
+    name,
+    files,
+    source: input.source || (assetExistsLive(root, kind, name) ? 'update' : 'create'),
+  })
   if (!queued.queued) return { success: false, error: queued.error || '入队失败' }
   return { success: true, queued: true, timestamp: queued.timestamp }
 }

@@ -75,6 +75,19 @@ async function invoke(method: string, ...args: unknown[]): Promise<unknown> {
 let evtSource: EventSource | null = null
 const listeners = new Map<string, Set<PushCallback>>()
 
+// 网页端空实现：审核托管属 P2 桌面端能力，网页端只保证调用不抛错（storage.ts 据此降级）
+const WEB_STUB_METHODS: Record<string, () => unknown> = {
+  reviewGitStatus: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, pendingCommits: 0, pendingReviews: 0 }),
+  reviewGitInit: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewGitBranchSet: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewList: () => ({ success: false, error: '审核托管暂仅支持桌面端', pending: [], rejected: [], approved: [] }),
+  reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
+  reviewApprove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewReject: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  loadReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端', config: null }),
+  saveReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+}
+
 function ensureEventSource(): void {
   if (evtSource) return
   evtSource = new EventSource(`${apiBase()}/api/events`)
@@ -115,6 +128,9 @@ export function installWebApi(): void {
   }
   for (const [method, channel] of Object.entries(EVENT_METHODS)) {
     api[method] = (cb: PushCallback) => subscribe(channel, cb)
+  }
+  for (const [method, stub] of Object.entries(WEB_STUB_METHODS)) {
+    api[method] = stub
   }
   ;(window as unknown as { electronAPI: unknown }).electronAPI = api
   // 供前端区分桌面/网页环境（如设置页只在桌面端显示网页端开关）

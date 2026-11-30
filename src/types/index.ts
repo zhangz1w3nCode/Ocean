@@ -555,3 +555,58 @@ export interface CodebaseSearchHit {
   before: string[]
   after: string[]
 }
+// ===== 资产审核与本地托管（.ocean/.git + reviewQueue） =====
+
+// 六类托管资产
+export type AssetKind = 'nodes' | 'resources' | 'agents' | 'knowledges' | 'skills' | 'workflows'
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected'
+
+// 审核来源（只影响卡片展示：新建 = 全新增）
+export type ReviewSource = 'create' | 'update'
+
+export interface ReviewEntry {
+  kind: AssetKind
+  name: string
+  timestamp: string
+  status: ReviewStatus
+  reviewReason?: string
+  // 主 Markdown 在快照内的相对路径；纯数据快照（如只改 meta-data/flow.json）为 null
+  primaryRelPath: string | null
+  files: Array<{ relPath: string; content: string }>
+  source: ReviewSource
+}
+
+// 已通过列表来自 git log（一次通过 = 该资产一条 commit）
+export interface ReviewCommitEntry {
+  hash: string
+  date: string
+  message: string
+  kind: AssetKind
+  name: string
+}
+
+// 审核详情：同一文件的线上内容与快照内容（新建资产 liveContent 为 null）
+export interface ReviewFileDiff {
+  path: string
+  liveContent: string | null
+  snapshotContent: string
+}
+
+export interface ReviewGitStatus {
+  managed: boolean
+  branch: string | null
+  hasCommits: boolean
+  // 未提交变更数
+  pendingCommits: number
+  // 待审条数
+  pendingReviews: number
+}
+
+export interface ReviewConfig {
+  branch: string
+  llmCommitMessageEnabled: boolean
+  llmCommitMessagePrompt: string
+  llmProviderId: string
+  llmModel: string
+}

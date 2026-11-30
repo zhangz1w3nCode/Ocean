@@ -210,7 +210,8 @@ export function initReviewGit(root: string): {
 
   const staged = runGit(root, ['diff', '--cached', '--quiet'])
   if (staged.status !== 0) {
-    const commit = runGit(root, ['commit', '-m', 'chore(review): 资产托管基线', ...identityArgs()])
+    // -c 是 git 全局选项，必须放在子命令之前，否则与 -m 冲突
+    const commit = runGit(root, [...identityArgs(), 'commit', '-m', 'chore(review): 资产托管基线'])
     if (commit.status !== 0) return { success: false, error: errText(commit) || '基线提交失败' }
   }
   return { success: true, branch: config.branch, hasCommits: hasCommits(root) }
@@ -255,6 +256,9 @@ export function alignToBranchHead(root: string): { success: boolean; error?: str
   if (!isManaged(root)) return { success: true }
   const ensured = ensureBranch(root)
   if (!ensured.success) return { success: false, error: ensured.error }
+  if (!hasCommits(root)) {
+    return { success: false, error: '托管分支还没有基线提交，请重新执行托管初始化' }
+  }
 
   const paths = assetPathspecs(root)
   if (paths.length === 0) return { success: true }
@@ -309,7 +313,7 @@ export function commitPaths(
   const staged = runGit(root, ['diff', '--cached', '--quiet'])
   if (staged.status === 0) return { success: true, noChanges: true }
 
-  const commit = runGit(root, ['commit', '-m', message, ...identityArgs()])
+  const commit = runGit(root, [...identityArgs(), 'commit', '-m', message])
   if (commit.status !== 0) return { success: false, error: errText(commit) || 'git commit 失败' }
 
   const hash = runGit(root, ['rev-parse', '--short', 'HEAD'])

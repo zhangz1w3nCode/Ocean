@@ -114,6 +114,7 @@ describe('installWebApi', () => {
     // 网页端故意不注入的 preload 方法（新增排除项必须在此登记并注明原因）：
     // - webServerStatus/Start/Stop：http.cjs 的 HTTP_DENIED_CHANNELS，网页端禁止递归拉起子进程
     // - saveLlmReviewConfig/loadLlmReviewConfig：网页端走 localStorage 降级（见 storage.ts）
+    // review* / loadReviewConfig / saveReviewConfig 网页端已注入，但是空实现（见 webApiShim 的 WEB_STUB_METHODS）
     const WEB_EXCLUDED = new Set([
       'webServerStatus', 'webServerStart', 'webServerStop',
       'saveLlmReviewConfig', 'loadLlmReviewConfig',

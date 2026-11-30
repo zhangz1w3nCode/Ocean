@@ -22,7 +22,21 @@ describe('asset-write', () => {
     const res = saveAsset(r, { kind: 'nodes', name: 'n', files: [{ relPath: 'n.md', content: '---\nname: n\n---\n' }], source: 'update' })
     expect(res.queued).toBe(true)
     expect(fs.existsSync(path.join(r, '.ocean', 'nodes', 'n.md'))).toBe(false)
-    expect(listQueue(r, 'pending')).toHaveLength(1)
+    const queued = listQueue(r, 'pending')
+    expect(queued).toHaveLength(1)
+    // 显式传入的 source 优先生效
+    expect(queued[0].source).toBe('update')
+  })
+
+  it('不传 source 时按线上是否存在推断来源', () => {
+    const r = root()
+    fs.mkdirSync(path.join(r, '.ocean', 'nodes'), { recursive: true })
+    fs.writeFileSync(path.join(r, '.ocean', 'nodes', '旧.md'), '---\nname: 旧\n---\n')
+    initReviewGit(r)
+    saveAsset(r, { kind: 'nodes', name: '新', files: [{ relPath: '新.md', content: '---\nname: 新\n---\n' }] })
+    saveAsset(r, { kind: 'nodes', name: '旧', files: [{ relPath: '旧.md', content: '---\nname: 旧\n---\n改\n' }] })
+    const sources = listQueue(r, 'pending').map((e) => `${e.name}:${e.source}`)
+    expect(sources).toEqual(['新:create', '旧:update'])
   })
 
   it('非法资产名直接失败', () => {

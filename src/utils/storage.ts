@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig } from '../types'
 import { generateWorkflowMdContent } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -87,6 +87,16 @@ declare global {
       knowledgeGitRollback: (name: string) => Promise<{ success: boolean; action?: 'restored' | 'deleted'; error?: string }>
       loadKnowledgeGitConfig: () => Promise<{ success: boolean; config?: KnowledgeGitConfig | null; error?: string }>
       saveKnowledgeGitConfig: (config: KnowledgeGitConfig) => Promise<{ success: boolean; error?: string }>
+      // 资产审核托管（.ocean/.git + reviewQueue；P1 只提供内核能力）
+      reviewGitStatus: () => Promise<{ success: boolean; managed?: boolean; branch?: string | null; hasCommits?: boolean; pendingCommits?: number; pendingReviews?: number; error?: string }>
+      reviewGitInit: () => Promise<{ success: boolean; alreadyManaged?: boolean; branch?: string; hasCommits?: boolean; error?: string }>
+      reviewGitBranchSet: (branch: string) => Promise<{ success: boolean; error?: string }>
+      reviewList: () => Promise<{ success: boolean; pending?: ReviewEntry[]; rejected?: ReviewEntry[]; approved?: ReviewCommitEntry[]; error?: string }>
+      reviewDetail: (kind: AssetKind, name: string, timestamp: string) => Promise<{ success: boolean; entry?: ReviewEntry | null; files?: ReviewFileDiff[]; error?: string }>
+      reviewApprove: (kind: AssetKind, name: string, timestamp: string, message?: string) => Promise<{ success: boolean; hash?: string; message?: string; error?: string }>
+      reviewReject: (kind: AssetKind, name: string, timestamp: string, reason: string) => Promise<{ success: boolean; error?: string }>
+      loadReviewConfig: () => Promise<{ success: boolean; config?: ReviewConfig | null; error?: string }>
+      saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; error?: string }>
       saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
@@ -2533,6 +2543,157 @@ export const saveKnowledgeGitConfig = async (config: KnowledgeGitConfig): Promis
     return !!result.success
   } catch (error) {
     console.error('保存知识库 git 配置失败:', error)
+    return false
+  }
+}
+
+// ===== 资产审核与本地托管（.ocean/.git + reviewQueue） =====
+// 写入链路统一在 electron/core：创建/更新入队，通过后落盘并提交；这里只做 IPC 封装与降级。
+
+export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
+  branch: 'ocean-assets',
+  llmCommitMessageEnabled: false,
+  llmCommitMessagePrompt: '',
+  llmProviderId: '',
+  llmModel: '',
+}
+
+export interface ReviewLists {
+  pending: ReviewEntry[]
+  rejected: ReviewEntry[]
+  approved: ReviewCommitEntry[]
+}
+
+// 托管状态（未托管时返回全 false，不报错）
+export const loadReviewGitStatus = async (): Promise<ReviewGitStatus> => {
+  if (!isElectron()) return { managed: false, branch: null, hasCommits: false, pendingCommits: 0, pendingReviews: 0 }
+  try {
+    const result = await window.electronAPI!.reviewGitStatus()
+    return {
+      managed: !!result.managed,
+      branch: result.branch ?? null,
+      hasCommits: !!result.hasCommits,
+      pendingCommits: result.pendingCommits ?? 0,
+      pendingReviews: result.pendingReviews ?? 0,
+    }
+  } catch (error) {
+    console.error('查询资产托管状态失败:', error)
+    return { managed: false, branch: null, hasCommits: false, pendingCommits: 0, pendingReviews: 0 }
+  }
+}
+
+// 开启托管：git init + 白名单 .gitignore + 现有资产基线提交
+export const initReviewGit = async (): Promise<{ success: boolean; alreadyManaged?: boolean; branch?: string; error?: string }> => {
+  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  try {
+    const result = await window.electronAPI!.reviewGitInit()
+    return { success: !!result.success, alreadyManaged: result.alreadyManaged, branch: result.branch, error: result.error }
+  } catch (error) {
+    console.error('开启资产托管失败:', error)
+    return { success: false, error: String(error) }
+  }
+}
+
+// 切换托管分支
+export const setReviewBranch = async (branch: string): Promise<{ success: boolean; error?: string }> => {
+  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  try {
+    const result = await window.electronAPI!.reviewGitBranchSet(branch)
+    return { success: !!result.success, error: result.error }
+  } catch (error) {
+    console.error('切换托管分支失败:', error)
+    return { success: false, error: String(error) }
+  }
+}
+
+// 审核列表：待审 / 已拒绝 / 已通过
+export const loadReviewList = async (): Promise<ReviewLists> => {
+  if (!isElectron()) return { pending: [], rejected: [], approved: [] }
+  try {
+    const result = await window.electronAPI!.reviewList()
+    return {
+      pending: result.pending || [],
+      rejected: result.rejected || [],
+      approved: result.approved || [],
+    }
+  } catch (error) {
+    console.error('读取审核列表失败:', error)
+    return { pending: [], rejected: [], approved: [] }
+  }
+}
+
+// 审核详情：快照与线上内容的逐文件配对
+export const loadReviewDetail = async (
+  kind: AssetKind,
+  name: string,
+  timestamp: string,
+): Promise<ReviewFileDiff[]> => {
+  if (!isElectron()) return []
+  try {
+    const result = await window.electronAPI!.reviewDetail(kind, name, timestamp)
+    return result.success && result.files ? result.files : []
+  } catch (error) {
+    console.error('读取审核详情失败:', error)
+    return []
+  }
+}
+
+// 通过（落盘 + 一条提交）；失败时快照保留，可重试
+export const approveReview = async (
+  kind: AssetKind,
+  name: string,
+  timestamp: string,
+  message?: string,
+): Promise<{ success: boolean; hash?: string; message?: string; error?: string }> => {
+  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  try {
+    const result = await window.electronAPI!.reviewApprove(kind, name, timestamp, message)
+    return { success: !!result.success, hash: result.hash, message: result.message, error: result.error }
+  } catch (error) {
+    console.error('审核通过失败:', error)
+    return { success: false, error: String(error) }
+  }
+}
+
+// 拒绝（原因必填，只改快照）
+export const rejectReview = async (
+  kind: AssetKind,
+  name: string,
+  timestamp: string,
+  reason: string,
+): Promise<{ success: boolean; error?: string }> => {
+  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  try {
+    const result = await window.electronAPI!.reviewReject(kind, name, timestamp, reason)
+    return { success: !!result.success, error: result.error }
+  } catch (error) {
+    console.error('审核拒绝失败:', error)
+    return { success: false, error: String(error) }
+  }
+}
+
+// 托管配置（分支 + LLM 提交信息）
+export const loadReviewConfig = async (): Promise<ReviewConfig> => {
+  if (!isElectron()) return { ...DEFAULT_REVIEW_CONFIG }
+  try {
+    const result = await window.electronAPI!.loadReviewConfig()
+    if (result.success && result.config) {
+      return { ...DEFAULT_REVIEW_CONFIG, ...result.config }
+    }
+    return { ...DEFAULT_REVIEW_CONFIG }
+  } catch (error) {
+    console.error('读取资产托管配置失败:', error)
+    return { ...DEFAULT_REVIEW_CONFIG }
+  }
+}
+
+export const saveReviewConfig = async (config: ReviewConfig): Promise<boolean> => {
+  if (!isElectron()) return false
+  try {
+    const result = await window.electronAPI!.saveReviewConfig(config)
+    return !!result.success
+  } catch (error) {
+    console.error('保存资产托管配置失败:', error)
     return false
   }
 }

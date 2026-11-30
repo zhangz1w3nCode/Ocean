@@ -164,6 +164,19 @@ const electronAPI = {
   loadKnowledgeTemplateFile: (templateType) =>
     ipcRenderer.invoke('load-knowledge-template-file', templateType),
 
+  // 审核托管 API（.ocean/.git + 审核队列；P1 只暴露内核能力，页面属 P2）
+  reviewGitStatus: () => ipcRenderer.invoke('review-git-status'),
+  reviewGitInit: () => ipcRenderer.invoke('review-git-init'),
+  reviewGitBranchSet: (branch) => ipcRenderer.invoke('review-git-branch-set', branch),
+  reviewList: () => ipcRenderer.invoke('review-list'),
+  reviewDetail: (kind, name, timestamp) => ipcRenderer.invoke('review-detail', kind, name, timestamp),
+  reviewApprove: (kind, name, timestamp, message) =>
+    ipcRenderer.invoke('review-approve', kind, name, timestamp, message),
+  reviewReject: (kind, name, timestamp, reason) =>
+    ipcRenderer.invoke('review-reject', kind, name, timestamp, reason),
+  loadReviewConfig: () => ipcRenderer.invoke('load-review-config'),
+  saveReviewConfig: (config) => ipcRenderer.invoke('save-review-config', config),
+
 }
 
 // 通过 window 暴露

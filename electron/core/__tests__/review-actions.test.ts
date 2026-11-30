@@ -4,7 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { initReviewGit, runGit } from '../review-git'
 import { enqueue, readEntry } from '../review-queue'
-import { approveEntry, listApproved, rejectEntry } from '../review-actions'
+import { approveEntry, getEntryDetail, listApproved, rejectEntry } from '../review-actions'
 
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-act-'))
@@ -94,5 +94,24 @@ describe('review-actions', () => {
     const live = fs.readFileSync(path.join(root, '.ocean', 'knowledges', 'entities', 'foo.md'), 'utf-8')
     expect(live).toContain('status: validated')
     expect(live).toContain('reviewStatus: approved')
+  })
+
+  it('详情返回快照与线上内容的配对', () => {
+    const root = setup()
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', '巡检.md'), '---\nname: 巡检\n---\n旧正文\n')
+    const ts = enqueue(root, {
+      kind: 'nodes',
+      name: '巡检',
+      files: [{ relPath: '巡检.md', content: '---\nname: 巡检\n---\n新正文\n' }],
+    }).timestamp!
+    const detail = getEntryDetail(root, 'nodes', '巡检', ts)
+    expect(detail.success).toBe(true)
+    expect(detail.files).toHaveLength(1)
+    expect(detail.files![0].path).toBe('巡检.md')
+    expect(detail.files![0].liveContent).toContain('旧正文')
+    expect(detail.files![0].snapshotContent).toContain('新正文')
+    // 新建资产没有线上内容
+    const newTs = enqueue(root, { kind: 'nodes', name: '新', files: [{ relPath: '新.md', content: '---\nname: 新\n---\n' }] }).timestamp!
+    expect(getEntryDetail(root, 'nodes', '新', newTs).files![0].liveContent).toBeNull()
   })
 })

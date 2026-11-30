@@ -25,8 +25,21 @@ export interface CommitEntry {
   name: string
 }
 
+export interface ReviewDetailFile {
+  path: string
+  liveContent: string | null
+  snapshotContent: string
+}
+
 function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string {
   return `chore(${kind}): ${name} ${ts}`
+}
+
+// 快照落盘基准：目录型资产落在 <kind>/<name>/ 下，单文件资产落在 <kind>/ 下（知识快照带子目录层级）
+function liveBaseDir(root: string, kind: AssetKind, name: string): string {
+  return isDirKind(kind)
+    ? path.join(root, '.ocean', kind, name)
+    : path.join(root, '.ocean', kind)
 }
 
 // 通过后线上文件即「已通过」：写 reviewStatus/ reviewedAt；知识同时把旧 status 置为 validated，
@@ -57,10 +70,7 @@ export function approveEntry(
   const at = new Date().toISOString()
   const message = (opts?.message || '').trim() || defaultCommitMessage(kind, norm, ts)
   const relPaths: string[] = []
-  // 目录型资产的快照相对资产目录，单文件资产的快照相对资产根（知识带子目录层级）
-  const liveBase = isDirKind(kind)
-    ? path.join(root, '.ocean', kind, norm)
-    : path.join(root, '.ocean', kind)
+  const liveBase = liveBaseDir(root, kind, norm)
   const repoBase = isDirKind(kind) ? `${kind}/${norm}` : kind
 
   try {
@@ -86,6 +96,30 @@ export function approveEntry(
 
   removeEntry(root, kind, norm, ts)
   return { success: true, hash: commit.hash, message }
+}
+
+// 审核详情：快照内容与线上当前内容逐文件配对，供审核页 diff
+export function getEntryDetail(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  ts: string,
+): { success: boolean; error?: string; files?: ReviewDetailFile[] } {
+  const norm = normalizeAssetName(name)
+  if (!norm) return { success: false, error: `非法资产名: ${name}` }
+  const entry = readEntry(root, kind, norm, ts)
+  if (!entry) return { success: false, error: '待审条目不存在' }
+
+  const liveBase = liveBaseDir(root, kind, norm)
+  const files = entry.files.map((file) => {
+    const livePath = path.join(liveBase, ...file.relPath.split('/'))
+    return {
+      path: file.relPath,
+      liveContent: fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf-8') : null,
+      snapshotContent: file.content,
+    }
+  })
+  return { success: true, files }
 }
 
 // 拒绝：原因必填，只改队列快照，不产生 git 动作
