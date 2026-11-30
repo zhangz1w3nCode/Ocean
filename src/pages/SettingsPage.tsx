@@ -1,6 +1,7 @@
 import type { FC } from 'react'
 import { useEffect } from 'react'
 import { useSettingsStore } from '../stores/settingsStore'
+import { SubPageFrame } from '../components/layout/SubPageFrame'
 import { SettingsSidebar } from '../components/settings/SettingsSidebar'
 import { LLMSettings } from './LLMSettings'
 import { AgenticSettings } from '../components/settings/AgenticSettings'
@@ -45,9 +46,9 @@ export const SettingsPage: FC = () => {
           <SettingsSidebar />
         </div>
 
-        {/* 右侧配置详情区域 */}
-        <div className="flex-1 pl-4 pt-4 pb-4 pr-4 overflow-y-auto">
-          {renderSettingsContent()}
+        {/* 右侧配置详情区域：与其他多级页面共用二级内容框与渐入过渡 */}
+        <div className="flex-1 p-4 overflow-hidden">
+          <SubPageFrame subPageKey={currentCategory}>{renderSettingsContent()}</SubPageFrame>
         </div>
       </div>
     </div>

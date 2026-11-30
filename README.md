@@ -120,7 +120,7 @@ Ocean manages 7 types of agent assets, each with full CRUD, Markdown preview, an
 | Workflows | `.workflows/` | Workflow definitions, local nodes, instances, and artifacts |
 | Tasks | `.tasks/` | Task library: tasks, contexts, and processing timelines |
 
-Agents and skills are loaded from a switchable asset source (Settings > Asset Source, `.claude/` or `.pi/`); the rest live in project-level shared directories; `.ocean/` holds project-level configuration.
+Agents and skills are loaded from a switchable asset source (Settings > Source, `.claude/` or `.pi/`); the rest live in project-level shared directories; `.ocean/` holds project-level configuration.
 
 ## Features
 
