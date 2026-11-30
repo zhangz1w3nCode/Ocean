@@ -155,10 +155,12 @@ export function readEntry(root: string, kind: AssetKind, name: string, ts: strin
 
   const relPaths: string[] = []
   listFilesRecursive(dir, dir, relPaths)
-  const files: QueueFile[] = relPaths.map((relPath) => ({
-    relPath,
-    content: fs.readFileSync(path.join(dir, ...relPath.split('/')), 'utf-8'),
-  }))
+  const files: QueueFile[] = relPaths
+    .filter((relPath) => isUsableRelPath(relPath))
+    .map((relPath) => ({
+      relPath,
+      content: fs.readFileSync(path.join(dir, ...relPath.split('/')), 'utf-8'),
+    }))
   const primaryRelPath = resolvePrimaryRelPath(kind, files)
   const meta = readMeta(dir)
 
