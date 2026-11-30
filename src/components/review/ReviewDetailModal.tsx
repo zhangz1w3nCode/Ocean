@@ -1,0 +1,184 @@
+import type { FC } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import ReactDiffViewer from 'react-diff-viewer-continued'
+import { Clock, FileText, Loader2, ShieldCheck, ShieldX } from 'lucide-react'
+import { Modal, Button } from '../ui'
+import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
+import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilters'
+import { loadReviewDetail } from '../../utils/storage'
+
+interface ReviewDetailModalProps {
+  isOpen: boolean
+  onClose: () => void
+  entry: ReviewEntry | null
+  onApprove: () => Promise<void> | void
+  onReject: () => void
+}
+
+const kindTone: Record<AssetKind, string> = {
+  nodes: 'bg-blue-50 text-blue-600',
+  resources: 'bg-emerald-50 text-emerald-600',
+  agents: 'bg-violet-50 text-violet-600',
+  knowledges: 'bg-amber-50 text-amber-600',
+  skills: 'bg-cyan-50 text-cyan-600',
+  workflows: 'bg-indigo-50 text-indigo-600',
+}
+
+/** 审核详情：逐文件 diff（与旧知识审核弹窗一致的 react-diff-viewer-continued） */
+export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
+  isOpen,
+  onClose,
+  entry,
+  onApprove,
+  onReject,
+}) => {
+  const [files, setFiles] = useState<ReviewFileDiff[]>([])
+  const [activePath, setActivePath] = useState<string>('')
+  const [loading, setLoading] = useState(false)
+  const [approving, setApproving] = useState(false)
+
+  useEffect(() => {
+    if (!isOpen || !entry) return
+    let cancelled = false
+    setLoading(true)
+    setFiles([])
+    loadReviewDetail(entry.kind, entry.name, entry.timestamp)
+      .then((loaded) => {
+        if (cancelled) return
+        setFiles(loaded)
+        setActivePath(loaded[0]?.path || '')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [isOpen, entry])
+
+  const activeFile = useMemo(
+    () => files.find((f) => f.path === activePath) || files[0] || null,
+    [files, activePath],
+  )
+
+  if (!entry) return null
+
+  return (
+    <Modal
+      layoutKey="review-detail"
+      isOpen={isOpen}
+      onClose={onClose}
+      title=""
+      size="xl"
+      footer={
+        <div className="flex justify-between">
+          <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={approving}
+              onClick={onReject}
+              className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
+            >
+              <ShieldX size={14} className="mr-1" />
+              拒绝
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={approving}
+              onClick={async () => {
+                setApproving(true)
+                try {
+                  await onApprove()
+                } finally {
+                  setApproving(false)
+                }
+              }}
+              className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
+            >
+              {approving ? (
+                <>
+                  <Loader2 size={14} className="mr-1 animate-spin" />
+                  处理中…
+                </>
+              ) : (
+                <>
+                  <ShieldCheck size={14} className="mr-1" />
+                  通过
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {/* 头部信息 */}
+      <div className="flex items-center gap-4 pb-4 mb-4 border-b border-gray-100">
+        <div className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 bg-amber-50">
+          <FileText size={28} className="text-amber-500" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <h2 className="text-xl font-semibold text-macos-text mb-1 truncate">{entry.name}</h2>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-macos-text-tertiary">
+            <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-sm font-medium ${kindTone[entry.kind]}`}>
+              {REVIEW_KIND_LABELS[entry.kind]}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Clock size={12} />
+              {formatRelativeTime(entry.timestamp)}
+            </span>
+            <span>{entry.source === 'create' ? '新建' : '更新'}</span>
+            <span>{files.length || entry.files.length} 个文件</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 多文件切换 */}
+      {files.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+          {files.map((file) => (
+            <button
+              key={file.path}
+              onClick={() => setActivePath(file.path)}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                file.path === activeFile?.path
+                  ? 'bg-[#E5E7EB] border border-gray-300 text-macos-text'
+                  : 'text-macos-text-secondary hover:bg-[#E8EAED]'
+              }`}
+            >
+              {file.path}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* diff 区域 */}
+      <div className="flex flex-col">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-sm font-medium text-macos-text">变更对比</span>
+          <span className="text-xs text-macos-text-tertiary">{activeFile?.path || ''}</span>
+        </div>
+        <div className="h-[420px] overflow-auto rounded-lg border border-gray-100">
+          {loading ? (
+            <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+              加载中…
+            </div>
+          ) : activeFile ? (
+            <ReactDiffViewer
+              oldValue={activeFile.liveContent ?? ''}
+              newValue={activeFile.snapshotContent}
+              splitView={true}
+              useDarkTheme={false}
+              hideLineNumbers={false}
+              styles={{ contentText: { fontSize: '12px', fontFamily: 'monospace' } }}
+            />
+          ) : (
+            <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+              快照文件为空
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}

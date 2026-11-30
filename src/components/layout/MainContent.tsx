@@ -8,6 +8,7 @@ import { ResourcesPage } from '../../pages/ResourcesPage'
 import { KnowledgeLayout } from '../knowledge'
 import { SkillsPage } from '../../pages/SkillsPage'
 import { SettingsPage } from '../../pages/SettingsPage'
+import { ReviewLayout } from '../review/ReviewLayout'
 import { WorkflowEditorModal, WorkflowLayout } from '../workflow'
 import { TaskLayout } from '../tasks'
 import { CodebasesLayout } from '../codebases'
@@ -23,6 +24,7 @@ const pageComponents: Record<PageType, FC> = {
   resources: ResourcesPage,
   knowledges: KnowledgeLayout,
   skills: SkillsPage,
+  review: ReviewLayout,
   settings: SettingsPage,
   tasks: TaskLayout,
   codebases: CodebasesLayout,
