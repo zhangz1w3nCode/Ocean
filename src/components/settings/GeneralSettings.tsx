@@ -70,7 +70,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean node list\` | 列出所有节点 |
 | \`ocean node read <name>\` | 读取节点正文 |
 | \`ocean node create <name>\` | 创建节点；\`--type\` 缺省 \`business\`，\`--description\` 可选 |
-| \`ocean node update <name>\` | 更新节点；正文整体替换，只改 \`--type\`/\`--description\` 时必须重传 \`--content\`，否则正文被清空 |
+| \`ocean node update <name>\` | 更新节点；正文必传（\`--content\`/\`--content-file\`/管道三选一，缺省报错 exit 2），只改 \`--type\`/\`--description\` 时加 \`--no-content\` 表示不动正文 |
 | \`ocean node delete <name>\` | 删除节点文件 |
 
 ### 资源管理
@@ -82,7 +82,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean resource list\` | 列出所有资源 |
 | \`ocean resource read <name>\` | 读取资源正文 |
 | \`ocean resource create <name>\` | 创建资源；\`--type\` 缺省 \`rule\`，\`--description\` 可选 |
-| \`ocean resource update <name>\` | 更新资源；正文整体替换，规则同节点 |
+| \`ocean resource update <name>\` | 更新资源；正文规则同节点（缺省报错，\`--no-content\` 保留正文） |
 | \`ocean resource delete <name>\` | 删除资源文件 |
 
 ### 知识管理
@@ -108,7 +108,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean agent list\` | 列出所有智能体 |
 | \`ocean agent read <name>\` | 读取智能体（公共 \`name\`/\`description\`/正文 + 当前来源侧专有字段） |
 | \`ocean agent create <name>\` | 创建智能体；\`--model\` 缺省 \`haiku\`、\`--system-prompt-mode\` 缺省 \`inherit\`，另有 \`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` |
-| \`ocean agent update <name>\` | 更新智能体；正文整体替换，规则同节点 |
+| \`ocean agent update <name>\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述 |
 | \`ocean agent delete <name>\` | 删除智能体文件 |
 
 ### 技能管理
@@ -120,7 +120,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean skill list\` | 列出所有技能 |
 | \`ocean skill read <name>\` | 读取技能正文（不含 frontmatter） |
 | \`ocean skill create <name>\` | 创建技能；\`--description\` 必填 |
-| \`ocean skill update <name>\` | 更新技能正文；正文整体替换，只传 \`--description\` 会清空正文且描述不生效（frontmatter 原样保留） |
+| \`ocean skill update <name>\` | 更新技能；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 可选，传空值不覆盖原描述 |
 | \`ocean skill delete <name>\` | 删除技能目录（含全部子目录） |
 
 ### 代码库管理
@@ -167,6 +167,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 - 全局 flag: \`--root <path>\` 覆盖项目根
 - 内容输入三选一: \`--content "短内容"\` / \`--content-file <path>\` / stdin（例外：ocean knowledge 与 ocean task 不适用）
+- node/resource/agent/skill 的 update 必须提供正文（缺省报错 exit 2）；只改元信息时显式加 \`--no-content\` 表示不动正文（优先于 \`--content\`）；\`--description\` 不传或传空值均保留原描述
 - ocean knowledge create: \`--summary\` 与 \`--tags\` 必填不可为空；正文仅能用 \`--content "$(cat 文件)"\` 传入；正文开头不得包含 YAML frontmatter
 - ocean knowledge update: \`--content\`/\`--summary\`/\`--tags\` 三项均可选（缺省保留原值），至少一项有效；正文仅 \`--content "$(cat 文件)"\` 且开头不得含 YAML frontmatter；update 后 status 回退 pending
 - ocean knowledge domain: domain 即知识所在文件夹（相对 .ocean/knowledges），create/update 知识时自动写入 YAML 头 domain 字段；\`domain list\` 树形表格展示全部 domain 层级（名称列含树形前缀，不含知识卡片，JSON 为完整路径数组）、\`domain list <name>\` 仅列其直接子 domain（表格显示名称本身，JSON 为完整路径数组，不递归）、\`domain create <name>\` 建文件夹、\`domain search <keyword>\` 匹配名称、\`domain update <old> <new>\` 重命名并同步下属知识 domain 字段
