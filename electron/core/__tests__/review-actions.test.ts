@@ -96,6 +96,44 @@ describe('review-actions', () => {
     expect(live).toContain('reviewStatus: approved')
   })
 
+  it('知识通过时若存在 INDEX.md 则按已通过内容重算并一起提交', () => {
+    const root = setup()
+    const dir = path.join(root, '.ocean', 'knowledges')
+    fs.mkdirSync(path.join(dir, 'entities'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'INDEX.md'), '---\nname: INDEX\nstatus: validated\n---\n\n旧索引\n')
+    fs.writeFileSync(
+      path.join(dir, 'entities', 'foo.md'),
+      '---\nname: foo\ndomain: entities\nstatus: validated\n---\n\n旧正文\n',
+    )
+    const ts = enqueue(root, {
+      kind: 'knowledges',
+      name: 'entities/foo',
+      files: [{ relPath: 'entities/foo.md', content: '---\nname: foo\ndomain: entities\nstatus: pending\n---\n\n新正文\n' }],
+    }).timestamp!
+    expect(approveEntry(root, 'knowledges', 'entities/foo', ts, { message: 'feat(knowledges): foo' }).success).toBe(true)
+
+    const index = fs.readFileSync(path.join(dir, 'INDEX.md'), 'utf-8')
+    expect(index).toContain('entities')
+    expect(index).toContain('foo.md')
+    // INDEX.md 与知识文件在同一条提交里
+    const names = require('node:child_process').execFileSync(
+      'git', ['-C', path.join(root, '.ocean'), 'show', '--name-only', '--format=', 'HEAD'], { encoding: 'utf-8' },
+    ).split('\n').filter(Boolean).sort()
+    expect(names).toEqual(['knowledges/INDEX.md', 'knowledges/entities/foo.md'])
+  })
+
+  it('没有 INDEX.md 时不会凭空创建', () => {
+    const root = setup()
+    fs.mkdirSync(path.join(root, '.ocean', 'knowledges'), { recursive: true })
+    const ts = enqueue(root, {
+      kind: 'knowledges',
+      name: 'k',
+      files: [{ relPath: 'k.md', content: '---\nname: k\nstatus: pending\n---\n\n正文\n' }],
+    }).timestamp!
+    expect(approveEntry(root, 'knowledges', 'k', ts).success).toBe(true)
+    expect(fs.existsSync(path.join(root, '.ocean', 'knowledges', 'INDEX.md'))).toBe(false)
+  })
+
   it('详情返回快照与线上内容的配对', () => {
     const root = setup()
     fs.writeFileSync(path.join(root, '.ocean', 'nodes', '巡检.md'), '---\nname: 巡检\n---\n旧正文\n')

@@ -4,6 +4,7 @@ import { type AssetKind, isAssetKind, isDirKind, liveAssetBaseDir, normalizeAsse
 import { commitPaths, isManaged, runGit } from './review-git'
 import { readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { readFrontmatterField, setFrontmatterFields } from './review-frontmatter'
+import { generateKnowledgeIndex } from './knowledge-index'
 
 export interface ApproveResult {
   success: boolean
@@ -76,6 +77,16 @@ export function approveEntry(
       fs.writeFileSync(target, content, 'utf-8')
       relPaths.push(`${repoBase}/${file.relPath}`)
     }
+    // 知识通过后按「已通过」内容重算全局索引（设计：INDEX.md 的再生成放在审核通过时）。
+    // 只在 INDEX.md 已存在时重算，避免凭空创建用户没启用的索引文件。
+    if (kind === 'knowledges' && norm.toLowerCase() !== 'index') {
+      const indexPath = path.join(root, '.ocean', 'knowledges', 'INDEX.md')
+      if (fs.existsSync(indexPath)) {
+        const entries = collectApprovedKnowledgeEntries(root)
+        fs.writeFileSync(indexPath, generateKnowledgeIndex(entries), 'utf-8')
+        relPaths.push('knowledges/INDEX.md')
+      }
+    }
   } catch (e: any) {
     // 落盘失败时保留快照，便于重新通过；已写入的部分文件按设计不回收
     return { success: false, error: `写入线上文件失败: ${e?.message ?? String(e)}` }
@@ -89,6 +100,34 @@ export function approveEntry(
 
   removeEntry(root, kind, norm, ts)
   return { success: true, hash: commit.hash, message }
+}
+
+// 已通过的知识条目（status: validated），供 INDEX.md 重算使用
+function collectApprovedKnowledgeEntries(root: string): Array<{ name: string; category?: string }> {
+  const base = path.join(root, '.ocean', 'knowledges')
+  const out: Array<{ name: string; category?: string }> = []
+  if (!fs.existsSync(base)) return out
+  const walk = (dir: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name.startsWith('.')) continue
+      const full = path.join(dir, item.name)
+      if (item.isDirectory()) {
+        walk(full)
+        continue
+      }
+      if (!item.name.toLowerCase().endsWith('.md')) continue
+      if (item.name.toLowerCase() === 'index.md') continue
+      const raw = fs.readFileSync(full, 'utf-8')
+      if ((readFrontmatterField(raw, 'status') || '').trim() !== 'validated') continue
+      const relDir = path.relative(base, path.dirname(full)).split(path.sep).join('/')
+      out.push({
+        name: item.name.replace(/\.md$/i, ''),
+        category: relDir || undefined,
+      })
+    }
+  }
+  walk(base)
+  return out
 }
 
 // 审核详情：快照内容与线上当前内容逐文件配对，供审核页 diff

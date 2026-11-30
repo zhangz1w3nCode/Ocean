@@ -16,6 +16,7 @@ import {
   setReviewBranch,
 } from '../utils/storage'
 import { getDefaultReviewCommitMessagePrompt } from '../utils/reviewGit'
+import { reloadAssetStores } from '../utils/assetReload'
 import type { ReviewConfig } from '../types'
 
 /**
@@ -109,6 +110,8 @@ export const ReviewSettingsPage: FC = () => {
       if (res.success) {
         addToast(`托管分支已切换为 ${branch}`, 'success')
         await refresh()
+        // checkout 会改线上目录内容：资产页必须重新读盘
+        await reloadAssetStores()
       } else {
         addToast(`切换失败：${res.error || '未知错误'}`, 'error')
       }

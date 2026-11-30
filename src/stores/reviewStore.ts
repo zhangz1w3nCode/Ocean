@@ -7,6 +7,7 @@ import {
   rejectReview,
 } from '../utils/storage'
 import { buildPendingIndex, pendingCountOf } from '../utils/reviewFilters'
+import { reloadAssetStores } from '../utils/assetReload'
 
 export const EMPTY_REVIEW_STATUS: ReviewGitStatus = {
   managed: false,
@@ -70,7 +71,11 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
 
   approve: async (entry, message) => {
     const res = await approveReview(entry.kind, entry.name, entry.timestamp, message)
-    if (res.success) await get().load()
+    if (res.success) {
+      await get().load()
+      // 线上内容已变：六个资产 store 重新读盘，保证资产页立刻是「最近一次通过的版本」
+      await reloadAssetStores()
+    }
     return res
   },
 

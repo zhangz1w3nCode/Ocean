@@ -1,0 +1,26 @@
+import { connect } from './cdp.mjs'
+const cdp = await connect()
+
+console.log('--- click 审核')
+console.log(await cdp.clickText('审核'))
+await cdp.sleep(1200)
+console.log('buttons:', JSON.stringify(await cdp.visibleTexts()))
+console.log('text:', (await cdp.bodyText()).slice(0, 400))
+await cdp.screenshot('e2e-artifacts/screenshots/01-review-unmanaged.png')
+
+console.log('--- click 设置 (审核二级)')
+console.log(await cdp.clickText('设置'))
+await cdp.sleep(1200)
+console.log('buttons:', JSON.stringify(await cdp.visibleTexts()))
+console.log('inputs:', await cdp.evaluate(`[...document.querySelectorAll('input')].filter(x=>x.offsetParent!==null).map(x=>({ph:x.placeholder,val:x.value,dis:x.disabled}))`))
+await cdp.screenshot('e2e-artifacts/screenshots/probe-review-settings.png')
+
+console.log('--- 工作流 → 节点')
+console.log(await cdp.clickText('工作流'))
+await cdp.sleep(800)
+console.log('wf sub:', JSON.stringify(await cdp.visibleTexts()))
+console.log(await cdp.clickText('节点'))
+await cdp.sleep(1200)
+console.log('buttons:', JSON.stringify(await cdp.visibleTexts()))
+console.log('text:', (await cdp.bodyText()).slice(0, 300))
+cdp.close()
