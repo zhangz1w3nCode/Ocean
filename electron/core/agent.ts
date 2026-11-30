@@ -131,7 +131,7 @@ export function create(root: string, name: string, content: string, opts?: {
   writeAgentFile(filePath, doc, content)
 }
 
-export function update(root: string, name: string, content: string, opts?: {
+export function update(root: string, name: string, content: string | null, opts?: {
   description?: string
   model?: string
   color?: string
@@ -144,9 +144,9 @@ export function update(root: string, name: string, content: string, opts?: {
   if (!fs.existsSync(filePath)) throw new Error(`智能体不存在: ${name}`)
 
   const raw = fs.readFileSync(filePath, 'utf-8')
-  const { fm } = splitRaw(raw)
+  const { fm, body } = splitRaw(raw)
   if (fm === null) {
-    fs.writeFileSync(filePath, content, 'utf-8')
+    if (content !== null) fs.writeFileSync(filePath, content, 'utf-8')
     return
   }
 
@@ -154,7 +154,7 @@ export function update(root: string, name: string, content: string, opts?: {
   const obj = (doc.toJS() ?? {}) as Record<string, unknown>
   const side = currentSide(root)
 
-  if (opts?.description !== undefined) doc.set('description', opts.description)
+  if (opts?.description) doc.set('description', opts.description)
 
   if (isNestedDoc(obj)) {
     const setOwn = (key: string, value: unknown) => {
@@ -177,7 +177,7 @@ export function update(root: string, name: string, content: string, opts?: {
     if (opts?.inheritSkills !== undefined) doc.set('inheritSkills', opts.inheritSkills)
   }
 
-  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content)}\n`, 'utf-8')
+  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content === null ? body : content)}\n`, 'utf-8')
 }
 
 export function del(root: string, name: string): void {
