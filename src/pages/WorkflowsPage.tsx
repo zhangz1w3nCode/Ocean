@@ -3,12 +3,9 @@ import { Plus, Search, FolderOpen } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { WorkflowCard, CreateWorkflowModal, WorkflowDetailModal } from '../components/workflow'
 import { useWorkflowStore } from '../stores/workflowStore'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import { useAppStore } from '../stores/appStore'
 import { useToastStore } from '../stores/toastStore'
 import { useReviewStore } from '../stores/reviewStore'
-import { ReviewPendingBadge } from '../components/review/ReviewPendingBadge'
-import { MANAGED_STRUCTURAL_HINT } from '../utils/reviewFeedback'
 import { useState, useEffect } from 'react'
 import type { Workflow } from '../types'
 
@@ -16,8 +13,6 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { workflows, addWorkflow, deleteWorkflow, isLoaded, loadWorkflows } = useWorkflowStore()
   const { startEditing } = useAppStore()
   const { addToast } = useToastStore()
-  const { status: reviewStatus, pendingCount } = useReviewStore()
-  const managed = reviewStatus.managed
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
@@ -62,10 +57,10 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
 
     // 立即创建工作流文件夹并保存初始数据
     const { saveWorkflowData } = useWorkflowStore.getState()
-    const res = await saveWorkflowData(newWorkflow.id, [], [])
+    const saveResult = await saveWorkflowData(newWorkflow.id, [], [])
 
-    // 托管开启时内容只进审核队列：列表回到已审状态，也不自动进入编辑器（D1）
-    if (res.queued) {
+    // 审核托管开启时内容只进队列：列表回到磁盘上的已通过版本，也不自动进入编辑器（D1）
+    if (saveResult.queued) {
       await loadWorkflows()
       return
     }
@@ -78,6 +73,11 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
 
   // 点击删除
   const handleDeleteClick = (workflowId: string, workflowName: string) => {
+    // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
+    if (useReviewStore.getState().status.managed) {
+      addToast('审核托管中暂不支持删除', 'warning')
+      return
+    }
     setDeletingWorkflowId(workflowId)
     setDeletingWorkflowName(workflowName)
     setDeleteConfirmOpen(true)
@@ -128,8 +128,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const innerContent = (
     <>
       {/* 页面头部 */}
-      <div className="h-16 px-6 flex items-center justify-between gap-3">
-        {managed && <span className="text-xs text-macos-text-tertiary">{MANAGED_STRUCTURAL_HINT}</span>}
+      <div className="h-16 px-6 flex items-center justify-end">
         <div className="flex items-center gap-3">
           {/* 搜索框 */}
           <div className="relative">
@@ -169,15 +168,13 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredWorkflows.map((workflow) => (
-                <div key={workflow.id} className="relative">
-                  <WorkflowCard
-                    workflow={workflow}
-                    onClick={() => handleCardClick(workflow)}
-                    onEdit={() => startEditing(workflow.id)}
-                    onDelete={managed ? undefined : () => handleDeleteClick(workflow.id, workflow.name)}
-                  />
-                  <ReviewPendingBadge count={pendingCount('workflows', workflow.name)} />
-                </div>
+                <WorkflowCard
+                  key={workflow.id}
+                  workflow={workflow}
+                  onClick={() => handleCardClick(workflow)}
+                  onEdit={() => startEditing(workflow.id)}
+                  onDelete={() => handleDeleteClick(workflow.id, workflow.name)}
+                />
               ))}
             </div>
           </div>

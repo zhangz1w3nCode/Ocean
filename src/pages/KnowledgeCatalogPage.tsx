@@ -288,7 +288,7 @@ export const KnowledgeCatalogPage: FC = () => {
     setSaving(false)
     if (outcome.success) {
       setDirty(false)
-      // 托管开启时内容只进队列：提示入队并刷新角标，线上仍是已审版本（D1）
+      // 托管开启时内容只进队列：提示入队并刷新审核列表，线上仍是已审版本（D1）
       if (outcome.queued) notifyQueuedAsset('knowledges', selectedPath)
       else addToast('已保存，状态已置为待审核', 'success')
       // 让知识库/知识图谱 tab 与本 tab 数据一致

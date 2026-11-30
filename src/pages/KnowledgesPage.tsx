@@ -5,8 +5,6 @@ import { KnowledgeCard, KnowledgeModal, KnowledgeDetailModal, GlobalIndexModal }
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useToastStore } from '../stores/toastStore'
 import { useReviewStore } from '../stores/reviewStore'
-import { ReviewPendingBadge } from '../components/review/ReviewPendingBadge'
-import { MANAGED_STRUCTURAL_HINT } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
 import type { KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
@@ -15,8 +13,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   const { knowledgeFiles, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
-  const { status: reviewStatus, pendingCount } = useReviewStore()
-  const managed = reviewStatus.managed
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -34,8 +30,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 全局索引弹窗状态
   const [isGlobalIndexOpen, setIsGlobalIndexOpen] = useState(false)
-
-  // 历史版本弹窗状态
 
   // 获取全局索引文件（INDEX.md）
   const globalIndexKnowledge = useMemo(() => {
@@ -167,6 +161,11 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 点击删除
   const handleDeleteClick = (knowledgeId: string) => {
+    // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
+    if (useReviewStore.getState().status.managed) {
+      addToast('审核托管中暂不支持删除', 'warning')
+      return
+    }
     setDeletingKnowledgeId(knowledgeId)
     setDeleteConfirmOpen(true)
   }
@@ -258,8 +257,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
           </button>
         </div>
 
-          {managed && <span className="text-xs text-macos-text-tertiary">{MANAGED_STRUCTURAL_HINT}</span>}
-
           {/* 右侧：搜索和新建 */}
           <div className="flex items-center gap-3">
             {/* 搜索框 */}
@@ -310,20 +307,13 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     {knowledges.map((knowledge) => (
-                      <div key={knowledge.id} className="relative">
-                        <KnowledgeCard
-                          knowledge={knowledge}
-                          onClick={() => handleCardClick(knowledge)}
-                          onEdit={() => handleEditClick(knowledge)}
-                          onDelete={managed ? undefined : () => handleDeleteClick(knowledge.id)}
-                        />
-                        <ReviewPendingBadge
-                          count={pendingCount(
-                            'knowledges',
-                            knowledge.filepath || (knowledge.category ? `${knowledge.category}/${knowledge.name}` : knowledge.name),
-                          )}
-                        />
-                      </div>
+                      <KnowledgeCard
+                        key={knowledge.id}
+                        knowledge={knowledge}
+                        onClick={() => handleCardClick(knowledge)}
+                        onEdit={() => handleEditClick(knowledge)}
+                        onDelete={() => handleDeleteClick(knowledge.id)}
+                      />
                     ))}
                   </div>
                 </div>
