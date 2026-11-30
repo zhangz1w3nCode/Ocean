@@ -48,7 +48,7 @@ describe('HTTP API 层', () => {
   })
 
   it('未选项目前，非白名单 channel 返回 403（堵住 getProjectRoot 回退到仓库目录）', async () => {
-    const r = await post('save-workflow-file', ['x', '# x'])
+    const r = await post('save-node-file', ['x', '# x'])
     expect(r.status).toBe(403)
     expect(r.body.error).toContain('set-project-path')
   })
@@ -59,15 +59,16 @@ describe('HTTP API 层', () => {
     const r1 = await post('set-project-path', [project])
     expect(r1.body.success).toBe(true)
 
-    const r2 = await post('save-workflow-file', ['http-demo', '# http demo\n'])
+    // 单文件工作流 IPC 已下线，用节点 handler 验证同一条 HTTP→IPC 通路
+    const r2 = await post('save-node-file', ['http-demo', '# http demo\n'])
     expect(r2.body.success).toBe(true)
 
-    const r3 = await post('load-workflow-file', ['http-demo'])
+    const r3 = await post('load-node-file', ['http-demo'])
     expect(r3.body.content).toBe('# http demo\n')
   })
 
   it('非法 JSON body 返回 400', async () => {
-    const r = await fetch(`${base}/api/ipc/save-workflow-file`, {
+    const r = await fetch(`${base}/api/ipc/save-node-file`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{not-json',
@@ -76,7 +77,7 @@ describe('HTTP API 层', () => {
   })
 
   it('CORS 预检返回 204', async () => {
-    const r = await fetch(`${base}/api/ipc/save-workflow-file`, { method: 'OPTIONS' })
+    const r = await fetch(`${base}/api/ipc/save-node-file`, { method: 'OPTIONS' })
     expect(r.status).toBe(204)
   })
 

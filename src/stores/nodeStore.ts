@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { NodeDefinition } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveNodeFilesToLocal,
   saveSingleNodeFileToLocal,
@@ -29,24 +30,32 @@ export const useNodeStore = create<NodeState>((set, get) => ({
   },
 
   addNodeDefinition: async (node) => {
-    const success = await saveSingleNodeFileToLocal(node)
-    if (success) {
-      const diskNode = await loadSingleNodeFileFromLocal(node.name)
-      if (diskNode) {
-        set({ nodeDefinitions: [{ ...diskNode, id: node.id }, ...get().nodeDefinitions] })
-      } else {
-        set({ nodeDefinitions: [node, ...get().nodeDefinitions] })
-      }
+    const res = await saveSingleNodeFileToLocal(node)
+    if (!res.success) return false
+    // 入队：新资产要等审核通过才出现在列表（D1）
+    if (res.queued) {
+      notifyQueuedAsset('nodes', node.name)
+      return true
     }
-    return success
+    const diskNode = await loadSingleNodeFileFromLocal(node.name)
+    if (diskNode) {
+      set({ nodeDefinitions: [{ ...diskNode, id: node.id }, ...get().nodeDefinitions] })
+    } else {
+      set({ nodeDefinitions: [node, ...get().nodeDefinitions] })
+    }
+    return true
   },
 
   updateNodeDefinition: async (id, updates) => {
     const node = get().nodeDefinitions.find(n => n.id === id)
     if (!node) return false
     const updatedNode = { ...node, ...updates }
-    const success = await saveSingleNodeFileToLocal(updatedNode)
-    if (success) {
+    const res = await saveSingleNodeFileToLocal(updatedNode)
+    if (res.queued) {
+      notifyQueuedAsset('nodes', updatedNode.name)
+      return true
+    }
+    if (res.success) {
       const diskNode = await loadSingleNodeFileFromLocal(node.name)
       if (diskNode) {
         set({ nodeDefinitions: get().nodeDefinitions.map(n => n.id === id ? { ...diskNode, id: n.id, createdAt: n.createdAt } : n) })
@@ -54,7 +63,7 @@ export const useNodeStore = create<NodeState>((set, get) => ({
         set({ nodeDefinitions: get().nodeDefinitions.map(n => n.id === id ? updatedNode : n) })
       }
     }
-    return success
+    return res.success
   },
 
   deleteNodeDefinition: async (id) => {

@@ -110,11 +110,6 @@ const getSkillSubDir = (skillName, subDir) => {
   return subDirPath
 }
 
-// 获取工作流文件路径（详情）
-const getWorkflowFilePath = (id) => {
-  return path.join(getWorkflowsDir(), `${id}.json`)
-}
-
 // 获取所有工作流列表文件路径
 const getAllWorkflowsFilePath = () => {
   return path.join(getWorkflowsDir(), 'workflows.json')
@@ -211,69 +206,6 @@ const managedByReview = () => {
     return false
   }
 }
-
-// 保存工作流文件（Markdown格式，以名称命名）
-ipcMain.handle('save-workflow-file', (_, name, content) => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    const fileName = `${name}.md`
-    const filePath = path.join(workflowsDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
-  } catch (error) {
-    console.error('保存工作流文件失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
-
-// 加载单个工作流文件内容
-ipcMain.handle('load-workflow-file', (_, name) => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    const filePath = path.join(workflowsDir, `${name}.md`)
-    if (!fs.existsSync(filePath)) {
-      return { success: true, content: null, mtime: null }
-    }
-    const content = fs.readFileSync(filePath, 'utf-8')
-    const stats = fs.statSync(filePath)
-    return { success: true, content, mtime: stats.mtime.toISOString() }
-  } catch (error) {
-    console.error('加载工作流文件失败:', error)
-    return { success: false, error: String(error), content: null, mtime: null }
-  }
-})
-
-// 删除单个工作流文件
-ipcMain.handle('delete-workflow-file', (_, name) => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    const filePath = path.join(workflowsDir, `${name}.md`)
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath)
-    }
-    return { success: true }
-  } catch (error) {
-    console.error('删除工作流文件失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
-
-// 加载所有工作流文件列表（返回所有 .md 文件名）
-ipcMain.handle('load-all-workflow-files', () => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    if (!fs.existsSync(workflowsDir)) {
-      return { success: true, files: [] }
-    }
-    const files = fs.readdirSync(workflowsDir)
-      .filter(file => file.endsWith('.md'))
-      .map(file => file)
-    return { success: true, files }
-  } catch (error) {
-    console.error('加载工作流文件列表失败:', error)
-    return { success: false, error: String(error), files: [] }
-  }
-})
 
 // ===== 工作流文件夹操作 IPC（新版文件夹结构）=====
 

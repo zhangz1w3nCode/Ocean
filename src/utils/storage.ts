@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig, AssetSaveOutcome } from '../types'
 import { generateWorkflowMdContent } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -22,16 +22,12 @@ declare global {
     electronAPI?: {
       getAppVersion: () => Promise<string>
       // 工作流文件相关（Markdown 格式，以名称命名文件）
-      saveWorkflowFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
-      loadWorkflowFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
-      deleteWorkflowFile: (name: string) => Promise<{ success: boolean; error?: string }>
-      loadAllWorkflowFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 工作流文件夹操作（新版文件夹结构）
       createWorkflowFolder: (name: string) => Promise<{ success: boolean; folderPath?: string; error?: string }>
       loadWorkflowMd: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
-      saveWorkflowMd: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveWorkflowMd: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadWorkflowFlowJson: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
-      saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadAllWorkflowFolders: () => Promise<{ success: boolean; folders?: string[]; error?: string }>
       deleteWorkflowFolder: (name: string) => Promise<{ success: boolean; error?: string }>
       renameWorkflowFolder: (oldName: string, newName: string) => Promise<{ success: boolean; error?: string }>
@@ -53,7 +49,7 @@ declare global {
       updateTask: (payload: UpdateTaskPayload) => Promise<{ success: boolean; task?: TaskSummary; error?: string }>
       saveTaskContext: (payload: { taskName: string; contextName: string; content: string }) => Promise<{ success: boolean; isUpdate?: boolean; error?: string }>
       // 节点文件相关（Markdown 格式，以名称命名文件）
-      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadNodeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteNodeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllNodeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -63,17 +59,17 @@ declare global {
       loadAllLocalNodes: (workflowName: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteLocalNode: (workflowName: string, nodeName: string) => Promise<{ success: boolean; error?: string }>
       // 资源文件相关（Markdown 格式，以名称命名文件）
-      saveResourceFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveResourceFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadResourceFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteResourceFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllResourceFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 智能体文件相关（Markdown 格式，存储在 .ocean/agents/ 目录）
-      saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadAgentFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteAgentFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllAgentFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 知识库文件相关（Markdown 格式，存储在 knowledges 目录）
-      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadKnowledgeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteKnowledgeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllKnowledgeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -91,12 +87,12 @@ declare global {
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; error?: string }>
-      saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteSkillDirectory: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllSkillDirectories: () => Promise<{ success: boolean; directories?: string[]; error?: string }>
       // 技能资源文件操作
-      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; error?: string }>
+      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; content: string | null; error?: string }>
       deleteSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; error?: string }>
       listSkillResources: (skillName: string, resourceType: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -999,52 +995,6 @@ export const buildNodesAndEdgesFromWorkflow = (workflow: any): { nodes: any[]; e
   return { nodes, edges }
 }
 
-// 保存单个工作流文件
-export const saveWorkflowFileToLocal = async (workflow: any, nodes: any[], edges: any[]): Promise<boolean> => {
-  // 清理孤立的边：过滤掉 source 或 target 引用不存在节点的边
-  const nodeIds = new Set(nodes.map(n => n.id))
-  const validEdges = edges.filter(edge =>
-    nodeIds.has(edge.source) && nodeIds.has(edge.target)
-  )
-
-  // 如果有边被过滤掉，打印警告
-  if (validEdges.length !== edges.length) {
-    const orphanedEdges = edges.filter(edge =>
-      !nodeIds.has(edge.source) || !nodeIds.has(edge.target)
-    )
-    console.warn(`清理了 ${orphanedEdges.length} 条孤立边:`, orphanedEdges.map(e => e.id))
-  }
-
-  if (!isElectron()) {
-    // 浏览器环境：使用 localStorage
-    try {
-      const mdContent = generateWorkflowMd(workflow, nodes, validEdges)
-      localStorage.setItem(`flow-editor-workflow-${workflow.name}`, JSON.stringify({
-        workflow,
-        nodes,
-        edges: validEdges,
-        mdContent,
-      }))
-      return true
-    } catch (error) {
-      console.error('保存工作流文件到 localStorage 失败:', error)
-      return false
-    }
-  }
-
-  // Electron 环境：保存为 Markdown 文件
-  try {
-    // 实时读取资产来源并刷新缓存（不依赖缓存），保证局部节点引用路径与主进程实际目录一致
-    await loadAssetRootFromProject()
-    const mdContent = generateWorkflowMd(workflow, nodes, validEdges)
-    const result = await window.electronAPI!.saveWorkflowFile(workflow.name, mdContent)
-    return result.success
-  } catch (error) {
-    console.error('保存工作流文件失败:', error)
-    return false
-  }
-}
-
 // ===== 工作流文件夹操作方法（新版文件夹结构）=====
 
 /**
@@ -1100,7 +1050,7 @@ export const generateFlowJson = (nodes: any[], edges: any[]): string => {
 /**
  * 保存工作流到文件夹结构
  */
-export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: any[]): Promise<boolean> => {
+export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: any[]): Promise<AssetSaveOutcome> => {
   // 清理孤立的边
   const nodeIds = new Set(nodes.map(n => n.id))
   const validEdges = edges.filter(edge =>
@@ -1128,10 +1078,10 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
         await saveLocalNodeToWorkflow(workflow.name, localNode)
       }
 
-      return true
+      return { success: true }
     } catch (error) {
       console.error('保存工作流文件夹到 localStorage 失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   }
 
@@ -1141,7 +1091,7 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
     const createResult = await window.electronAPI!.createWorkflowFolder(workflow.name)
     if (!createResult.success) {
       console.error('创建工作流文件夹失败:', createResult.error)
-      return false
+      return { success: false, error: createResult.error }
     }
 
     // 2. 保存 WORKFLOW.md
@@ -1151,7 +1101,7 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
     const mdResult = await window.electronAPI!.saveWorkflowMd(workflow.name, mdContent)
     if (!mdResult.success) {
       console.error('保存 WORKFLOW.md 失败:', mdResult.error)
-      return false
+      return { success: false, error: mdResult.error }
     }
 
     // 3. 保存 flow.json
@@ -1159,7 +1109,7 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
     const flowResult = await window.electronAPI!.saveWorkflowFlowJson(workflow.name, flowJsonContent)
     if (!flowResult.success) {
       console.error('保存 flow.json 失败:', flowResult.error)
-      return false
+      return { success: false, error: flowResult.error }
     }
 
     // 4. 保存局部节点
@@ -1168,10 +1118,14 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
       await saveLocalNodeToWorkflow(workflow.name, localNode)
     }
 
-    return true
+    return {
+      success: true,
+      queued: !!mdResult.queued || !!flowResult.queued,
+      timestamp: mdResult.timestamp || flowResult.timestamp,
+    }
   } catch (error) {
     console.error('保存工作流文件夹失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 
@@ -1422,104 +1376,6 @@ export const renameWorkflowFolder = async (oldName: string, newName: string): Pr
 }
 
 // 加载工作流文件列表
-export const loadWorkflowFilesFromLocal = async (): Promise<any[]> => {
-  if (!isElectron()) {
-    // 浏览器环境
-    try {
-      const workflows: any[] = []
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i)
-        if (key && key.startsWith('flow-editor-workflow-') && !key.includes('nodes')) {
-          const data = localStorage.getItem(key)
-          if (data) {
-            const parsed = JSON.parse(data)
-            workflows.push({
-              ...parsed.workflow,
-              nodes: parsed.nodes || [],
-              edges: parsed.edges || [],
-              mdContent: parsed.mdContent,
-            })
-          }
-        }
-      }
-      return workflows
-    } catch (error) {
-      console.error('从 localStorage 加载工作流文件失败:', error)
-      return []
-    }
-  }
-
-  // Electron环境：从 workflows 目录的 Markdown 文件加载
-  try {
-    const result = await window.electronAPI!.loadAllWorkflowFiles()
-
-    if (result.success && result.files) {
-      const workflows: any[] = []
-
-      for (const fileName of result.files) {
-        const workflowName = fileName.replace(/\.md$/, '')
-        const contentResult = await window.electronAPI!.loadWorkflowFile(workflowName)
-        if (contentResult.success && contentResult.content) {
-          const workflow = parseWorkflowMd(contentResult.content, fileName)
-
-          // 优先使用 flowData 中的 nodes/edges，降级使用正文构建
-          let nodes: any[]
-          let edges: any[]
-
-          if (workflow.flowData && workflow.flowData.nodes && workflow.flowData.edges) {
-            // 从 flowData 恢复完整的节点和边数据
-            nodes = workflow.flowData.nodes
-            edges = workflow.flowData.edges
-          } else {
-            // 降级：从正文构建（兼容旧文件）
-            const built = buildNodesAndEdgesFromWorkflow(workflow)
-            nodes = built.nodes
-            edges = built.edges
-          }
-
-          workflows.push({
-            ...workflow,
-            nodes,
-            edges,
-            nodeCount: nodes.length,
-            createdAt: contentResult.mtime || new Date().toISOString(),
-            updatedAt: contentResult.mtime || new Date().toISOString(),
-          })
-        }
-      }
-
-      return workflows
-    }
-    return []
-  } catch (error) {
-    console.error('加载工作流文件失败:', error)
-    return []
-  }
-}
-
-// 删除单个工作流文件
-export const deleteWorkflowFileFromLocal = async (name: string): Promise<boolean> => {
-  if (!isElectron()) {
-    // 浏览器环境
-    try {
-      localStorage.removeItem(`flow-editor-workflow-${name}`)
-      return true
-    } catch (error) {
-      console.error('从 localStorage 删除工作流文件失败:', error)
-      return false
-    }
-  }
-
-  // Electron 环境
-  try {
-    const result = await window.electronAPI!.deleteWorkflowFile(name)
-    return result.success
-  } catch (error) {
-    console.error('删除工作流文件失败:', error)
-    return false
-  }
-}
-
 // ===== 节点文件存储方法（Markdown 格式）=====
 const NODE_FILES_KEY = 'flow-editor-node-files'
 
@@ -1649,18 +1505,18 @@ export const loadNodeFilesFromLocal = async (): Promise<any[]> => {
 }
 
 // 保存单个节点文件
-export const saveSingleNodeFileToLocal = async (node: any): Promise<boolean> => {
+export const saveSingleNodeFileToLocal = async (node: any): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
-    return true
+    return { success: true }
   }
 
   try {
     const mdContent = generateNodeMarkdown(node)
     const result = await window.electronAPI!.saveNodeFile(node.name, mdContent)
-    return result.success
+    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
   } catch (error) {
     console.error('保存单个节点文件失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 
@@ -2116,7 +1972,7 @@ export const saveKnowledgeFilesToLocal = async (knowledges: any[]): Promise<bool
 }
 
 // 保存单个知识库文件到本地（避免全量保存）
-export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<boolean> => {
+export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
     // 浏览器环境：仍使用全量方式保存到 localStorage
     const stored = localStorage.getItem(KNOWLEDGE_FILES_KEY)
@@ -2128,7 +1984,7 @@ export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<bo
       knowledges.unshift(knowledge)
     }
     localStorage.setItem(KNOWLEDGE_FILES_KEY, JSON.stringify(knowledges))
-    return true
+    return { success: true }
   }
 
   // Electron 环境：仅保存该文件
@@ -2147,12 +2003,12 @@ export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<bo
     const saveResult = await window.electronAPI!.saveKnowledgeFile(savePath, mdContent)
     if (!saveResult.success) {
       console.error(`保存知识库文件 ${savePath} 失败:`, saveResult.error)
-      return false
+      return { success: false, error: saveResult.error }
     }
-    return true
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
   } catch (error) {
     console.error('保存知识库文件失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 
@@ -4178,7 +4034,7 @@ export const saveAssetRootToProject = async (assetRoot: AssetRoot): Promise<bool
 // ===== 单文件保存与读取（避免全量覆盖）=====
 
 // 保存单个智能体文件
-export const saveSingleAgentFileToLocal = async (agent: any): Promise<boolean> => {
+export const saveSingleAgentFileToLocal = async (agent: any): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
     try {
       const stored = localStorage.getItem(AGENT_FILES_KEY)
@@ -4187,10 +4043,10 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<boolean> =
       if (idx >= 0) agents[idx] = agent
       else agents.unshift(agent)
       localStorage.setItem(AGENT_FILES_KEY, JSON.stringify(agents))
-      return true
+      return { success: true }
     } catch (error) {
       console.error('保存智能体文件到 localStorage 失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   }
 
@@ -4207,12 +4063,12 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<boolean> =
     const saveResult = await window.electronAPI!.saveAgentFile(agent.name, mdContent)
     if (!saveResult.success) {
       console.error(`保存智能体文件 ${agent.name} 失败:`, saveResult.error)
-      return false
+      return { success: false, error: saveResult.error }
     }
-    return true
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
   } catch (error) {
     console.error('保存智能体文件失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 
@@ -4254,7 +4110,7 @@ export const loadSingleAgentFileFromLocal = async (agentName: string): Promise<a
 }
 
 // 保存单个技能文件
-export const saveSingleSkillFileToLocal = async (skill: any): Promise<boolean> => {
+export const saveSingleSkillFileToLocal = async (skill: any): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
     try {
       const stored = localStorage.getItem(SKILL_FILES_KEY)
@@ -4263,10 +4119,10 @@ export const saveSingleSkillFileToLocal = async (skill: any): Promise<boolean> =
       if (idx >= 0) skills[idx] = skill
       else skills.unshift(skill)
       localStorage.setItem(SKILL_FILES_KEY, JSON.stringify(skills))
-      return true
+      return { success: true }
     } catch (error) {
       console.error('保存技能文件到 localStorage 失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   }
 
@@ -4279,12 +4135,12 @@ export const saveSingleSkillFileToLocal = async (skill: any): Promise<boolean> =
     const saveResult = await window.electronAPI!.saveSkillFile(skill.name, mdContent)
     if (!saveResult.success) {
       console.error(`保存技能文件 ${skill.name} 失败:`, saveResult.error)
-      return false
+      return { success: false, error: saveResult.error }
     }
-    return true
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
   } catch (error) {
     console.error('保存技能文件失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 
@@ -4325,7 +4181,7 @@ export const loadSingleSkillFileFromLocal = async (skillName: string): Promise<a
 }
 
 // 保存单个资源文件
-export const saveSingleResourceFileToLocal = async (resource: any): Promise<boolean> => {
+export const saveSingleResourceFileToLocal = async (resource: any): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
     try {
       const stored = localStorage.getItem(RESOURCE_FILES_KEY)
@@ -4334,10 +4190,10 @@ export const saveSingleResourceFileToLocal = async (resource: any): Promise<bool
       if (idx >= 0) resources[idx] = resource
       else resources.unshift(resource)
       localStorage.setItem(RESOURCE_FILES_KEY, JSON.stringify(resources))
-      return true
+      return { success: true }
     } catch (error) {
       console.error('保存资源文件到 localStorage 失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   }
 
@@ -4351,12 +4207,12 @@ export const saveSingleResourceFileToLocal = async (resource: any): Promise<bool
     const saveResult = await window.electronAPI!.saveResourceFile(resource.name, mdContent)
     if (!saveResult.success) {
       console.error(`保存资源文件 ${resource.name} 失败:`, saveResult.error)
-      return false
+      return { success: false, error: saveResult.error }
     }
-    return true
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
   } catch (error) {
     console.error('保存资源文件失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 

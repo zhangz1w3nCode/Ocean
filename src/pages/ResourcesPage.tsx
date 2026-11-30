@@ -6,11 +6,16 @@ import { useResourceStore } from '../stores/resourceStore'
 import { useState, useEffect } from 'react'
 import type { ResourceFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
+import { useReviewStore } from '../stores/reviewStore'
+import { ReviewPendingBadge } from '../components/review/ReviewPendingBadge'
+import { MANAGED_STRUCTURAL_HINT } from '../utils/reviewFeedback'
 
 export const ResourcesPage: FC = () => {
   const { resourceFiles, addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles } =
     useResourceStore()
   const { addToast } = useToastStore()
+  const { status: reviewStatus, pendingCount } = useReviewStore()
+  const managed = reviewStatus.managed
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -136,7 +141,8 @@ export const ResourcesPage: FC = () => {
       {/* 白色圆角卡片容器 */}
       <div className="h-full bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden">
         {/* 页面头部 */}
-        <div className="h-16 px-6 flex items-center justify-end">
+        <div className="h-16 px-6 flex items-center justify-between gap-3">
+          {managed && <span className="text-xs text-macos-text-tertiary">{MANAGED_STRUCTURAL_HINT}</span>}
           <div className="flex items-center gap-3">
             {/* 搜索框 */}
             <div className="relative">
@@ -176,13 +182,15 @@ export const ResourcesPage: FC = () => {
             <div className="max-w-6xl mx-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {filteredResources.map((resource) => (
-                  <ResourceCard
-                    key={resource.id}
-                    resource={resource}
-                    onClick={() => handleCardClick(resource)}
-                    onEdit={() => handleEditClick(resource)}
-                    onDelete={() => handleDeleteClick(resource.id)}
-                  />
+                  <div key={resource.id} className="relative">
+                    <ResourceCard
+                      resource={resource}
+                      onClick={() => handleCardClick(resource)}
+                      onEdit={() => handleEditClick(resource)}
+                      onDelete={managed ? undefined : () => handleDeleteClick(resource.id)}
+                    />
+                    <ReviewPendingBadge count={pendingCount('resources', resource.name)} />
+                  </div>
                 ))}
               </div>
             </div>

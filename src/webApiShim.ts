@@ -28,7 +28,6 @@ export const methodToChannel = (method: string): string =>
 // 注意：webServer×3 与 llmReviewConfig×2 不在此列（网页端故意排除，原因见 webApiShim.test）
 const INVOKE_METHODS = [
   'getAppVersion',
-  'saveWorkflowFile', 'loadWorkflowFile', 'deleteWorkflowFile', 'loadAllWorkflowFiles',
   'createWorkflowFolder', 'loadWorkflowMd', 'saveWorkflowMd', 'loadWorkflowFlowJson',
   'saveWorkflowFlowJson', 'loadAllWorkflowFolders', 'deleteWorkflowFolder', 'renameWorkflowFolder',
   'pickWorkflowPackageExportPath', 'pickWorkflowPackageImportPath',

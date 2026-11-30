@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AgentFile } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveAgentFilesToLocal,
   saveSingleAgentFileToLocal,
@@ -29,8 +30,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   addAgentFile: async (agent) => {
-    const success = await saveSingleAgentFileToLocal(agent)
-    if (success) {
+    const res = await saveSingleAgentFileToLocal(agent)
+    if (res.queued) {
+      notifyQueuedAsset('agents', agent.name)
+      return true
+    }
+    if (res.success) {
       const diskAgent = await loadSingleAgentFileFromLocal(agent.name)
       if (diskAgent) {
         set({ agentFiles: [{ ...diskAgent, id: agent.id }, ...get().agentFiles] })
@@ -38,15 +43,19 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         set({ agentFiles: [agent, ...get().agentFiles] })
       }
     }
-    return success
+    return res.success
   },
 
   updateAgentFile: async (id, updates) => {
     const agent = get().agentFiles.find(a => a.id === id)
     if (!agent) return false
     const updatedAgent = { ...agent, ...updates }
-    const success = await saveSingleAgentFileToLocal(updatedAgent)
-    if (success) {
+    const res = await saveSingleAgentFileToLocal(updatedAgent)
+    if (res.queued) {
+      notifyQueuedAsset('agents', updatedAgent.name)
+      return true
+    }
+    if (res.success) {
       const diskAgent = await loadSingleAgentFileFromLocal(agent.name)
       if (diskAgent) {
         set({ agentFiles: get().agentFiles.map(a => a.id === id ? { ...diskAgent, id: a.id, createdAt: a.createdAt } : a) })
@@ -54,7 +63,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         set({ agentFiles: get().agentFiles.map(a => a.id === id ? updatedAgent : a) })
       }
     }
-    return success
+    return res.success
   },
 
   deleteAgentFile: async (id) => {

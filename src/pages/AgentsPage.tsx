@@ -6,11 +6,16 @@ import { useAgentStore } from '../stores/agentStore'
 import { useState, useEffect } from 'react'
 import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
+import { useReviewStore } from '../stores/reviewStore'
+import { ReviewPendingBadge } from '../components/review/ReviewPendingBadge'
+import { MANAGED_STRUCTURAL_HINT } from '../utils/reviewFeedback'
 
 export const AgentsPage: FC = () => {
   const { agentFiles, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
     useAgentStore()
   const { addToast } = useToastStore()
+  const { status: reviewStatus, pendingCount } = useReviewStore()
+  const managed = reviewStatus.managed
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -137,7 +142,8 @@ export const AgentsPage: FC = () => {
       {/* 白色圆角卡片容器 */}
       <div className="h-full bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden">
         {/* 页面头部 */}
-        <div className="h-16 px-6 flex items-center justify-end">
+        <div className="h-16 px-6 flex items-center justify-between gap-3">
+          {managed && <span className="text-xs text-macos-text-tertiary">{MANAGED_STRUCTURAL_HINT}</span>}
           <div className="flex items-center gap-3">
             {/* 搜索框 */}
             <div className="relative">
@@ -177,13 +183,15 @@ export const AgentsPage: FC = () => {
             <div className="max-w-6xl mx-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {filteredAgents.map((agent) => (
-                  <AgentCard
-                    key={agent.id}
-                    agent={agent}
-                    onClick={() => handleCardClick(agent)}
-                    onEdit={() => handleEditClick(agent)}
-                    onDelete={() => handleDeleteClick(agent.id)}
-                  />
+                  <div key={agent.id} className="relative">
+                    <AgentCard
+                      agent={agent}
+                      onClick={() => handleCardClick(agent)}
+                      onEdit={() => handleEditClick(agent)}
+                      onDelete={managed ? undefined : () => handleDeleteClick(agent.id)}
+                    />
+                    <ReviewPendingBadge count={pendingCount('agents', agent.name)} />
+                  </div>
                 ))}
               </div>
             </div>

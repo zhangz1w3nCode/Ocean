@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ResourceFile } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveResourceFilesToLocal,
   saveSingleResourceFileToLocal,
@@ -29,8 +30,12 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
   },
 
   addResourceFile: async (resource) => {
-    const success = await saveSingleResourceFileToLocal(resource)
-    if (success) {
+    const res = await saveSingleResourceFileToLocal(resource)
+    if (res.queued) {
+      notifyQueuedAsset('resources', resource.name)
+      return true
+    }
+    if (res.success) {
       const diskResource = await loadSingleResourceFileFromLocal(resource.name)
       if (diskResource) {
         set({ resourceFiles: [{ ...diskResource, id: resource.id }, ...get().resourceFiles] })
@@ -38,15 +43,19 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
         set({ resourceFiles: [resource, ...get().resourceFiles] })
       }
     }
-    return success
+    return res.success
   },
 
   updateResourceFile: async (id, updates) => {
     const resource = get().resourceFiles.find(r => r.id === id)
     if (!resource) return false
     const updatedResource = { ...resource, ...updates }
-    const success = await saveSingleResourceFileToLocal(updatedResource)
-    if (success) {
+    const res = await saveSingleResourceFileToLocal(updatedResource)
+    if (res.queued) {
+      notifyQueuedAsset('resources', updatedResource.name)
+      return true
+    }
+    if (res.success) {
       const diskResource = await loadSingleResourceFileFromLocal(resource.name)
       if (diskResource) {
         set({ resourceFiles: get().resourceFiles.map(r => r.id === id ? { ...diskResource, id: r.id, createdAt: r.createdAt } : r) })
@@ -54,7 +63,7 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
         set({ resourceFiles: get().resourceFiles.map(r => r.id === id ? updatedResource : r) })
       }
     }
-    return success
+    return res.success
   },
 
   deleteResourceFile: async (id) => {

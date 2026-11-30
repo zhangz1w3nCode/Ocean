@@ -612,3 +612,11 @@ export interface ReviewConfig {
   llmProviderId: string
   llmModel: string
 }
+
+// 资产写入结果：queued 表示内容已进入审核队列（线上文件保持已审版本不变）
+export interface AssetSaveOutcome {
+  success: boolean
+  queued?: boolean
+  timestamp?: string
+  error?: string
+}

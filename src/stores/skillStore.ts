@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { SkillFile, CreateSkillInput, SkillResource } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveSkillFilesToLocal,
   saveSingleSkillFileToLocal,
@@ -38,8 +39,12 @@ export const useSkillStore = create<SkillState>((set, get) => ({
   },
 
   addSkillFile: async (skill) => {
-    const success = await saveSingleSkillFileToLocal(skill)
-    if (success) {
+    const res = await saveSingleSkillFileToLocal(skill)
+    if (res.queued) {
+      notifyQueuedAsset('skills', skill.name)
+      return true
+    }
+    if (res.success) {
       const diskSkill = await loadSingleSkillFileFromLocal(skill.name)
       if (diskSkill) {
         set({ skillFiles: [{ ...diskSkill, id: skill.id }, ...get().skillFiles] })
@@ -47,15 +52,19 @@ export const useSkillStore = create<SkillState>((set, get) => ({
         set({ skillFiles: [skill, ...get().skillFiles] })
       }
     }
-    return success
+    return res.success
   },
 
   updateSkillFile: async (id, updates) => {
     const skill = get().skillFiles.find(s => s.id === id)
     if (!skill) return false
     const updatedSkill = { ...skill, ...updates }
-    const success = await saveSingleSkillFileToLocal(updatedSkill)
-    if (success) {
+    const res = await saveSingleSkillFileToLocal(updatedSkill)
+    if (res.queued) {
+      notifyQueuedAsset('skills', updatedSkill.name)
+      return true
+    }
+    if (res.success) {
       const diskSkill = await loadSingleSkillFileFromLocal(skill.name)
       if (diskSkill) {
         set({ skillFiles: get().skillFiles.map(s => s.id === id ? { ...diskSkill, id: s.id, createdAt: s.createdAt } : s) })
@@ -63,7 +72,7 @@ export const useSkillStore = create<SkillState>((set, get) => ({
         set({ skillFiles: get().skillFiles.map(s => s.id === id ? updatedSkill : s) })
       }
     }
-    return success
+    return res.success
   },
 
   deleteSkillFile: async (id) => {

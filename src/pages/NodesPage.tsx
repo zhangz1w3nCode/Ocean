@@ -6,10 +6,15 @@ import { useNodeStore } from '../stores/nodeStore'
 import { useState, useEffect } from 'react'
 import type { NodeDefinition } from '../types'
 import { useToastStore } from '../stores/toastStore'
+import { useReviewStore } from '../stores/reviewStore'
+import { ReviewPendingBadge } from '../components/review/ReviewPendingBadge'
+import { MANAGED_STRUCTURAL_HINT } from '../utils/reviewFeedback'
 
 export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { nodeDefinitions, addNodeDefinition, updateNodeDefinition, deleteNodeDefinition, loadNodeDefinitions } = useNodeStore()
   const { addToast } = useToastStore()
+  const { status: reviewStatus, pendingCount } = useReviewStore()
+  const managed = reviewStatus.managed
   const [searchQuery, setSearchQuery] = useState('')
 
   // 弹窗状态
@@ -131,7 +136,8 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const innerContent = (
     <>
       {/* 页面头部 */}
-      <div className="h-16 px-6 flex items-center justify-end">
+      <div className="h-16 px-6 flex items-center justify-between gap-3">
+        {managed && <span className="text-xs text-macos-text-tertiary">{MANAGED_STRUCTURAL_HINT}</span>}
         <div className="flex items-center gap-3">
           {/* 搜索框 */}
           <div className="relative">
@@ -171,13 +177,15 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredNodes.map((node) => (
-                <NodeCard
-                  key={node.id}
-                  node={node}
-                  onClick={() => handleCardClick(node)}
-                  onEdit={() => handleEditClick(node)}
-                  onDelete={() => handleDeleteClick(node.id)}
-                />
+                <div key={node.id} className="relative">
+                  <NodeCard
+                    node={node}
+                    onClick={() => handleCardClick(node)}
+                    onEdit={() => handleEditClick(node)}
+                    onDelete={managed ? undefined : () => handleDeleteClick(node.id)}
+                  />
+                  <ReviewPendingBadge count={pendingCount('nodes', node.name)} />
+                </div>
               ))}
             </div>
           </div>

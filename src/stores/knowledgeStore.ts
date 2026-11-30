@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { KnowledgeFile } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveKnowledgeFilesToLocal,
   saveSingleKnowledgeFileToLocal,
@@ -28,11 +29,15 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   },
 
   addKnowledgeFile: async (knowledge) => {
-    const success = await saveSingleKnowledgeFileToLocal(knowledge)
-    if (success) {
+    const res = await saveSingleKnowledgeFileToLocal(knowledge)
+    if (res.queued) {
+      notifyQueuedAsset('knowledges', knowledge.filepath || knowledge.name)
+      return true
+    }
+    if (res.success) {
       set({ knowledgeFiles: [knowledge, ...get().knowledgeFiles] })
     }
-    return success
+    return res.success
   },
 
   updateKnowledgeFile: async (id, updates) => {
@@ -40,14 +45,18 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
       knowledge.id === id ? { ...knowledge, ...updates } : knowledge
     )
     const updated = newKnowledges.find((k) => k.id === id)
-    let success = true
+    let res = { success: true } as { success: boolean; queued?: boolean }
     if (updated) {
-      success = await saveSingleKnowledgeFileToLocal(updated)
+      res = await saveSingleKnowledgeFileToLocal(updated)
     }
-    if (success) {
+    if (res.queued && updated) {
+      notifyQueuedAsset('knowledges', updated.filepath || updated.name)
+      return true
+    }
+    if (res.success) {
       set({ knowledgeFiles: newKnowledges })
     }
-    return success
+    return res.success
   },
 
   deleteKnowledgeFile: async (id) => {

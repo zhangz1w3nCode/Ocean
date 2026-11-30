@@ -4,6 +4,9 @@ import { Button, ConfirmModal } from '../components/ui'
 import { KnowledgeCard, KnowledgeModal, KnowledgeDetailModal, GlobalIndexModal } from '../components/knowledge'
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useToastStore } from '../stores/toastStore'
+import { useReviewStore } from '../stores/reviewStore'
+import { ReviewPendingBadge } from '../components/review/ReviewPendingBadge'
+import { MANAGED_STRUCTURAL_HINT } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
 import type { KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
@@ -12,6 +15,8 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   const { knowledgeFiles, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
+  const { status: reviewStatus, pendingCount } = useReviewStore()
+  const managed = reviewStatus.managed
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -253,6 +258,8 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
           </button>
         </div>
 
+          {managed && <span className="text-xs text-macos-text-tertiary">{MANAGED_STRUCTURAL_HINT}</span>}
+
           {/* 右侧：搜索和新建 */}
           <div className="flex items-center gap-3">
             {/* 搜索框 */}
@@ -303,13 +310,20 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     {knowledges.map((knowledge) => (
-                      <KnowledgeCard
-                        key={knowledge.id}
-                        knowledge={knowledge}
-                        onClick={() => handleCardClick(knowledge)}
-                        onEdit={() => handleEditClick(knowledge)}
-                        onDelete={() => handleDeleteClick(knowledge.id)}
-                      />
+                      <div key={knowledge.id} className="relative">
+                        <KnowledgeCard
+                          knowledge={knowledge}
+                          onClick={() => handleCardClick(knowledge)}
+                          onEdit={() => handleEditClick(knowledge)}
+                          onDelete={managed ? undefined : () => handleDeleteClick(knowledge.id)}
+                        />
+                        <ReviewPendingBadge
+                          count={pendingCount(
+                            'knowledges',
+                            knowledge.filepath || (knowledge.category ? `${knowledge.category}/${knowledge.name}` : knowledge.name),
+                          )}
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>

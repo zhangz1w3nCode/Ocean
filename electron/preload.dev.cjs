@@ -5,12 +5,6 @@ const { ipcRenderer } = require('electron')
 const electronAPI = {
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
 
-  // 工作流文件数据持久化（Markdown 格式，以名称命名文件）
-  saveWorkflowFile: (name, content) => ipcRenderer.invoke('save-workflow-file', name, content),
-  loadWorkflowFile: (name) => ipcRenderer.invoke('load-workflow-file', name),
-  deleteWorkflowFile: (name) => ipcRenderer.invoke('delete-workflow-file', name),
-  loadAllWorkflowFiles: () => ipcRenderer.invoke('load-all-workflow-files'),
-
   // 工作流文件夹操作 API（新版文件夹结构）
   createWorkflowFolder: (name) => ipcRenderer.invoke('create-workflow-folder', name),
   loadWorkflowMd: (name) => ipcRenderer.invoke('load-workflow-md', name),

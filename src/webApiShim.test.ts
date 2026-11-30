@@ -14,7 +14,7 @@ describe('methodToChannel', () => {
 
   it('其余方法按 camelCase→kebab-case 规则映射', () => {
     expect(methodToChannel('getAppVersion')).toBe('get-app-version')
-    expect(methodToChannel('saveWorkflowFile')).toBe('save-workflow-file')
+    expect(methodToChannel('saveWorkflowMd')).toBe('save-workflow-md')
     expect(methodToChannel('loadAllWorkflowFolders')).toBe('load-all-workflow-folders')
     expect(methodToChannel('subscribeInstanceDetail')).toBe('subscribe-instance-detail')
     expect(methodToChannel('runAgentLoop')).toBe('run-agent-loop')
@@ -51,7 +51,7 @@ describe('installWebApi', () => {
     expect(calls[0].init?.method).toBe('POST')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ args: [] })
 
-    await (api.saveWorkflowFile as any)('demo', '# x')
+    await (api.saveWorkflowMd as any)('demo', '# x')
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ args: ['demo', '# x'] })
   })
 
