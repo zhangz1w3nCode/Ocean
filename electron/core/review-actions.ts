@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { type AssetKind, isAssetKind, isDirKind, normalizeAssetName } from './review-paths'
+import { type AssetKind, isAssetKind, isDirKind, liveAssetBaseDir, normalizeAssetName } from './review-paths'
 import { commitPaths, isManaged, runGit } from './review-git'
 import { readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { readFrontmatterField, setFrontmatterFields } from './review-frontmatter'
@@ -35,13 +35,6 @@ function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string
   return `chore(${kind}): ${name} ${ts}`
 }
 
-// 快照落盘基准：目录型资产落在 <kind>/<name>/ 下，单文件资产落在 <kind>/ 下（知识快照带子目录层级）
-function liveBaseDir(root: string, kind: AssetKind, name: string): string {
-  return isDirKind(kind)
-    ? path.join(root, '.ocean', kind, name)
-    : path.join(root, '.ocean', kind)
-}
-
 // 通过后线上文件即「已通过」：写 reviewStatus/ reviewedAt；知识同时把旧 status 置为 validated，
 // 以免旧检索（status === validated）看不到新通过的卡片
 function approvedContent(kind: AssetKind, relPath: string, content: string, at: string): string {
@@ -70,7 +63,7 @@ export function approveEntry(
   const at = new Date().toISOString()
   const message = (opts?.message || '').trim() || defaultCommitMessage(kind, norm, ts)
   const relPaths: string[] = []
-  const liveBase = liveBaseDir(root, kind, norm)
+  const liveBase = liveAssetBaseDir(root, kind, norm)
   const repoBase = isDirKind(kind) ? `${kind}/${norm}` : kind
 
   try {
@@ -110,7 +103,7 @@ export function getEntryDetail(
   const entry = readEntry(root, kind, norm, ts)
   if (!entry) return { success: false, error: '待审条目不存在' }
 
-  const liveBase = liveBaseDir(root, kind, norm)
+  const liveBase = liveAssetBaseDir(root, kind, norm)
   const files = entry.files.map((file) => {
     const livePath = path.join(liveBase, ...file.relPath.split('/'))
     return {

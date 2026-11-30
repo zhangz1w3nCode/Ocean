@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { type AssetKind, isAssetKind, isDirKind, liveAssetPath, normalizeAssetName } from './review-paths'
+import { type AssetKind, isAssetKind, isDirKind, liveAssetBaseDir, liveAssetPath, normalizeAssetName } from './review-paths'
 import { alignToBranchHead, isManaged } from './review-git'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
 
@@ -26,9 +26,7 @@ export function isReviewManaged(root: string): boolean {
 
 // 线上写入：目录型资产按快照相对路径镜像，单文件资产落在 <name>.md
 export function writeLiveFiles(root: string, kind: AssetKind, name: string, files: QueueFile[]): void {
-  const base = isDirKind(kind)
-    ? liveAssetPath(root, kind, name)
-    : path.join(root, '.ocean', kind)
+  const base = liveAssetBaseDir(root, kind, name)
   for (const file of files) {
     const target = path.join(base, ...file.relPath.split('/'))
     fs.mkdirSync(path.dirname(target), { recursive: true })

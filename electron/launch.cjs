@@ -290,6 +290,8 @@ const getWorkflowMetaDataPath = (name) => {
 // 创建工作流文件夹
 ipcMain.handle('create-workflow-folder', (_, name) => {
   try {
+    // 托管开启时目录只在审核通过时创建：这里不落盘，避免未审内容出现在资产目录（D1）
+    if (deleteBlockedByReview()) return { success: true, queued: true }
     const folderPath = getWorkflowFolderPath(name)
     const metaDataPath = getWorkflowMetaDataPath(name)
 
@@ -397,6 +399,8 @@ ipcMain.handle('delete-workflow-folder', (_, name) => {
 // 重命名工作流文件夹
 ipcMain.handle('rename-workflow-folder', (_, oldName, newName) => {
   try {
+    // 重命名直接改线上目录，与「入队后再落盘」冲突，托管开启时先关闭
+    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持重命名' }
     const oldPath = getWorkflowFolderPath(oldName)
     const newPath = getWorkflowFolderPath(newName)
     if (fs.existsSync(oldPath)) {

@@ -42,12 +42,3 @@ export function setFrontmatterFields(raw: string, fields: Record<string, string 
   }
   return `---\n${lines.join('\n')}\n---\n${raw.slice(m[0].length)}`
 }
-
-// 删除 frontmatter 字段（同名字段一律移除），字段不存在时原样返回
-export function removeFrontmatterFields(raw: string, keys: string[]): string {
-  const m = FM_RE.exec(raw)
-  if (!m) return raw
-  const res = keys.map(fieldRe)
-  const lines = m[1].split(/\r?\n/).filter((l) => !res.some((re) => re.test(l)))
-  return `---\n${lines.join('\n')}\n---\n${raw.slice(m[0].length)}`
-}

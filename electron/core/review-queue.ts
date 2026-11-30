@@ -34,7 +34,7 @@ export interface QueueEntry {
 
 // 队列元数据文件：记录来源，并在快照没有主 Markdown 时代为记录审核状态。
 // 它只存在于 reviewQueue 内，永不参与落盘与入库。
-export const QUEUE_META_FILE = '.review.json'
+const QUEUE_META_FILE = '.review.json'
 
 interface QueueMeta {
   reviewStatus?: ReviewStatus
@@ -267,14 +267,4 @@ export function removeEntry(root: string, kind: AssetKind, name: string, ts: str
   if (!fs.existsSync(dir)) return false
   fs.rmSync(dir, { recursive: true, force: true })
   return true
-}
-
-// 资产级的待审条数索引：{ 'nodes/巡检': 2 }
-export function pendingCounts(root: string): Record<string, number> {
-  const counts: Record<string, number> = {}
-  for (const entry of listQueue(root, 'pending')) {
-    const key = `${entry.kind}/${entry.name}`
-    counts[key] = (counts[key] || 0) + 1
-  }
-  return counts
 }

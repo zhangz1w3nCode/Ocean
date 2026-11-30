@@ -29,6 +29,10 @@ export const reviewQueueEntryDir = (root: string, kind: AssetKind, name: string,
 export const liveAssetPath = (root: string, kind: AssetKind, name: string): string =>
   isDirKind(kind) ? path.join(root, '.ocean', kind, name) : path.join(root, '.ocean', kind, `${name}.md`)
 
+// 快照写入基准目录：目录型资产落在 <kind>/<name>/，单文件资产落在 <kind>/（知识快照带子目录层级）
+export const liveAssetBaseDir = (root: string, kind: AssetKind, name: string): string =>
+  isDirKind(kind) ? path.join(root, '.ocean', kind, name) : path.join(root, '.ocean', kind)
+
 // 毫秒时间戳目录：同毫秒内自增避让。函数同时把目录建好（占用该时间戳），
 // 否则两次连续调用会返回同一个值——队列靠目录存在性保证 timestamp 唯一。
 export function nextTimestamp(dir: string, now: number = Date.now()): string {

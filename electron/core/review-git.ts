@@ -171,6 +171,27 @@ export function gitStatus(root: string): {
   }
 }
 
+// 资产目录内嵌套的 .git（历史遗留：.ocean/knowledges/.git）。存在时 git 会把该目录记成 gitlink，
+// 基线里拿不到文件内容，后续通过审核也无法提交，因此开启托管前必须让用户先处理掉。
+function findNestedRepos(root: string): string[] {
+  const found: string[] = []
+  for (const kind of ASSET_KINDS) {
+    const assetRoot = path.join(repoDir(root), kind)
+    if (!fs.existsSync(assetRoot)) continue
+    if (fs.existsSync(path.join(assetRoot, '.git'))) {
+      found.push(kind)
+      continue
+    }
+    // 目录型资产：<kind>/<name>/.git
+    for (const item of fs.readdirSync(assetRoot, { withFileTypes: true })) {
+      if (item.isDirectory() && fs.existsSync(path.join(assetRoot, item.name, '.git'))) {
+        found.push(`${kind}/${item.name}`)
+      }
+    }
+  }
+  return found
+}
+
 // 开启托管：git init（默认 ocean-assets）+ 白名单 .gitignore + 现有内容基线提交
 export function initReviewGit(root: string): {
   success: boolean
@@ -180,6 +201,13 @@ export function initReviewGit(root: string): {
   error?: string
 } {
   const config = readReviewConfig(root)
+  const nested = findNestedRepos(root)
+  if (nested.length > 0) {
+    return {
+      success: false,
+      error: `检测到资产目录内的旧 git 仓库: ${nested.map((n) => `.ocean/${n}/.git`).join(', ')}；请先删除这些 .git 再开启资产托管`,
+    }
+  }
   if (isManaged(root)) {
     const ensured = ensureBranch(root)
     if (!ensured.success) return { success: false, error: ensured.error }

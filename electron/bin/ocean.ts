@@ -135,6 +135,11 @@ function assertDeletable(root: string): void {
   if (isReviewManaged(root)) throw new Error('审核托管中暂不支持删除')
 }
 
+// 重命名直接改线上目录，与「入队后再落盘」冲突，托管开启时先关闭
+function assertRenamable(root: string): void {
+  if (isReviewManaged(root)) throw new Error('审核托管中暂不支持重命名')
+}
+
 // 无表头单列细线框，用于包裹树形展示（左对齐保留缩进，行间无分隔线）
 function printDomainBox(lines: string[]): void {
   rawOut(treeBox(lines))
@@ -1158,6 +1163,7 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     case 'rename': {
       const oldName = args.positional[0]
       const newName = args.positional[1]
+      assertRenamable(root)
       wfGraph.rename(root, oldName, newName)
       args.flags.json ? printJson({ action: 'renamed', from: oldName, to: newName }) : printAction('renamed', { from: oldName, to: newName })
       break

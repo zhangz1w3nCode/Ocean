@@ -76,6 +76,16 @@ describe('review-git', () => {
     expect(gitStatus(root).branch).toBe('assets-2')
   })
 
+  it('资产目录内有旧 git 仓库时拒绝开启托管', () => {
+    const root = tmpRoot()
+    const legacy = path.join(root, '.ocean', 'knowledges', '.git')
+    fs.mkdirSync(legacy, { recursive: true })
+    const res = initReviewGit(root)
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('.ocean/knowledges/.git')
+    expect(isManaged(root)).toBe(false)
+  })
+
   it('alignToBranchHead 丢弃工作区改动', () => {
     const root = tmpRoot()
     initReviewGit(root)
