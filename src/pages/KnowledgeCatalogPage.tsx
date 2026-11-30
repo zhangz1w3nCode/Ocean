@@ -14,6 +14,7 @@ import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useKnowledgeGraph } from '../hooks/useKnowledgeGraph'
 import { RelatedKnowledgePanel } from '../components/knowledge/RelatedKnowledgePanel'
 import { useToastStore } from '../stores/toastStore'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   loadKnowledgeRawFile, saveKnowledgeRawFile, isElectron,
   splitKnowledgeRawFile, joinKnowledgeRawFile,
@@ -279,15 +280,17 @@ export const KnowledgeCatalogPage: FC = () => {
     const nextFrontmatter = isIndex
       ? frontmatterRef.current
       : setFrontmatterStatus(frontmatterRef.current, 'pending')
-    const success = await saveKnowledgeRawFile(
+    const outcome = await saveKnowledgeRawFile(
       selectedPath,
       joinKnowledgeRawFile(nextFrontmatter, body),
     )
     frontmatterRef.current = nextFrontmatter
     setSaving(false)
-    if (success) {
+    if (outcome.success) {
       setDirty(false)
-      addToast('已保存，状态已置为待审核', 'success')
+      // 托管开启时内容只进队列：提示入队并刷新角标，线上仍是已审版本（D1）
+      if (outcome.queued) notifyQueuedAsset('knowledges', selectedPath)
+      else addToast('已保存，状态已置为待审核', 'success')
       // 让知识库/知识图谱 tab 与本 tab 数据一致
       await loadKnowledgeFiles()
     } else {

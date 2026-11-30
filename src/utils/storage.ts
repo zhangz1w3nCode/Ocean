@@ -2219,14 +2219,14 @@ export const joinKnowledgeRawFile = (
 export const saveKnowledgeRawFile = async (
   filepath: string,
   rawContent: string,
-): Promise<boolean> => {
-  if (!isElectron()) return false
+): Promise<AssetSaveOutcome> => {
+  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
   try {
     const result = await window.electronAPI!.saveKnowledgeFile(filepath, rawContent)
-    return result.success
+    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
   } catch (error) {
     console.error('写入知识文件原文失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 
