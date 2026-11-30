@@ -100,14 +100,11 @@ export const useSkillStore = create<SkillState>((set, get) => ({
   createSkill: async (input: CreateSkillInput) => {
     try {
       const result = await createSkillDirectory(input)
-      if (result) {
-        // 重新加载技能列表
-        await get().loadSkillFiles()
-        // 返回新创建的技能
-        const newSkill = get().skillFiles.find(s => s.name === input.name)
-        return newSkill || null
-      }
-      return null
+      if (!result.success) return null
+      // 重新加载技能列表（入队时列表保持已审状态，新技能不会出现）
+      await get().loadSkillFiles()
+      if (result.queued) notifyQueuedAsset('skills', input.name)
+      return result.skill || null
     } catch (error) {
       console.error('创建技能失败:', error)
       return null

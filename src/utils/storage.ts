@@ -86,7 +86,7 @@ declare global {
       loadReviewConfig: () => Promise<{ success: boolean; config?: ReviewConfig | null; error?: string }>
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
-      createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; error?: string }>
+      createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; queued?: boolean; error?: string }>
       saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteSkillDirectory: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -3629,7 +3629,7 @@ export const createSkillDirectory = async (input: {
   scripts?: { name: string; content: string }[]
   references?: { name: string; content: string }[]
   examples?: { name: string; content: string }[]
-}): Promise<any | null> => {
+}): Promise<{ success: boolean; queued?: boolean; skill: any | null }> => {
   if (!isElectron()) {
     // 浏览器环境：模拟创建
     const skill = {
@@ -3644,21 +3644,39 @@ export const createSkillDirectory = async (input: {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
-    return skill
+    return { success: true, skill }
   }
 
   // Electron 环境
   try {
     const result = await window.electronAPI!.createSkillDirectory(input.name, input)
-    if (result.success) {
-      // 重新加载并返回新创建的技能
-      const skills = await loadSkillFilesFromLocal()
-      return skills.find(s => s.name === input.name) || null
+    if (!result.success) return { success: false, skill: null }
+
+    // 已入队时磁盘上还没有该技能：返回一个等价的技能对象给调用方（列表不加入，见 D1）
+    const skills = await loadSkillFilesFromLocal()
+    const persisted = skills.find(s => s.name === input.name) || null
+    if (result.queued) {
+      return {
+        success: true,
+        queued: true,
+        skill: persisted || {
+          id: `skill-${Date.now()}`,
+          name: input.name,
+          type: 'skill' as const,
+          description: input.description || '',
+          content: input.content,
+          scripts: input.scripts?.map(s => s.name) || [],
+          references: input.references?.map(r => r.name) || [],
+          examples: input.examples?.map(e => e.name) || [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      }
     }
-    return null
+    return { success: true, skill: persisted }
   } catch (error) {
     console.error('创建技能目录失败:', error)
-    return null
+    return { success: false, skill: null }
   }
 }
 
