@@ -140,13 +140,20 @@ Every piece of content exists in exactly one place: no version drift, no stale c
 - LLM-based artifact review at the `complete` stage
 - Generates structured WORKFLOW.md output with Mermaid flowcharts and step-by-step execution paths
 
-### Knowledge: Graph, Catalog & Review
+### Knowledge: Graph & Catalog
 
 - Force-directed knowledge graph (D3-force): dynamic node sizing, relationship labels, in/out-degree coloring, tunable physics
 - Knowledge catalog page: nested sidebar layout, WYSIWYG live rich-text editing (mermaid block rendering)
 - Related-knowledge mini graph side panel: recomputed on the local subgraph, viewport-fitted after force convergence
-- Knowledge review workflow: `.knowledges/` as an independent git repository, review branch pinned to `ocean-knowledge`
 - Knowledge domains and CLI search
+
+### Asset Review & Local Hosting
+
+- All six asset kinds (nodes / resources / agents / knowledges / skills / workflows) live in one local git repo at `.ocean/.git`, committing to a configurable hosting branch (default `ocean-assets`)
+- Every create/update is queued first (`.ocean/reviewQueue/`) and only lands on disk — with one commit for that asset — after approval; rejection only edits the queued snapshot
+- Top-level "Review" menu: review management (pending / rejected / approved, type filter and search, per-file diff) and settings (hosting status, branch, LLM commit messages)
+- Asset lists show a pending badge; optional LLM-generated Angular-style commit messages
+- CLI parity: `ocean review list|show|approve|reject|status|init|branch`
 
 ### Task Library
 
@@ -308,7 +315,7 @@ your-project/
 ├── .claude/  (or .pi/)          # Asset-source root (switchable in Settings)
 │   ├── agents/                  # Agent definitions (*.md)
 │   └── skills/                  # Skill packages (directory per skill)
-├── .knowledges/                 # Knowledge entries (*.md), independent git repo, reviews on the ocean-knowledge branch
+├── .knowledges/                 # Knowledge entries (*.md), hosted with the other five asset kinds in .ocean/.git
 ├── .nodes/                      # Node definitions (*.md) -- shared
 ├── .resources/                  # Resource files (*.md) -- shared
 ├── .workflows/                  # Workflow definitions -- shared
