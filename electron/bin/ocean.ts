@@ -17,7 +17,7 @@ import * as skillCrud from '../core/skill'
 import { handleTask } from '../source/cli/task'
 import * as wfGraph from '../core/workflow'
 import { handleCodebases } from '../source/cli/codebases'
-import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
+import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
 
 // ---------------------------------------------------------------------------
@@ -56,7 +56,8 @@ function parseArgs(argv: string[]): {
     } else if (arg.startsWith('--')) {
       const key = arg.substring(2)
       const next = args[j + 1]
-      if (next && !next.startsWith('--')) {
+      // 显式空值（--content ""）必须保留为空字符串，否则「不更新」语义无法表达
+      if (next !== undefined && !next.startsWith('--')) {
         flags[key] = next
         j++
       } else {
@@ -414,7 +415,9 @@ flag:
   --description <text>         节点描述
   --content "文本"             短内容直接传
   --content-file <path>         长内容指向文件
-  stdin                        管道输入（三选一）`)
+  stdin                        管道输入（三选一）
+
+update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息`)
       break
     case 'knowledge':
       out(`ocean knowledge — 知识 CRUD
@@ -473,7 +476,9 @@ domain 说明:
   --description <text>         资源描述
   --content "文本"             短内容直接传
   --content-file <path>         长内容指向文件
-  stdin                        管道输入（三选一）`)
+  stdin                        管道输入（三选一）
+
+update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息`)
       break
     case 'agent':
       out(`ocean agent — 智能体 CRUD
@@ -501,7 +506,9 @@ domain 说明:
   --inherit-skills             继承技能
   --content "文本"             短内容直接传
   --content-file <path>         长内容指向文件
-  stdin                        管道输入（三选一）`)
+  stdin                        管道输入（三选一）
+
+update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息`)
       break
     case 'skill':
       out(`ocean skill — 技能 CRUD
@@ -519,7 +526,10 @@ domain 说明:
   --description <text>         技能描述
   --content "文本"             短内容直接传
   --content-file <path>         长内容指向文件
-  stdin                        管道输入（三选一）`)
+  stdin                        管道输入（三选一）
+
+update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息
+（--description 不传或传空值则保留原描述）`)
       break
     case 'task':
       if (subcommand) {
@@ -1165,7 +1175,7 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
     }
     case 'update': {
       const name = args.positional[0]
-      const content = readContent(args.flags)
+      const content = readUpdateContent(args.flags, 'ocean node update')
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
       nodeCrud.update(root, name, content, { type, description })
@@ -1420,7 +1430,7 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
     }
     case 'update': {
       const name = args.positional[0]
-      const content = readContent(args.flags)
+      const content = readUpdateContent(args.flags, 'ocean resource update')
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
       resourceCrud.update(root, name, content, { type, description })
@@ -1521,7 +1531,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     }
     case 'update': {
       const name = args.positional[0]
-      const content = readContent(args.flags)
+      const content = readUpdateContent(args.flags, 'ocean agent update')
       agentCrud.update(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
@@ -1575,8 +1585,9 @@ function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
     }
     case 'update': {
       const name = args.positional[0]
-      const content = readContent(args.flags)
-      skillCrud.update(root, name, content)
+      const content = readUpdateContent(args.flags, 'ocean skill update')
+      const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
+      skillCrud.update(root, name, content, { description })
       args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
       break
     }

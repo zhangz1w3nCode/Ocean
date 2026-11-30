@@ -71,3 +71,30 @@ export function readContent(flags: Record<string, string | boolean>): string {
   // read stdin
   return require('fs').readFileSync(0, 'utf-8')
 }
+
+/**
+ * update 的正文输入（与 create 语义不同）：
+ * - 未给 --content / --content-file 且无管道输入 → 用法错误（避免误将正文当参数遗漏后静默写空）
+ * - 给了但内容为空 → 返回 null，语义为「不更新正文」
+ */
+export function readUpdateContent(flags: Record<string, string | boolean>, label: string): string | null {
+  const hasFlag = typeof flags.content === 'string' || typeof flags['content-file'] === 'string'
+  if (!hasFlag) {
+    let piped = ''
+    if (!process.stdin.isTTY) {
+      try {
+        piped = require('fs').readFileSync(0, 'utf-8')
+      } catch {
+        piped = ''
+      }
+    }
+    if (!piped.trim()) {
+      throw new UsageError(
+        `${label} 必须提供正文：--content "..." / --content-file <path> / 管道输入（三选一）；仅修改元信息时请显式传 --content ""（表示不更新正文）`,
+      )
+    }
+    return piped
+  }
+  const raw = readContent(flags)
+  return raw.trim() ? raw : null
+}
