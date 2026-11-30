@@ -130,15 +130,14 @@ function printWriteResult(
   else printAction(action, fields)
 }
 
-// 删除入口本期关闭：托管开启时拒绝删除（D6）
-function assertDeletable(root: string): void {
-  if (isReviewManaged(root)) throw new Error('审核托管中暂不支持删除')
+// 托管开启时拒绝直接改线上目录的结构性操作（入队模型下没有直写逃生口，D6）
+function assertStructuralWritable(root: string, action: string): void {
+  if (isReviewManaged(root)) throw new Error(`审核托管中暂不支持${action}`)
 }
 
-// 重命名直接改线上目录，与「入队后再落盘」冲突，托管开启时先关闭
-function assertRenamable(root: string): void {
-  if (isReviewManaged(root)) throw new Error('审核托管中暂不支持重命名')
-}
+const assertDeletable = (root: string): void => assertStructuralWritable(root, '删除')
+const assertRenamable = (root: string): void => assertStructuralWritable(root, '重命名')
+const assertDomainWritable = (root: string): void => assertStructuralWritable(root, '调整知识 domain')
 
 // 无表头单列细线框，用于包裹树形展示（左对齐保留缩进，行间无分隔线）
 function printDomainBox(lines: string[]): void {
@@ -1401,6 +1400,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         case 'create': {
           const name = args.positional[1]
           if (!name) throw new UsageError('用法: ocean knowledge domain create <name>')
+          assertDomainWritable(root)
           knowledgeCrud.createDomain(root, name)
           args.flags.json ? printJson({ action: 'created', domain: name }) : printAction('created', { domain: name })
           break
@@ -1418,6 +1418,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
           const oldName = args.positional[1]
           const newName = args.positional[2]
           if (!oldName || !newName) throw new UsageError('用法: ocean knowledge domain update <old> <new>')
+          assertDomainWritable(root)
           knowledgeCrud.updateDomain(root, oldName, newName)
           args.flags.json ? printJson({ action: 'updated', from: oldName, to: newName }) : printAction('updated', { from: oldName, to: newName })
           break
