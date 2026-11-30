@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import type { FC } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
+import { SubPageFrame } from '../layout/SubPageFrame'
 import { useAppStore } from '../../stores/appStore'
 import { CodebasesSidebar } from './CodebasesSidebar'
 import { CodebasesPage } from '../../pages/CodebasesPage'
@@ -58,20 +59,7 @@ export const CodebasesLayout: FC = () => {
             onMouseDown={handleEdgeMouseDown}
             className="absolute top-0 left-3 h-full w-1.5 cursor-col-resize z-10"
           />
-          <div className="h-full rounded-xl border border-gray-100 flex flex-col overflow-hidden">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={codebaseSubPage}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="flex-1 flex flex-col overflow-hidden"
-              >
-                {renderContent()}
-              </motion.div>
-            </AnimatePresence>
-          </div>
+          <SubPageFrame subPageKey={codebaseSubPage}>{renderContent()}</SubPageFrame>
         </div>
       </div>
     </div>

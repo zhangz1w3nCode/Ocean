@@ -57,7 +57,7 @@ export const AssetSourceSettings: FC = () => {
     ].join(' ')
 
   return (
-    <div className="max-w-sm">
+    <div className="h-full max-w-sm overflow-y-auto">
       <div className="grid grid-cols-2 gap-3">
         {sourceOptions.map((option) => {
           const isActive = assetRoot === option.id
