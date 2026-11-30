@@ -56,9 +56,9 @@ function parseArgs(argv: string[]): {
     } else if (arg.startsWith('--')) {
       const key = arg.substring(2)
       const next = args[j + 1]
-      // 显式空值（--content ""）必须保留为空字符串，否则「不更新」语义无法表达
+      // 空串折叠为裸 flag（与 --json "" 等历史行为一致）；取值型 flag 的显式空值不在此层表达
       if (next !== undefined && !next.startsWith('--')) {
-        flags[key] = next
+        flags[key] = next === '' ? true : next
         j++
       } else {
         flags[key] = true
@@ -417,7 +417,7 @@ flag:
   --content-file <path>         长内容指向文件
   stdin                        管道输入（三选一）
 
-update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息`)
+update 必须提供正文（三选一，缺省报错）；只修改元信息请显式传 --no-content（表示不更新正文）`)
       break
     case 'knowledge':
       out(`ocean knowledge — 知识 CRUD
@@ -478,7 +478,7 @@ domain 说明:
   --content-file <path>         长内容指向文件
   stdin                        管道输入（三选一）
 
-update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息`)
+update 必须提供正文（三选一，缺省报错）；只修改元信息请显式传 --no-content（表示不更新正文）`)
       break
     case 'agent':
       out(`ocean agent — 智能体 CRUD
@@ -508,7 +508,7 @@ update 必须提供正文（三选一，缺省报错）；传 --content "" 表�
   --content-file <path>         长内容指向文件
   stdin                        管道输入（三选一）
 
-update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息`)
+update 必须提供正文（三选一，缺省报错）；只修改元信息请显式传 --no-content（表示不更新正文）`)
       break
     case 'skill':
       out(`ocean skill — 技能 CRUD
@@ -528,7 +528,7 @@ update 必须提供正文（三选一，缺省报错）；传 --content "" 表�
   --content-file <path>         长内容指向文件
   stdin                        管道输入（三选一）
 
-update 必须提供正文（三选一，缺省报错）；传 --content "" 表示不更新正文，只改元信息
+update 必须提供正文（三选一，缺省报错）；只修改元信息请显式传 --no-content（表示不更新正文）
 （--description 不传或传空值则保留原描述）`)
       break
     case 'task':
