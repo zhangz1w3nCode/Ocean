@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ReviewCommitEntry, ReviewEntry } from '../types'
 import {
   buildPendingIndex,
+  isValidRejectReason,
   entryFileCount,
   filterApprovedCommits,
   filterReviewEntries,
@@ -89,6 +90,16 @@ describe('reviewFilters', () => {
     expect(formatRelativeTime(now - 2 * 24 * 3600 * 1000, now)).toBe('2 天前')
     expect(formatRelativeTime(Date.parse('2026-01-02T00:00:00+08:00'), now)).toBe('2026/01/02')
     expect(formatRelativeTime('not-a-date', now)).toBe('-')
+  })
+
+  it('拒绝原因必须是非空白文本', () => {
+    expect(isValidRejectReason('描述不清')).toBe(true)
+    expect(isValidRejectReason('  有空格前后  ')).toBe(true)
+    expect(isValidRejectReason('')).toBe(false)
+    expect(isValidRejectReason('   ')).toBe(false)
+    expect(isValidRejectReason('\n\t ')).toBe(false)
+    expect(isValidRejectReason(null)).toBe(false)
+    expect(isValidRejectReason(undefined)).toBe(false)
   })
 
   it('变更文件数', () => {

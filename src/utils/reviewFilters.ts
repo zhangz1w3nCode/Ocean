@@ -93,6 +93,11 @@ export function formatRelativeTime(input: string | number, now: number = Date.no
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
 }
 
+/** 拒绝原因校验：空与纯空白都不接受 */
+export function isValidRejectReason(reason: string | null | undefined): boolean {
+  return !!reason && reason.trim().length > 0
+}
+
 /** 变更文件数（审核卡展示用） */
 export function entryFileCount(entry: ReviewEntry): number {
   return entry.files.length

@@ -22,6 +22,21 @@ export type CodebaseSubPage = 'manage' | 'settings'
 // 默认导航顺序
 const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
 
+/**
+ * 合并用户保存的导航顺序与默认顺序：
+ * - 用户没改过顺序（仍是默认相对顺序）→ 直接返回默认顺序，新增项（如「审核」）落在约定位置
+ * - 用户自定义过顺序 → 保留其顺序，新增项按默认顺序追加到末尾，由用户再拖动
+ * 未知/已下线项一律丢弃。
+ */
+export function mergeNavOrder(saved: PageType[], defaults: PageType[] = DEFAULT_NAV_ORDER): PageType[] {
+  const valid = saved.filter((id) => defaults.includes(id))
+  const missing = defaults.filter((id) => !valid.includes(id))
+  if (missing.length === 0) return valid
+  const knownDefaults = defaults.filter((id) => !missing.includes(id))
+  const inDefaultOrder = valid.join('|') === knownDefaults.join('|')
+  return inDefaultOrder ? [...defaults] : [...valid, ...missing]
+}
+
 interface AppState {
   currentPage: PageType
   setCurrentPage: (page: PageType) => void
@@ -96,17 +111,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   initSidebarNavOrder: (order) => {
     if (order && order.length > 0) {
-      // 检查是否有新的导航项需要添加
-      const missingItems = DEFAULT_NAV_ORDER.filter(item => !order.includes(item))
-
-      // 如果有缺失项,合并到用户保存的顺序中
-      if (missingItems.length > 0) {
-        const mergedOrder = [...order, ...missingItems]
-        set({ sidebarNavOrder: mergedOrder, currentPage: order[0] })
-      } else {
-        // 初始化导航顺序时，同步更新当前页面为第一个导航项
-        set({ sidebarNavOrder: order, currentPage: order[0] })
-      }
+      // 新增导航项（如「审核」）按默认顺序位置插入，保持 owner 约定的菜单顺序
+      const mergedOrder = mergeNavOrder(order)
+      set({ sidebarNavOrder: mergedOrder, currentPage: mergedOrder[0] })
     } else {
       set({ sidebarNavOrder: DEFAULT_NAV_ORDER, currentPage: DEFAULT_NAV_ORDER[0] })
     }

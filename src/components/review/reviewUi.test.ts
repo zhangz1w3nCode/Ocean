@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { ReviewSidebar } from './ReviewSidebar'
+import { ReviewCard, ReviewCommitCard } from './ReviewCard'
+import { ReviewDetailModal } from './ReviewDetailModal'
+import { ReviewRejectModal } from './ReviewRejectModal'
+import { ReviewManagePage } from '../../pages/ReviewManagePage'
+import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
+
+// Modal 用 window.innerWidth 计算初始尺寸（SSR 无 DOM），这里给最小桩
+;(globalThis as unknown as { window: unknown }).window = { innerWidth: 1200, innerHeight: 800 }
+
+const entry = {
+  kind: 'nodes' as const,
+  name: '巡检',
+  timestamp: '1733901234567',
+  status: 'pending' as const,
+  primaryRelPath: '巡检.md',
+  files: [{ relPath: '巡检.md', content: 'x' }],
+  source: 'update' as const,
+}
+
+// 渲染冒烟：只验证组件树能渲染（zustand 在 SSR 下读 initial state，
+// 所以这里断言的都是未托管默认态；托管态的交互由 filters/reviewGit 单测与手工验收覆盖）
+describe('review UI 渲染冒烟（默认 store 状态）', () => {
+  it('侧栏 / 卡片 / 提交卡片', () => {
+    expect(renderToString(createElement(ReviewSidebar))).toContain('审核管理')
+    const card = renderToString(createElement(ReviewCard, { entry }))
+    expect(card).toContain('巡检')
+    expect(card).toContain('待审核')
+    const commit = renderToString(createElement(ReviewCommitCard, {
+      commit: { hash: 'abc1234', date: '2026-12-01T10:00:00+08:00', message: 'feat(nodes): x', kind: 'nodes', name: '巡检' },
+    }))
+    expect(commit).toContain('abc1234')
+  })
+
+  it('管理页（未托管 → 引导态）与设置页（未托管）', () => {
+    expect(renderToString(createElement(ReviewManagePage))).toContain('尚未开启资产 git 托管')
+    const settings = renderToString(createElement(ReviewSettingsPage))
+    expect(settings).toContain('资产 git 托管')
+    expect(settings).toContain('托管分支')
+    expect(settings).toContain('LLM 生成提交信息')
+  })
+
+  it('详情弹窗与拒绝弹窗', () => {
+    const detail = renderToString(createElement(ReviewDetailModal, {
+      isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
+    }))
+    expect(detail).toContain('变更对比')
+    const reject = renderToString(createElement(ReviewRejectModal, {
+      isOpen: true, onClose: () => {}, onConfirm: () => {},
+    }))
+    expect(reject).toContain('拒绝原因')
+  })
+})

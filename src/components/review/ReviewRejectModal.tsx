@@ -1,6 +1,7 @@
 import type { FC } from 'react'
 import { useEffect, useState } from 'react'
 import { Modal, Button, Textarea } from '../ui'
+import { isValidRejectReason } from '../../utils/reviewFilters'
 
 interface ReviewRejectModalProps {
   isOpen: boolean
@@ -23,7 +24,7 @@ export const ReviewRejectModal: FC<ReviewRejectModalProps> = ({ isOpen, onClose,
     }
   }, [isOpen])
 
-  const invalid = reason.trim().length === 0
+  const invalid = !isValidRejectReason(reason)
 
   return (
     <Modal
