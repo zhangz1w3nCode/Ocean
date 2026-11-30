@@ -309,10 +309,14 @@ export function alignToBranchHead(root: string): { success: boolean; error?: str
   const paths = assetPathspecs(root)
   if (paths.length === 0) return { success: true }
 
-  const tracked = runGit(root, ['ls-files', '--', ...paths])
-  if (tracked.status === 0 && String(tracked.stdout || '').trim()) {
+  // checkout 的 pathspec 必须至少匹配一个跟踪文件：空目录/未跟踪目录会让 git 直接报错
+  const trackedPaths = paths.filter((p) => {
+    const res = runGit(root, ['ls-files', '-z', '--', p])
+    return res.status === 0 && String(res.stdout || '').length > 0
+  })
+  if (trackedPaths.length > 0) {
     // 必须显式以 HEAD 为源：git checkout -- <path> 是从索引恢复，提交失败留下的 staged 改动清不掉
-    const restore = runGit(root, ['checkout', 'HEAD', '--', ...paths])
+    const restore = runGit(root, ['checkout', 'HEAD', '--', ...trackedPaths])
     if (restore.status !== 0) return { success: false, error: errText(restore) || '还原资产目录失败' }
   }
 

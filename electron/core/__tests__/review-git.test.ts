@@ -154,6 +154,15 @@ describe('review-git', () => {
     expect(gitStatus(root).uncommitted).toBe(0)
   })
 
+  it('存在未跟踪/空资产目录时对齐不报错', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean', 'skills'), { recursive: true })
+    initReviewGit(root)
+    // skills 是空目录（无跟踪文件）：checkout 不能拿它当 pathspec
+    expect(alignToBranchHead(root).success).toBe(true)
+    expect(gitStatus(root).uncommitted).toBe(0)
+  })
+
   it('alignToBranchHead 丢弃工作区改动', () => {
     const root = tmpRoot()
     initReviewGit(root)

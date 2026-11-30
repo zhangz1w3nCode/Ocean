@@ -62,10 +62,15 @@ export const ReviewManagePage: FC = () => {
 
   const filters = { type: typeFilter, query }
 
-  const items = useMemo(() => {
-    if (statusFilter === 'approved') return filterApprovedCommits(approved, filters)
-    return filterReviewEntries(statusFilter === 'pending' ? pending : rejected, filters)
-  }, [statusFilter, pending, rejected, approved, typeFilter, query])
+  // 两种卡片各自过滤：待审/已拒绝按时间戳升序，已通过按 commit 时间倒序
+  const entryItems = useMemo(
+    () => (statusFilter === 'approved' ? [] : filterReviewEntries(statusFilter === 'pending' ? pending : rejected, filters)),
+    [statusFilter, pending, rejected, typeFilter, query],
+  )
+  const commitItems = useMemo(
+    () => (statusFilter === 'approved' ? filterApprovedCommits(approved, filters) : []),
+    [statusFilter, approved, typeFilter, query],
+  )
 
   // 审核通过：LLM 开关开启时在渲染进程生成提交信息（CLI 不调用 LLM，用默认 message）
   const handleApprove = async () => {
@@ -207,22 +212,19 @@ export const ReviewManagePage: FC = () => {
           </div>
         )}
 
-        {items.length > 0 ? (
+        {entryItems.length + commitItems.length > 0 ? (
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {statusFilter === 'approved'
-                ? (items as ReturnType<typeof filterApprovedCommits>).map((commit) => (
-                  <ReviewCommitCard key={`${commit.hash}-${commit.kind}-${commit.name}`} commit={commit} />
-                ))
-                : (items as ReturnType<typeof filterReviewEntries>).map((entry) => (
-                  <ReviewCard
-                    key={`${entry.kind}/${entry.name}/${entry.timestamp}`}
-                    entry={entry}
-                    onClick={() => {
-                      if (statusFilter === 'pending') setDetailEntry(entry)
-                    }}
-                  />
-                ))}
+              {entryItems.map((entry) => (
+                <ReviewCard
+                  key={`${entry.kind}/${entry.name}/${entry.timestamp}`}
+                  entry={entry}
+                  onClick={statusFilter === 'pending' ? () => setDetailEntry(entry) : undefined}
+                />
+              ))}
+              {commitItems.map((commit) => (
+                <ReviewCommitCard key={`${commit.hash}-${commit.kind}-${commit.name}`} commit={commit} />
+              ))}
             </div>
           </div>
         ) : (
