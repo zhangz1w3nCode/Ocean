@@ -7,6 +7,7 @@ import { ReviewDetailModal } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
+import { AssetHistorySection } from './AssetHistorySection'
 
 // Modal 用 window.innerWidth 计算初始尺寸（SSR 无 DOM），这里给最小桩
 ;(globalThis as unknown as { window: unknown }).window = { innerWidth: 1200, innerHeight: 800 }
@@ -41,6 +42,11 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(settings).toContain('资产 git 托管')
     expect(settings).toContain('托管分支')
     expect(settings).toContain('LLM 生成提交信息')
+  })
+
+  it('变更历史区块可渲染（SSR 下处于加载态；未托管的引导态由 E2E 覆盖）', () => {
+    const html = renderToString(createElement(AssetHistorySection, { kind: 'nodes', name: '示例节点' }))
+    expect(html).toContain('正在读取变更历史')
   })
 
   it('详情弹窗与拒绝弹窗', () => {

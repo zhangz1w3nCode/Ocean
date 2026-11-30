@@ -211,19 +211,19 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   const initializeWorkflow = useCallback(() => {
     if (!workflowId) return
 
-    if (workflowId !== currentId) {
-      const wf = getWorkflowById(workflowId)
-      // 判断是否为新工作流：检查是否有已保存的节点数据，而不是依赖 ID 格式
-      if (wf && wf.nodes && wf.nodes.length > 0) {
-        // 有已保存的节点数据，加载它们
-        loadWorkflow(wf.nodes, wf.edges, wf.name, workflowId)
-      } else {
-        // 没有节点数据，初始化新工作流
-        reset()
-        initNewWorkflow(workflowName, workflowId)
-      }
+    // 每次打开都必须从 store 的最新数据重建画布：审核通过 / 切换托管分支会刷新 workflowStore，
+    // 若沿用上一次 editor 会话的 currentId 短路，重新打开编辑器会看到旧 graph（缓存问题）。
+    const wf = getWorkflowById(workflowId)
+    // 判断是否为新工作流：检查是否有已保存的节点数据，而不是依赖 ID 格式
+    if (wf && wf.nodes && wf.nodes.length > 0) {
+      // 有已保存的节点数据，加载它们
+      loadWorkflow(wf.nodes, wf.edges, wf.name, workflowId)
+    } else {
+      // 没有节点数据，初始化新工作流
+      reset()
+      initNewWorkflow(workflowName, workflowId)
     }
-  }, [workflowId, currentId, workflowName, initNewWorkflow, reset, loadWorkflow, getWorkflowById])
+  }, [workflowId, workflowName, initNewWorkflow, reset, loadWorkflow, getWorkflowById])
 
   useEffect(() => {
     if (isOpen && workflowId) {

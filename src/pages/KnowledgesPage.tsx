@@ -4,6 +4,7 @@ import { Button, ConfirmModal } from '../components/ui'
 import { KnowledgeCard, KnowledgeModal, KnowledgeDetailModal, GlobalIndexModal } from '../components/knowledge'
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useState, useEffect, useMemo } from 'react'
 import type { KnowledgeFile } from '../types'
@@ -13,6 +14,8 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   const { knowledgeFiles, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -313,6 +316,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
                         onClick={() => handleCardClick(knowledge)}
                         onEdit={() => handleEditClick(knowledge)}
                         onDelete={() => handleDeleteClick(knowledge.id)}
+                        onHistory={() => setHistoryTarget({ name: knowledge.filepath || (knowledge.category ? `${knowledge.category}/${knowledge.name}` : knowledge.name) })}
                       />
                     ))}
                   </div>
@@ -368,6 +372,14 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         generatedContent={generatedIndexContent}
         onSave={handleSaveGlobalIndex}
         onRefresh={handleRefreshGlobalIndex}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="knowledges"
+        name={historyTarget?.name || ''}
       />
     </>
   )

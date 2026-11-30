@@ -14,10 +14,11 @@ import {
   removeLegacyKnowledgeRepo,
   saveReviewConfig,
   setReviewBranch,
+  loadReviewLlmOptions,
 } from '../utils/storage'
 import { getDefaultReviewCommitMessagePrompt } from '../utils/reviewGit'
 import { reloadAssetStores } from '../utils/assetReload'
-import type { ReviewConfig } from '../types'
+import type { ReviewConfig, ReviewLlmProvider } from '../types'
 
 /**
  * 审核设置页：资产 git 托管状态 / 托管分支 / LLM 生成提交信息。
@@ -33,6 +34,8 @@ export const ReviewSettingsPage: FC = () => {
   const [branchInput, setBranchInput] = useState('')
   const [savingBranch, setSavingBranch] = useState(false)
 
+  // 本机 pi 的模型配置（只读）：提供商下拉里排在 app 自带 provider 之前
+  const [piProviders, setPiProviders] = useState<ReviewLlmProvider[]>([])
   const [config, setConfig] = useState<ReviewConfig>({ ...DEFAULT_REVIEW_CONFIG })
   const [savingConfig, setSavingConfig] = useState(false)
 
@@ -49,10 +52,25 @@ export const ReviewSettingsPage: FC = () => {
     loadLLMProviders()
   }, [refresh, loadLLMProviders])
 
-  // 提供商 / 模型下拉（独立于全局 LLM 默认配置）
-  const providerOptions = llmProviders.map((p) => ({ value: p.id, label: p.name }))
+  useEffect(() => {
+    let cancelled = false
+    loadReviewLlmOptions().then((list) => {
+      if (!cancelled) setPiProviders(list)
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  // 提供商 / 模型下拉（独立于全局 LLM 默认配置）：pi 来源在前，后接 app 自带 provider
+  const providerOptions = [
+    ...piProviders.map((p) => ({ value: p.id, label: p.name })),
+    ...llmProviders.map((p) => ({ value: p.id, label: p.name })),
+  ]
+  const allProviders: ReviewLlmProvider[] = [
+    ...piProviders,
+    ...(llmProviders as unknown as ReviewLlmProvider[]),
+  ]
   const selectedProvider =
-    llmProviders.find((p) => p.id === config.llmProviderId) || llmProviders[0] || null
+    allProviders.find((p) => p.id === config.llmProviderId) || allProviders[0] || null
   const modelOptions = (() => {
     if (!selectedProvider) return []
     const list = [...(selectedProvider.availableModels || [])]

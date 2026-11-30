@@ -6,6 +6,8 @@ import { execFileSync } from 'node:child_process'
 import {
   DEFAULT_BRANCH,
   alignToBranchHead,
+  assetCommitDiff,
+  assetHistory,
   commitPaths,
   gitStatus,
   hasLegacyKnowledgeRepo,
@@ -152,6 +154,48 @@ describe('review-git', () => {
     expect(alignToBranchHead(root).success).toBe(true)
     expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
     expect(gitStatus(root).uncommitted).toBe(0)
+  })
+
+  it('assetHistory 只返回触及该资产的提交（含目录型资产多文件只算一次）', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    // 单文件资产：两次提交
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# a1\n')
+    commitPaths(root, ['nodes/a.md'], 'feat(nodes): a1')
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# a2\n')
+    commitPaths(root, ['nodes/a.md'], 'feat(nodes): a2')
+    // 别的资产
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'b.md'), '# b\n')
+    commitPaths(root, ['nodes/b.md'], 'feat(nodes): b')
+    // 目录型资产：一次提交改两个文件
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '# s1\n')
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'scripts', 'x.mjs'), 'export const x = 1\n')
+    commitPaths(root, ['skills/s1/SKILL.md', 'skills/s1/scripts/x.mjs'], 'feat(skills): s1')
+
+    // 基线提交也包含 a.md（fixture 先建文件后 init），历史里如实出现
+    const aHistory = assetHistory(root, 'nodes', 'a')
+    expect(aHistory.map((c) => c.message)).toEqual(['feat(nodes): a2', 'feat(nodes): a1', 'chore(review): 资产托管基线'])
+    const bHistory = assetHistory(root, 'nodes', 'b')
+    expect(bHistory.map((c) => c.message)).toEqual(['feat(nodes): b'])
+    const skillHistory = assetHistory(root, 'skills', 's1')
+    expect(skillHistory).toHaveLength(1)
+
+    // diff：目录型资产该次提交的两个文件
+    const diff = assetCommitDiff(root, 'skills', 's1', skillHistory[0].hash)
+    expect(diff.success).toBe(true)
+    expect(diff.files!.map((f) => f.path).sort()).toEqual(['SKILL.md', 'scripts/x.mjs'])
+    expect(diff.files!.find((f) => f.path === 'scripts/x.mjs')!.after).toContain('export const x = 1')
+    expect(diff.files!.find((f) => f.path === 'scripts/x.mjs')!.before).toBe('')
+  })
+
+  it('assetHistory / assetCommitDiff 未托管或非法入参返回空', () => {
+    const root = tmpRoot()
+    expect(assetHistory(root, 'nodes', 'a')).toEqual([])
+    expect(assetCommitDiff(root, 'nodes', 'a', 'deadbeef').success).toBe(false)
+    initReviewGit(root)
+    expect(assetCommitDiff(root, 'nodes', 'a', 'not-a-hash').success).toBe(false)
+    expect(assetHistory(root, 'nodes', '../x')).toEqual([])
   })
 
   it('存在未跟踪/空资产目录时对齐不报错', () => {

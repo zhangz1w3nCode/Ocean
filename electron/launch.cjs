@@ -2952,6 +2952,40 @@ ipcMain.handle('review-reject', (_, kind, name, timestamp, reason) => {
   }
 })
 
+// 单个资产的变更历史（托管分支上触及该资产的提交）
+ipcMain.handle('review-asset-history', (_, kind, name) => {
+  try {
+    const root = getProjectRoot()
+    const { git } = reviewCore()
+    const managed = git.isManaged(root)
+    return { success: true, managed, commits: managed ? git.assetHistory(root, kind, name) : [] }
+  } catch (error) {
+    console.error('读取资产变更历史失败:', error)
+    return { success: false, error: String(error), managed: false, commits: [] }
+  }
+})
+
+// 某次提交对该资产的逐文件变更（供 diff 组件）
+ipcMain.handle('review-asset-diff', (_, kind, name, hash) => {
+  try {
+    return reviewCore().git.assetCommitDiff(getProjectRoot(), kind, name, hash)
+  } catch (error) {
+    console.error('读取资产提交 diff 失败:', error)
+    return { success: false, error: String(error), files: [] }
+  }
+})
+
+// 审核提交信息可用的 LLM 来源：本机 pi 的模型配置（只读，不含 app 自带 provider）
+ipcMain.handle('review-llm-options', () => {
+  try {
+    const { listPiProviders } = require('./dist/core/pi-models.js')
+    return { success: true, piProviders: listPiProviders() }
+  } catch (error) {
+    console.error('读取本机 pi 模型配置失败:', error)
+    return { success: false, piProviders: [], error: String(error) }
+  }
+})
+
 // 托管配置（分支、LLM 提交信息开关与提示词）
 ipcMain.handle('load-review-config', () => {
   try {

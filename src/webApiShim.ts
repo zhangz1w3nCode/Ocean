@@ -81,6 +81,9 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
   reviewApprove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewReject: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewLlmOptions: () => ({ success: false, error: '审核托管暂仅支持桌面端', piProviders: [] }),
+  reviewAssetHistory: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, commits: [] }),
+  reviewAssetDiff: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
   loadReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端', config: null }),
   saveReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
 }

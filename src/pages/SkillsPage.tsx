@@ -6,11 +6,14 @@ import { useSkillStore } from '../stores/skillStore'
 import { useState, useEffect } from 'react'
 import type { SkillFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 
 export const SkillsPage: FC = () => {
   const { skillFiles, addSkillFile, updateSkillFile, deleteSkillFile, loadSkillFiles } = useSkillStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -191,6 +194,7 @@ export const SkillsPage: FC = () => {
                     onClick={() => handleCardClick(skill)}
                     onEdit={() => handleEditClick(skill)}
                     onDelete={() => handleDeleteClick(skill.id)}
+                    onHistory={() => setHistoryTarget({ name: skill.name })}
                   />
                 ))}
               </div>
@@ -235,6 +239,14 @@ export const SkillsPage: FC = () => {
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
         skill={viewingSkill}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="skills"
+        name={historyTarget?.name || ''}
       />
     </div>
   )

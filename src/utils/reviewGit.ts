@@ -114,8 +114,11 @@ export function pickCommitMessage(content: string | null | undefined): string | 
   return firstLine || null
 }
 
+// 生成超时上限：超时按失败处理，回退默认提交信息
+export const REVIEW_COMMIT_MESSAGE_TIMEOUT_MS = 20000
+
 /**
- * 用 LLM 生成审核通过的提交信息。失败返回 null，由调用方回退到默认提交信息。
+ * 用 LLM 生成审核通过的提交信息。失败或超时（20s）返回 null，由调用方回退到默认提交信息。
  * CLI 不调用此函数（默认 message 由 core 生成）。
  */
 export const generateReviewCommitMessage = async (
@@ -129,7 +132,11 @@ export const generateReviewCommitMessage = async (
     const prompt = applyPromptTemplate(promptTemplate || DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT, diffText)
     // 指定模型：覆盖 provider.defaultModel（generateWithLLM 内部以 defaultModel 调 API）
     const effectiveProvider: LLMProvider = model ? { ...provider, defaultModel: model } : provider
-    const result = await generateWithLLM(effectiveProvider, prompt, diffText)
+    const result = await Promise.race([
+      generateWithLLM(effectiveProvider, prompt, diffText),
+      new Promise<{ success: false; error: string }>((resolve) =>
+        setTimeout(() => resolve({ success: false, error: 'timeout' }), REVIEW_COMMIT_MESSAGE_TIMEOUT_MS)),
+    ])
     if (!result.success) return null
     return pickCommitMessage(result.content)
   } catch (error) {

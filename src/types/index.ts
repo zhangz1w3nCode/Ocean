@@ -620,3 +620,29 @@ export interface AssetSaveOutcome {
   timestamp?: string
   error?: string
 }
+
+// 审核提交信息可用的 LLM 提供商（pi 来源与 app 自带 provider 同构）
+export interface ReviewLlmProvider {
+  id: string
+  name: string
+  type: LLMProviderType
+  baseUrl: string
+  apiKey: string
+  defaultModel: string
+  availableModels: string[]
+  isEnabled: boolean
+}
+
+// 单个资产的变更历史（托管分支上触及该资产的提交）
+export interface ReviewAssetCommit {
+  hash: string
+  date: string
+  message: string
+}
+
+// 某次提交里该资产的逐文件变更（before/after 全文，交给 diff 组件）
+export interface ReviewAssetDiffFile {
+  path: string
+  before: string
+  after: string
+}

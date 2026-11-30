@@ -6,11 +6,14 @@ import { useNodeStore } from '../stores/nodeStore'
 import { useState, useEffect } from 'react'
 import type { NodeDefinition } from '../types'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 
 export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { nodeDefinitions, addNodeDefinition, updateNodeDefinition, deleteNodeDefinition, loadNodeDefinitions } = useNodeStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
   // 弹窗状态
@@ -183,6 +186,7 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
                   onClick={() => handleCardClick(node)}
                   onEdit={() => handleEditClick(node)}
                   onDelete={() => handleDeleteClick(node.id)}
+                  onHistory={() => setHistoryTarget({ name: node.name })}
                 />
               ))}
             </div>
@@ -224,6 +228,14 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
         node={viewingNode}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="nodes"
+        name={historyTarget?.name || ''}
       />
     </>
   )

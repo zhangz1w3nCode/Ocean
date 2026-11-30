@@ -5,6 +5,7 @@ import { WorkflowCard, CreateWorkflowModal, WorkflowDetailModal } from '../compo
 import { useWorkflowStore } from '../stores/workflowStore'
 import { useAppStore } from '../stores/appStore'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useState, useEffect } from 'react'
 import type { Workflow } from '../types'
@@ -13,6 +14,8 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { workflows, addWorkflow, deleteWorkflow, isLoaded, loadWorkflows } = useWorkflowStore()
   const { startEditing } = useAppStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
@@ -174,6 +177,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
                   onClick={() => handleCardClick(workflow)}
                   onEdit={() => startEditing(workflow.id)}
                   onDelete={() => handleDeleteClick(workflow.id, workflow.name)}
+                  onHistory={() => setHistoryTarget({ name: workflow.name })}
                 />
               ))}
             </div>
@@ -213,6 +217,14 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
         workflow={viewingWorkflow}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="workflows"
+        name={historyTarget?.name || ''}
       />
     </>
   )

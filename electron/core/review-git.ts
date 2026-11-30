@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as child_process from 'node:child_process'
-import { ASSET_KINDS } from './review-paths'
+import { ASSET_KINDS, type AssetKind, isDirKind, normalizeAssetName } from './review-paths'
 
 // 托管仓库根 = <project>/.ocean，默认托管分支
 export const DEFAULT_BRANCH = 'ocean-assets'
@@ -373,4 +373,105 @@ export function commitPaths(
     success: true,
     hash: hash.status === 0 ? String(hash.stdout || '').trim() : undefined,
   }
+}
+
+// ---------- 单个资产的变更历史 ----------
+
+export interface AssetCommit {
+  hash: string
+  date: string
+  message: string
+}
+
+export interface AssetCommitDiffFile {
+  // 资产内相对路径（单文件资产即文件名；目录型资产如 scripts/x.mjs）
+  path: string
+  before: string
+  after: string
+}
+
+// 资产在仓库内的 pathspec：单文件 <kind>/<name>.md，目录型 <kind>/<name>/
+function assetPathspec(kind: AssetKind, norm: string): string {
+  return isDirKind(kind) ? `${kind}/${norm}/` : `${kind}/${norm}.md`
+}
+
+// 仓库路径 → 资产内相对路径
+function toAssetRelative(kind: AssetKind, norm: string, repoPath: string): string {
+  const prefix = isDirKind(kind) ? `${kind}/${norm}/` : `${kind}/`
+  return repoPath.startsWith(prefix) ? repoPath.slice(prefix.length) : repoPath
+}
+
+// 该资产在托管分支上的提交历史（按时间倒序）
+export function assetHistory(root: string, kind: AssetKind, name: string, limit: number = 50): AssetCommit[] {
+  if (!isManaged(root)) return []
+  if (!(ASSET_KINDS as readonly string[]).includes(kind)) return []
+  const norm = normalizeAssetName(name)
+  if (!norm) return []
+  const pathspec = assetPathspec(kind, norm)
+  const args = [
+    '-c', 'core.quotepath=false',
+    'log',
+    '--follow',
+    '--name-status',
+    `-n${Math.max(1, limit)}`,
+    '--format=%x1e%H%x09%cI%x09%s',
+    '--',
+    pathspec,
+  ]
+  // --follow 只能跟单个 pathspec；某些 git 版本对目录 pathspec 会报错，失败时退回不带 --follow
+  let res = runGit(root, args)
+  if (res.status !== 0) {
+    res = runGit(root, args.filter((a) => a !== '--follow'))
+  }
+  if (res.status !== 0) return []
+
+  const out: AssetCommit[] = []
+  for (const block of String(res.stdout || '').split('\x1e')) {
+    const lines = block.split('\n').filter((l) => l.trim())
+    if (lines.length === 0) continue
+    const [hash, date, ...subjectParts] = lines[0].split('\t')
+    if (!hash) continue
+    // 只保留确实触及该资产路径的提交（目录型资产一次提交多文件只算一条）
+    const touches = lines.slice(1).some((line) => {
+      const cols = line.split('\t')
+      const p = cols[cols.length - 1] || ''
+      return isDirKind(kind) ? p.startsWith(`${kind}/${norm}/`) || p === `${kind}/${norm}` : p === `${kind}/${norm}.md`
+    })
+    if (!touches) continue
+    out.push({ hash, date, message: subjectParts.join('\t') })
+  }
+  return out
+}
+
+// 该资产在某次提交里的逐文件变更（before/after 全文，交给 diff 组件）
+export function assetCommitDiff(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  hash: string,
+): { success: boolean; error?: string; files?: AssetCommitDiffFile[] } {
+  if (!isManaged(root)) return { success: false, error: '尚未开启资产托管' }
+  const norm = normalizeAssetName(name)
+  if (!norm) return { success: false, error: `非法资产名: ${name}` }
+  const rev = String(hash || '').trim()
+  if (!/^[0-9a-f]{4,40}$/i.test(rev)) return { success: false, error: `非法的提交 hash: ${hash}` }
+
+  const pathspec = assetPathspec(kind, norm)
+  const listed = runGit(root, ['-c', 'core.quotepath=false', 'show', '--name-status', '--format=', rev, '--', pathspec])
+  if (listed.status !== 0) return { success: false, error: errText(listed) || '读取提交失败' }
+
+  const files: AssetCommitDiffFile[] = []
+  for (const line of String(listed.stdout || '').split('\n')) {
+    const cols = line.split('\t').map((c) => c.trim()).filter(Boolean)
+    if (cols.length < 2) continue
+    const repoPath = cols[cols.length - 1]
+    const before = runGit(root, ['show', `${rev}^:${repoPath}`])
+    const after = runGit(root, ['show', `${rev}:${repoPath}`])
+    files.push({
+      path: toAssetRelative(kind, norm, repoPath),
+      before: before.status === 0 ? String(before.stdout || '') : '',
+      after: after.status === 0 ? String(after.stdout || '') : '',
+    })
+  }
+  return { success: true, files }
 }

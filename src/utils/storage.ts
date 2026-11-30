@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig, AssetSaveOutcome } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider } from '../types'
 import { generateWorkflowMdContent } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -84,6 +84,9 @@ declare global {
       reviewDetail: (kind: AssetKind, name: string, timestamp: string) => Promise<{ success: boolean; entry?: ReviewEntry | null; files?: ReviewFileDiff[]; error?: string }>
       reviewApprove: (kind: AssetKind, name: string, timestamp: string, message?: string) => Promise<{ success: boolean; hash?: string; message?: string; error?: string }>
       reviewReject: (kind: AssetKind, name: string, timestamp: string, reason: string) => Promise<{ success: boolean; error?: string }>
+      reviewLlmOptions: () => Promise<{ success: boolean; piProviders?: ReviewLlmProvider[]; error?: string }>
+      reviewAssetHistory: (kind: AssetKind, name: string) => Promise<{ success: boolean; managed?: boolean; commits?: ReviewAssetCommit[]; error?: string }>
+      reviewAssetDiff: (kind: AssetKind, name: string, hash: string) => Promise<{ success: boolean; files?: ReviewAssetDiffFile[]; error?: string }>
       loadReviewConfig: () => Promise<{ success: boolean; config?: ReviewConfig | null; error?: string }>
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
@@ -2306,20 +2309,71 @@ export const rejectReview = async (
   }
 }
 
+// 本机 pi 的模型配置（只读；不含密钥回写）
+export const loadReviewLlmOptions = async (): Promise<ReviewLlmProvider[]> => {
+  if (!isElectron()) return []
+  try {
+    const result = await window.electronAPI!.reviewLlmOptions()
+    return result.success ? (result.piProviders || []) : []
+  } catch (error) {
+    console.error('读取本机 pi 模型配置失败:', error)
+    return []
+  }
+}
+
 /**
- * 按配置选择审核提交信息用的 LLM 提供商：优先用指定 id，其次用列表第一个。
- * 与提供商的 isEnabled 无关（审核独立调用 LLM，不改动全局默认配置）。
+ * 按配置选择审核提交信息用的 LLM 提供商：
+ * 1) providerId 以 pi: 开头 → 用本机 pi 配置里的同 id 项
+ * 2) 否则在 app 自带 provider 里找 providerId，找不到则列表第一个
+ * 与 isEnabled 无关（审核独立调用 LLM，不改动全局默认配置）。
  */
 export const resolveReviewProvider = async (
   providerId?: string,
   model?: string,
 ): Promise<{ provider: LLMProvider; model: string } | null> => {
+  if (providerId && providerId.startsWith('pi:')) {
+    const piProviders = await loadReviewLlmOptions()
+    const pi = piProviders.find((p) => p.id === providerId)
+    if (!pi) return null
+    return { provider: pi as unknown as LLMProvider, model: model || pi.defaultModel || '' }
+  }
   const providers = await loadLLMProvidersFromFile()
   if (providers.length === 0) return null
   const provider = (providerId && providers.find((p) => p.id === providerId)) || providers[0]
   if (!provider) return null
   const finalModel = model || provider.defaultModel || ''
   return { provider, model: finalModel }
+}
+
+// 单个资产的变更历史（未托管时 managed=false，UI 显示引导文案）
+export const loadAssetHistory = async (
+  kind: AssetKind,
+  name: string,
+): Promise<{ managed: boolean; commits: ReviewAssetCommit[] }> => {
+  if (!isElectron()) return { managed: false, commits: [] }
+  try {
+    const result = await window.electronAPI!.reviewAssetHistory(kind, name)
+    return { managed: !!result.managed, commits: result.commits || [] }
+  } catch (error) {
+    console.error('读取资产变更历史失败:', error)
+    return { managed: false, commits: [] }
+  }
+}
+
+// 某次提交里该资产的逐文件变更
+export const loadAssetCommitDiff = async (
+  kind: AssetKind,
+  name: string,
+  hash: string,
+): Promise<ReviewAssetDiffFile[]> => {
+  if (!isElectron()) return []
+  try {
+    const result = await window.electronAPI!.reviewAssetDiff(kind, name, hash)
+    return result.success && result.files ? result.files : []
+  } catch (error) {
+    console.error('读取资产提交 diff 失败:', error)
+    return []
+  }
 }
 
 // 托管配置（分支 + LLM 提交信息）

@@ -160,6 +160,9 @@ const electronAPI = {
     ipcRenderer.invoke('review-approve', kind, name, timestamp, message),
   reviewReject: (kind, name, timestamp, reason) =>
     ipcRenderer.invoke('review-reject', kind, name, timestamp, reason),
+  reviewLlmOptions: () => ipcRenderer.invoke('review-llm-options'),
+  reviewAssetHistory: (kind, name) => ipcRenderer.invoke('review-asset-history', kind, name),
+  reviewAssetDiff: (kind, name, hash) => ipcRenderer.invoke('review-asset-diff', kind, name, hash),
   loadReviewConfig: () => ipcRenderer.invoke('load-review-config'),
   saveReviewConfig: (config) => ipcRenderer.invoke('save-review-config', config),
 
