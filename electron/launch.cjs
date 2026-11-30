@@ -203,8 +203,8 @@ const saveAssetViaReview = (kind, name, files, source) => {
     : { success: true, queued: false }
 }
 
-// 审核托管中删除入口统一关闭（D6：没有直写逃生口）
-const deleteBlockedByReview = () => {
+// 托管开启时结构性操作（删除/重命名/建目录）统一关闭（D6：没有直写逃生口）
+const managedByReview = () => {
   try {
     return reviewCore().git.isManaged(getProjectRoot())
   } catch {
@@ -291,7 +291,7 @@ const getWorkflowMetaDataPath = (name) => {
 ipcMain.handle('create-workflow-folder', (_, name) => {
   try {
     // 托管开启时目录只在审核通过时创建：这里不落盘，避免未审内容出现在资产目录（D1）
-    if (deleteBlockedByReview()) return { success: true, queued: true }
+    if (managedByReview()) return { success: true, queued: true }
     const folderPath = getWorkflowFolderPath(name)
     const metaDataPath = getWorkflowMetaDataPath(name)
 
@@ -384,7 +384,7 @@ ipcMain.handle('load-all-workflow-folders', () => {
 // 删除工作流文件夹
 ipcMain.handle('delete-workflow-folder', (_, name) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const folderPath = getWorkflowFolderPath(name)
     if (fs.existsSync(folderPath)) {
       fs.rmSync(folderPath, { recursive: true, force: true })
@@ -400,7 +400,7 @@ ipcMain.handle('delete-workflow-folder', (_, name) => {
 ipcMain.handle('rename-workflow-folder', (_, oldName, newName) => {
   try {
     // 重命名直接改线上目录，与「入队后再落盘」冲突，托管开启时先关闭
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持重命名' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持重命名' }
     const oldPath = getWorkflowFolderPath(oldName)
     const newPath = getWorkflowFolderPath(newName)
     if (fs.existsSync(oldPath)) {
@@ -800,7 +800,7 @@ ipcMain.handle('load-node-file', (_, name) => {
 // 删除单个节点文件
 ipcMain.handle('delete-node-file', (_, name) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const nodesDir = getNodesDir()
     const filePath = path.join(nodesDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -936,7 +936,7 @@ ipcMain.handle('load-resource-file', (_, name) => {
 // 删除单个资源文件
 ipcMain.handle('delete-resource-file', (_, name) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const resourcesDir = getResourcesDir()
     const filePath = path.join(resourcesDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -998,7 +998,7 @@ ipcMain.handle('load-agent-file', (_, name) => {
 // 删除单个智能体文件
 ipcMain.handle('delete-agent-file', (_, name) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const agentsDir = getAgentsDir()
     const filePath = path.join(agentsDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -1081,7 +1081,7 @@ ipcMain.handle('load-knowledge-file', (_, name) => {
 // 删除单个知识库文件（支持子目录路径）
 ipcMain.handle('delete-knowledge-file', (_, name) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const knowledgesDir = getKnowledgesDir()
     const filePath = path.join(knowledgesDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -3163,7 +3163,7 @@ ipcMain.handle('load-skill-file', (_, name) => {
 // 删除技能目录
 ipcMain.handle('delete-skill-directory', (_, name) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const skillsDir = getSkillsDir()
     const skillDir = path.join(skillsDir, name)
     if (fs.existsSync(skillDir)) {
@@ -3224,7 +3224,7 @@ ipcMain.handle('load-skill-resource', (_, skillName, resourceType, fileName) => 
 // 删除技能资源文件
 ipcMain.handle('delete-skill-resource', (_, skillName, resourceType, fileName) => {
   try {
-    if (deleteBlockedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
+    if (managedByReview()) return { success: false, error: '审核托管中暂不支持删除' }
     const skillsDir = getSkillsDir()
     const filePath = path.join(skillsDir, skillName, resourceType, fileName)
     if (fs.existsSync(filePath)) {

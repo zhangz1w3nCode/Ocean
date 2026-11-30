@@ -201,13 +201,6 @@ export function initReviewGit(root: string): {
   error?: string
 } {
   const config = readReviewConfig(root)
-  const nested = findNestedRepos(root)
-  if (nested.length > 0) {
-    return {
-      success: false,
-      error: `检测到资产目录内的旧 git 仓库: ${nested.map((n) => `.ocean/${n}/.git`).join(', ')}；请先删除这些 .git 再开启资产托管`,
-    }
-  }
   if (isManaged(root)) {
     const ensured = ensureBranch(root)
     if (!ensured.success) return { success: false, error: ensured.error }
@@ -216,6 +209,13 @@ export function initReviewGit(root: string): {
       alreadyManaged: true,
       branch: config.branch,
       hasCommits: hasCommits(root),
+    }
+  }
+  const nested = findNestedRepos(root)
+  if (nested.length > 0) {
+    return {
+      success: false,
+      error: `检测到资产目录内的旧 git 仓库: ${nested.map((n) => `.ocean/${n}/.git`).join(', ')}；请先删除这些 .git 再开启资产托管`,
     }
   }
   try {
