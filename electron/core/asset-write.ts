@@ -90,3 +90,8 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   if (!queued.queued) return { success: false, error: queued.error || '入队失败' }
   return { success: true, queued: true, timestamp: queued.timestamp }
 }
+// 域模块用：写入失败直接抛错（CLI 的错误出口是异常，IPC 直接返回结果对象）
+export function assertSaved(res: SaveAssetResult): SaveAssetResult {
+  if (!res.success) throw new Error(res.error || '资产写入失败')
+  return res
+}

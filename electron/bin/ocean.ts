@@ -17,6 +17,8 @@ import * as skillCrud from '../core/skill'
 import { handleTask } from '../source/cli/task'
 import * as wfGraph from '../core/workflow'
 import { handleCodebases } from '../source/cli/codebases'
+import { handleReview } from '../source/cli/review'
+import { isReviewManaged } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
 
@@ -108,6 +110,30 @@ function stripFrontmatter(text: string): string {
 
 // （readContent/rawOut/out/printDataTable/printList/printJson/printAction/UsageError
 //  已提取至 ../source/cli/common.ts；显宽/换行/框/表/树在 ../source/cli/ui.ts）
+
+// 写入结果输出：托管开启时内容只进队列 → 输出 queued <kind>/<name>/<ts>；未托管沿用 created/updated
+function printWriteResult(
+  json: boolean,
+  kind: string,
+  name: string,
+  res: { queued?: boolean; timestamp?: string },
+  action: 'created' | 'updated' | 'generated',
+  label?: string,
+): void {
+  if (res.queued) {
+    if (json) printJson({ action: 'queued', kind, name, timestamp: res.timestamp })
+    else rawOut(`queued ${kind}/${name}/${res.timestamp}`)
+    return
+  }
+  const fields: Record<string, string> = label === 'path' ? { path: name } : { name }
+  if (json) printJson({ action, ...fields })
+  else printAction(action, fields)
+}
+
+// 删除入口本期关闭：托管开启时拒绝删除（D6）
+function assertDeletable(root: string): void {
+  if (isReviewManaged(root)) throw new Error('审核托管中暂不支持删除')
+}
 
 // 无表头单列细线框，用于包裹树形展示（左对齐保留缩进，行间无分隔线）
 function printDomainBox(lines: string[]): void {
@@ -202,6 +228,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   resource    资源 CRUD
   agent       智能体 CRUD
   skill       技能 CRUD
+  review      资产审核队列与本地托管
   task        任务库 CRUD
   config      配置管理
 
@@ -712,6 +739,30 @@ flag:
 
 存储: .ocean/codebases/{name}/（README.md）`)
       break
+    case 'review':
+      out(`ocean review — 资产审核队列与本地托管（.ocean/.git，仅本地分支）
+
+用法: ocean review <subcommand>
+
+子命令:
+  list    列出待审/已拒绝/已通过（已通过来自 git log）
+  show    查看某条待审的文件与主文件内容
+  approve 通过：落盘 + 该资产一条提交 + 删除队列快照
+  reject  拒绝：原因必填，只改队列快照，不动线上与 git
+  status  托管状态（是否托管、分支、待审数、未提交变更数）
+  init    开启托管：git init + 白名单 .gitignore + 现有资产基线提交
+  branch  切换托管分支（不存在则新建，保留历史）
+
+flag:
+  --status pending|approved|rejected   list 的状态筛选（默认 pending）
+  --type <kind>                        按资产类型筛选（nodes|resources|agents|knowledges|skills|workflows）
+  --message <text>                     approve 的自定义提交信息
+  --reason <text>                      reject 的拒绝原因（必填）
+  --json                               JSON 格式输出
+  --root <path>                        覆盖项目根目录
+
+资产写入一律入队，没有直写逃生口；托管开启时 delete 子命令不可用。`)
+      break
     case 'config':
       out(`ocean config — 配置管理
 
@@ -781,6 +832,13 @@ async function main(): Promise<void> {
         break
       case 'skill':
         handleSkill(root, args)
+        break
+      case 'review':
+        if (!args.subcommand) {
+          printHelp('review')
+          break
+        }
+        handleReview(root, args)
         break
       case 'task':
         if (!args.subcommand) {
@@ -990,8 +1048,7 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     // --- design commands ---
     case 'create': {
       const name = args.positional[0]
-      wfGraph.create(root, name)
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.create(root, name), 'created')
       break
     }
 
@@ -1077,8 +1134,7 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
     case 'generate': {
       const name = args.positional[0]
-      wfGraph.generate(root, name)
-      args.flags.json ? printJson({ action: 'generated', workflow: name }) : printAction('generated', { workflow: name })
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.generate(root, name), 'generated')
       break
     }
     case 'doctor': {
@@ -1093,6 +1149,7 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       wfGraph.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1169,8 +1226,8 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
       const content = readContent(args.flags)
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      nodeCrud.create(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const res = nodeCrud.create(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'nodes', name, res, 'created')
       break
     }
     case 'update': {
@@ -1178,12 +1235,13 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
       const content = readUpdateContent(args.flags, 'ocean node update')
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      nodeCrud.update(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      const res = nodeCrud.update(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'nodes', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       nodeCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1267,8 +1325,8 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         throw new UsageError('创建知识时 --tags <tag1,tag2> 为必填参数，不可为空')
       }
       const tags = tagsStr.split(',').map(t => t.trim())
-      knowledgeCrud.create(root, relPath, content, { summary, tags })
-      args.flags.json ? printJson({ action: 'created', path: relPath }) : printAction('created', { path: relPath })
+      const res = knowledgeCrud.create(root, relPath, content, { summary, tags })
+      printWriteResult(args.flags.json === true, 'knowledges', relPath, res, 'created', 'path')
       break
     }
     case 'update': {
@@ -1302,12 +1360,13 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
           throw e
         }
       }
-      knowledgeCrud.update(root, relPath, body, { summary, tags })
-      args.flags.json ? printJson({ action: 'updated', path: relPath }) : printAction('updated', { path: relPath })
+      const res = knowledgeCrud.update(root, relPath, body, { summary, tags })
+      printWriteResult(args.flags.json === true, 'knowledges', relPath, res, 'updated', 'path')
       break
     }
     case 'delete': {
       const relPath = args.positional[0]
+      assertDeletable(root)
       knowledgeCrud.del(root, relPath)
       args.flags.json ? printJson({ action: 'deleted', path: relPath }) : printAction('deleted', { path: relPath })
       break
@@ -1424,8 +1483,8 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
       const content = readContent(args.flags)
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      resourceCrud.create(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const res = resourceCrud.create(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'resources', name, res, 'created')
       break
     }
     case 'update': {
@@ -1433,12 +1492,13 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
       const content = readUpdateContent(args.flags, 'ocean resource update')
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      resourceCrud.update(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      const res = resourceCrud.update(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'resources', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       resourceCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1517,7 +1577,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     case 'create': {
       const name = args.positional[0]
       const content = readContent(args.flags)
-      agentCrud.create(root, name, content, {
+      const res = agentCrud.create(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
         color: typeof args.flags.color === 'string' ? args.flags.color : undefined,
@@ -1526,13 +1586,13 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
         inheritProjectContext: args.flags['inherit-project-context'] === true,
         inheritSkills: args.flags['inherit-skills'] === true,
       })
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      printWriteResult(args.flags.json === true, 'agents', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean agent update')
-      agentCrud.update(root, name, content, {
+      const res = agentCrud.update(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
         color: typeof args.flags.color === 'string' ? args.flags.color : undefined,
@@ -1541,11 +1601,12 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
         inheritProjectContext: args.flags['inherit-project-context'] === true ? true : undefined,
         inheritSkills: args.flags['inherit-skills'] === true ? true : undefined,
       })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      printWriteResult(args.flags.json === true, 'agents', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       agentCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1579,20 +1640,21 @@ function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
       const name = args.positional[0]
       const content = readContent(args.flags)
       const description = args.flags.description as string
-      skillCrud.create(root, name, content, description)
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const res = skillCrud.create(root, name, content, description)
+      printWriteResult(args.flags.json === true, 'skills', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean skill update')
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      skillCrud.update(root, name, content, { description })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      const res = skillCrud.update(root, name, content, { description })
+      printWriteResult(args.flags.json === true, 'skills', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       skillCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break

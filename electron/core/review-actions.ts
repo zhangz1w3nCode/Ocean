@@ -153,7 +153,7 @@ export function listApproved(root: string, limit: number = 200): CommitEntry[] {
     'log',
     '--name-status',
     `-n${Math.max(1, limit)}`,
-    '--format=%x1e%H%x09%cI%x09%s',
+    '--format=%x1e%h%x09%cI%x09%s',
   ])
   if (res.status !== 0) return []
 

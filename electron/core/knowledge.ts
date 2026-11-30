@@ -1,6 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assetDir } from './paths'
+import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
+import { alignToBranchHead, isManaged } from './review-git'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
 
@@ -35,10 +37,17 @@ export function read(root: string, relPath: string): string {
   return fs.readFileSync(filePath, 'utf-8')
 }
 
+// 托管开启时先对齐 HEAD：读到的编辑基线必须等于托管分支最新（D3）
+function ensureBaseline(root: string): void {
+  if (!isManaged(root)) return
+  const aligned = alignToBranchHead(root)
+  if (!aligned.success) throw new Error(aligned.error || '无法对齐托管分支 HEAD')
+}
+
 export function create(root: string, relPath: string, content: string, opts?: {
   summary?: string
   tags?: string[]
-}): void {
+}): SaveAssetResult {
   const d = dir(root)
   const filePath = path.join(d, relPath.endsWith('.md') ? relPath : `${relPath}.md`)
   if (fs.existsSync(filePath)) throw new Error(`知识已存在: ${relPath}`)
@@ -51,17 +60,22 @@ export function create(root: string, relPath: string, content: string, opts?: {
   if (opts?.tags && opts.tags.length > 0) {
     fm += `tags: [${opts.tags.join(', ')}]\n`
   }
-  // 新建知识默认待审核
+  // 新建知识默认待审核（旧 status 字段保留，通过审核时统一置为 validated）
   fm += `status: pending\n`
   fm += `---\n\n${content}\n`
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  fs.writeFileSync(filePath, fm, 'utf-8')
+  return assertSaved(saveAsset(root, {
+    kind: 'knowledges',
+    name: path.relative(d, filePath).replace(/\.md$/, ''),
+    files: [{ relPath: path.relative(d, filePath).split(path.sep).join('/'), content: fm }],
+    source: 'create',
+  }))
 }
 
 export function update(root: string, relPath: string, content: string, opts?: {
   summary?: string
   tags?: string[]
-}): void {
+}): SaveAssetResult {
+  ensureBaseline(root)
   const filePath = path.join(dir(root), relPath.endsWith('.md') ? relPath : `${relPath}.md`)
   if (!fs.existsSync(filePath)) throw new Error(`知识不存在: ${relPath}`)
   const raw = fs.readFileSync(filePath, 'utf-8')
@@ -92,7 +106,13 @@ export function update(root: string, relPath: string, content: string, opts?: {
     delete fields.domain
   }
   const updated = buildFrontmatter(fields, content)
-  fs.writeFileSync(filePath, updated, 'utf-8')
+  const d = dir(root)
+  return assertSaved(saveAsset(root, {
+    kind: 'knowledges',
+    name: path.relative(d, filePath).replace(/\.md$/, ''),
+    files: [{ relPath: path.relative(d, filePath).split(path.sep).join('/'), content: updated }],
+    source: 'update',
+  }))
 }
 
 export function del(root: string, relPath: string): void {

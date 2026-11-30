@@ -3,6 +3,8 @@ import * as path from 'node:path'
 import dagre from '@dagrejs/dagre'
 import { assetDir, resolveAssetRef } from './paths'
 import { generateWorkflowMd } from './workflow-md-generator'
+import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
+import { alignToBranchHead, isManaged } from './review-git'
 
 // --- path helpers ---
 
@@ -30,18 +32,35 @@ function readFlowJson(root: string, name: string): any {
   return JSON.parse(fs.readFileSync(p, 'utf-8'))
 }
 
-function writeFlowJson(root: string, name: string, flow: any): void {
+// 不经过审核的直写：仅用于重命名这类本就要改线上目录的操作
+function writeFlowJsonDirect(root: string, name: string, flow: any): void {
   const p = flowJsonPath(root, name)
   fs.mkdirSync(path.dirname(p), { recursive: true })
   fs.writeFileSync(p, JSON.stringify(flow, null, 2), 'utf-8')
 }
 
+// 托管开启时写入统一入队；未托管时直写（由 saveAsset 决定）
+function writeFlowJson(root: string, name: string, flow: any): void {
+  assertSaved(saveAsset(root, {
+    kind: 'workflows',
+    name,
+    files: [{ relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) }],
+    source: 'update',
+  }))
+}
+
+// 托管开启时先对齐 HEAD：读到的编辑基线必须等于托管分支最新（D3）
+function ensureBaseline(root: string): void {
+  if (!isManaged(root)) return
+  const aligned = alignToBranchHead(root)
+  if (!aligned.success) throw new Error(aligned.error || '无法对齐托管分支 HEAD')
+}
+
 // --- workflow folder CRUD ---
 
-export function create(root: string, name: string): void {
+export function create(root: string, name: string): SaveAssetResult {
   const dir = workflowDir(root, name)
   if (fs.existsSync(dir)) throw new Error(`工作流已存在: ${name}`)
-  fs.mkdirSync(path.join(dir, 'meta-data'), { recursive: true })
   const flow = {
     name,
     description: '',
@@ -54,7 +73,12 @@ export function create(root: string, name: string): void {
     ],
     edges: [],
   }
-  writeFlowJson(root, name, flow)
+  return assertSaved(saveAsset(root, {
+    kind: 'workflows',
+    name,
+    files: [{ relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) }],
+    source: 'create',
+  }))
 }
 
 export function del(root: string, name: string): void {
@@ -68,10 +92,10 @@ export function rename(root: string, oldName: string, newName: string): void {
   if (!fs.existsSync(oldDir)) throw new Error(`工作流不存在: ${oldName}`)
   if (fs.existsSync(newDir)) throw new Error(`工作流已存在: ${newName}`)
   fs.renameSync(oldDir, newDir)
-  // update name in flow.json
+  // update name in flow.json（重命名本就改线上目录，这里不再入队）
   const flow = readFlowJson(root, newName)
   flow.name = newName
-  writeFlowJson(root, newName, flow)
+  writeFlowJsonDirect(root, newName, flow)
 }
 
 export function readWorkflowMd(root: string, name: string): string {
@@ -226,7 +250,8 @@ export function listEdges(root: string, wfName: string): string {
 
 // --- generate WORKFLOW.md ---
 
-export function generate(root: string, wfName: string): void {
+export function generate(root: string, wfName: string): SaveAssetResult {
+  ensureBaseline(root)
   const flow = readFlowJson(root, wfName)
 
   // dagre auto-layout (dagre bundled by esbuild, see build:electron)
@@ -254,7 +279,7 @@ export function generate(root: string, wfName: string): void {
     }
   }
 
-  // save local nodes (与 GUI 保存一致)
+  // save local nodes (与 GUI 保存一致)：局部节点属运行期数据，直写不入队
   const lnd = localNodesDir(root, wfName)
   for (const node of flow.nodes) {
     if (node.type === 'local' && node.data?.localNodeName && node.data?.content) {
@@ -266,10 +291,17 @@ export function generate(root: string, wfName: string): void {
   // generate WORKFLOW.md
   if (!flow.name) flow.name = wfName
   const md = generateWorkflowMd(flow, flow.nodes, flow.edges)
-  fs.writeFileSync(workflowMdPath(root, wfName), md, 'utf-8')
 
-  // write cleaned flow.json back
-  writeFlowJson(root, wfName, flow)
+  // WORKFLOW.md 与清洗后的 flow.json 一起落盘/入队（一次生成 = 一条待审）
+  return assertSaved(saveAsset(root, {
+    kind: 'workflows',
+    name: wfName,
+    files: [
+      { relPath: 'WORKFLOW.md', content: md },
+      { relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) },
+    ],
+    source: 'update',
+  }))
 }
 
 // --- doctor (11 checks, ported from GUI validateWorkflow + CLI extensions) ---
@@ -453,6 +485,7 @@ export function createLocalNode(root: string, wfName: string, nodeName: string, 
   const d = localNodesDir(root, wfName)
   const p = path.join(d, `${nodeName}.md`)
   if (fs.existsSync(p)) throw new Error(`局部节点已存在: ${nodeName}`)
+  // 局部节点属运行期数据，直写不入队（与 save-local-node 一致）
   fs.mkdirSync(d, { recursive: true })
   fs.writeFileSync(p, content, 'utf-8')
 }
