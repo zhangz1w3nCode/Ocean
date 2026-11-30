@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import {
+  DEFAULT_BRANCH,
+  alignToBranchHead,
+  commitPaths,
+  gitStatus,
+  initReviewGit,
+  isManaged,
+  setBranch,
+} from '../review-git'
+
+function tmpRoot(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-review-'))
+  fs.mkdirSync(path.join(root, '.ocean', 'nodes'), { recursive: true })
+  fs.mkdirSync(path.join(root, '.ocean', 'tasks'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# a\n')
+  fs.writeFileSync(path.join(root, '.ocean', 'tasks', 't.md'), '# runtime\n')
+  return root
+}
+
+function runGitTracked(root: string): string[] {
+  return execFileSync('git', ['-C', path.join(root, '.ocean'), 'ls-files'], { encoding: 'utf-8' })
+    .split('\n')
+    .filter(Boolean)
+}
+
+describe('review-git', () => {
+  it('init 建仓库、白名单只收六类资产、其余忽略', () => {
+    const root = tmpRoot()
+    expect(isManaged(root)).toBe(false)
+    const res = initReviewGit(root)
+    expect(res.success).toBe(true)
+    expect(isManaged(root)).toBe(true)
+
+    const tracked = runGitTracked(root)
+    expect(tracked).toContain('nodes/a.md')
+    expect(tracked).not.toContain('tasks/t.md')
+
+    const st = gitStatus(root)
+    expect(st.managed).toBe(true)
+    expect(st.branch).toBe(DEFAULT_BRANCH)
+    expect(st.hasCommits).toBe(true)
+  })
+
+  it('workflows/*/instance 不入库', () => {
+    const root = tmpRoot()
+    const inst = path.join(root, '.ocean', 'workflows', 'w1', 'instance')
+    fs.mkdirSync(inst, { recursive: true })
+    fs.writeFileSync(path.join(inst, 'run.json'), '{}')
+    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1', 'meta-data'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'WORKFLOW.md'), '---\nname: w1\n---\n')
+    initReviewGit(root)
+    const tracked = runGitTracked(root)
+    expect(tracked).toContain('workflows/w1/WORKFLOW.md')
+    expect(tracked.some((p) => p.includes('instance/'))).toBe(false)
+  })
+
+  it('commitPaths 只提交指定路径', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'b.md'), '# b\n')
+    const res = commitPaths(root, ['.ocean/nodes/b.md'], 'feat(nodes): add b')
+    expect(res.success).toBe(true)
+    expect(res.hash).toMatch(/^[0-9a-f]{7,}$/)
+  })
+
+  it('setBranch 切换并保留历史', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    const res = setBranch(root, 'assets-2')
+    expect(res.success).toBe(true)
+    expect(gitStatus(root).branch).toBe('assets-2')
+  })
+
+  it('alignToBranchHead 丢弃工作区改动', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# dirty\n')
+    expect(alignToBranchHead(root).success).toBe(true)
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
+  })
+})
