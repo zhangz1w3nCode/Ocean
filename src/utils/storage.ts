@@ -3846,7 +3846,7 @@ export const saveSkillResource = async (
   resourceType: 'scripts' | 'references' | 'examples',
   fileName: string,
   content: string
-): Promise<boolean> => {
+): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
     // 浏览器环境：保存到 localStorage
     try {
@@ -3860,20 +3860,20 @@ export const saveSkillResource = async (
         resources.push({ name: fileName, path: `${resourceType}/${fileName}`, type: resourceType, content })
       }
       localStorage.setItem(key, JSON.stringify(resources))
-      return true
+      return { success: true }
     } catch (error) {
       console.error('保存技能资源文件失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   }
 
   // Electron 环境
   try {
     const result = await window.electronAPI!.saveSkillResource(skillName, resourceType, fileName, content)
-    return result.success
+    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
   } catch (error) {
     console.error('保存技能资源文件失败:', error)
-    return false
+    return { success: false, error: String(error) }
   }
 }
 

@@ -9,6 +9,8 @@ import { NodePanel } from '../flow/NodePanel'
 import { useFlowEditorStore } from '../../stores/flowEditorStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { isElectron } from '../../utils/storage'
 import { loadWorkflowPackageModule } from '../../utils/workflowPackageBridge'
@@ -529,7 +531,10 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     useToastStore.getState().removeToast(loadingToastId)
 
     if (success) {
-      addToast('保存成功', 'success')
+      // 托管开启时保存只进审核队列（store 已弹入队提示），不再谎报保存成功
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast('保存成功', 'success')
+      }
       const state = useFlowEditorStore.getState()
       initialSnapshot.current = JSON.stringify({ nodes: state.nodes, edges: state.edges })
     } else {

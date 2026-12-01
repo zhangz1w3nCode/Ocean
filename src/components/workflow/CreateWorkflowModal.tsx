@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from 'react'
 import { FileText, Type, PenLine, Upload } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { isElectron } from '../../utils/storage'
@@ -90,8 +92,10 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     // 提交
     onConfirm(name.trim(), description.trim())
 
-    // 显示成功提示
-    addToast('工作流创建成功', 'success')
+    // 显示成功提示（托管开启时内容只进队列，由 store 弹入队提示）
+    if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+      addToast('工作流创建成功', 'success')
+    }
 
     handleClose(true)
   }

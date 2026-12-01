@@ -6,6 +6,7 @@ import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
+import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
 import type { KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
@@ -222,7 +223,9 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     }
     if (success) {
       setIsGlobalIndexOpen(false)
-      addToast('保存成功', 'success')
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast('保存成功', 'success')
+      }
     } else {
       addToast('保存失败，请重试', 'error')
     }

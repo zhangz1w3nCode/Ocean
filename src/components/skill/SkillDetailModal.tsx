@@ -83,12 +83,13 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
 
   const handleSaveResourceCallback = async (fileName: string, fileContent: string) => {
     if (!skill) return false
-    const success = await saveResource(
+    const outcome = await saveResource(
       skill.name,
       activeTab as 'scripts' | 'references' | 'examples',
       fileName,
       fileContent
     )
+    const success = outcome.success
     if (success) {
       const [scripts, references, examples] = await Promise.all([
         loadResources(skill.name, 'scripts'),

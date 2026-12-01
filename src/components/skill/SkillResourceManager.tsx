@@ -4,6 +4,8 @@ import { Plus, Trash2, X, FileCode, FileText, FolderOpen, Edit3 } from 'lucide-r
 import { Modal, Button, Textarea, Input, ConfirmModal } from '../ui'
 import { useSkillStore } from '../../stores/skillStore'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import type { SkillFile, SkillResource } from '../../types'
 
 interface SkillResourceManagerProps {
@@ -117,9 +119,12 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
       return
     }
 
-    const success = await saveResource(skill.name, resourceType, fileName.trim(), fileContent.trim())
-    if (success) {
-      addToast(editingFileName ? '文件更新成功' : '文件创建成功', 'success')
+    const outcome = await saveResource(skill.name, resourceType, fileName.trim(), fileContent.trim())
+    if (outcome.success) {
+      // 托管开启时文件只进审核队列（store 已弹入队提示），不再谎报创建成功
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(editingFileName ? '文件更新成功' : '文件创建成功', 'success')
+      }
       // 重新加载资源列表
       const loadedResources = await loadResources(skill.name, resourceType)
       setResources(loadedResources)

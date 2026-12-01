@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from 'react'
 import { Type, FileText, BookOpen, Wrench, MessageSquare, Eye, Edit3 } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import type { ResourceFile, ResourceFileType } from '../../types'
 
 interface ResourceModalProps {
@@ -122,7 +124,10 @@ export const ResourceModal: FC<ResourceModalProps> = ({
     })
 
     if (success) {
-      addToast(mode === 'create' ? '资源创建成功' : '资源更新成功', 'success')
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '资源创建成功' : '资源更新成功', 'success')
+      }
       handleClose(true)
     } else {
       addToast(mode === 'create' ? '资源创建失败，请重试' : '资源更新失败，请重试', 'error')

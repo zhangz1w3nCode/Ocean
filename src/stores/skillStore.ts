@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { SkillFile, CreateSkillInput, SkillResource } from '../types'
+import type { SkillFile, CreateSkillInput, SkillResource, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveSkillFilesToLocal,
@@ -24,7 +24,7 @@ interface SkillState {
   createSkill: (input: CreateSkillInput) => Promise<SkillFile | null>
   // 资源文件管理
   loadResources: (skillName: string, resourceType: 'scripts' | 'references' | 'examples') => Promise<SkillResource[]>
-  saveResource: (skillName: string, resourceType: 'scripts' | 'references' | 'examples', fileName: string, content: string) => Promise<boolean>
+  saveResource: (skillName: string, resourceType: 'scripts' | 'references' | 'examples', fileName: string, content: string) => Promise<AssetSaveOutcome>
   deleteResource: (skillName: string, resourceType: 'scripts' | 'references' | 'examples', fileName: string) => Promise<boolean>
 }
 
@@ -123,7 +123,13 @@ export const useSkillStore = create<SkillState>((set, get) => ({
 
   saveResource: async (skillName, resourceType, fileName, content) => {
     try {
-      const success = await saveSkillResource(skillName, resourceType, fileName, content)
+      const outcome = await saveSkillResource(skillName, resourceType, fileName, content)
+      const success = outcome.success
+      // 托管开启时文件只进审核队列：弹入队提示，且不要把未落盘的文件名塞进本地列表
+      if (outcome.queued) {
+        notifyQueuedAsset('skills', skillName)
+        return { success: true, queued: true }
+      }
       if (success) {
         // 更新技能文件中的资源列表
         const skills = get().skillFiles
@@ -144,10 +150,10 @@ export const useSkillStore = create<SkillState>((set, get) => ({
           }
         }
       }
-      return success
+      return { success, error: outcome.error }
     } catch (error) {
       console.error('保存资源文件失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   },
 

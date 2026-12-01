@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from 'react'
 import { Type, Bot, Cpu, Palette, Eye, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { AgentFile } from '../../types'
 
@@ -138,7 +140,10 @@ export const AgentModal: FC<AgentModalProps> = ({
     })
 
     if (success) {
-      addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+      }
       handleClose(true)
     } else {
       addToast(mode === 'create' ? '智能体创建失败，请重试' : '智能体更新失败，请重试', 'error')

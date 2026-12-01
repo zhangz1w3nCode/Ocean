@@ -4,6 +4,8 @@ import { KnowledgeDetailModal } from './KnowledgeDetailModal'
 import { KnowledgeModal } from './KnowledgeModal'
 import { useKnowledgeStore } from '../../stores/knowledgeStore'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import type { KnowledgeFile } from '../../types'
 
 /**
@@ -42,7 +44,12 @@ export const KnowledgeGraphView: FC = () => {
       status: 'pending',
       updatedAt: new Date().toISOString(),
     })
-    addToast(success ? '知识更新成功' : '知识更新失败，请重试', success ? 'success' : 'error')
+    if (!success) {
+      addToast('知识更新失败，请重试', 'error')
+    } else if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+      // 托管开启时只进审核队列（store 已弹入队提示）
+      addToast('知识更新成功', 'success')
+    }
     return success
   }
 

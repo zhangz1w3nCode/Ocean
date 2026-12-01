@@ -5,6 +5,8 @@ import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownR
 import { SkillResourceDetailModal } from './SkillResourceDetailModal'
 import { SkillResourceEditModal } from './SkillResourceEditModal'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { useSkillStore } from '../../stores/skillStore'
@@ -430,7 +432,10 @@ export const SkillModal: FC<SkillModalProps> = ({
     })
 
     if (success) {
-      addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
+      }
       handleClose(true)
     } else {
       addToast(mode === 'create' ? '技能创建失败，请重试' : '技能更新失败，请重试', 'error')
@@ -528,16 +533,16 @@ export const SkillModal: FC<SkillModalProps> = ({
   // 资源编辑保存回调
   const handleSaveResourceCallback = async (fileName: string, fileContent: string) => {
     if (!initialData) return false
-    const success = await saveResource(
+    const outcome = await saveResource(
       initialData.name,
       activeTab as 'scripts' | 'references' | 'examples',
       fileName,
       fileContent
     )
-    if (success) {
+    if (outcome.success) {
       await loadAllResources(initialData.name)
     }
-    return success
+    return outcome.success
   }
 
   // 点击删除资源
