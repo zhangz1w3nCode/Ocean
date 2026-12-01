@@ -4,7 +4,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { initReviewGit } from '../review-git'
 import { saveAsset } from '../asset-write'
-import { listQueue } from '../review-queue'
+import { listQueue, readEntry } from '../review-queue'
+import { approveEntry } from '../review-actions'
 
 const root = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-w-'))
 
@@ -63,6 +64,98 @@ describe('asset-write', () => {
     const r = root()
     const res = saveAsset(r, { kind: 'nodes', name: 'n', files: [{ relPath: 'other.md', content: 'x' }], source: 'update' })
     expect(res.success).toBe(false)
+  })
+
+  it('目录型资产入队时把线上现有文件合并成完整快照（workflows 排除 instance/）', () => {
+    const r = root()
+    const wf = path.join(r, '.ocean', 'workflows', 'w1')
+    fs.mkdirSync(path.join(wf, 'meta-data'), { recursive: true })
+    fs.mkdirSync(path.join(wf, 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(wf, 'WORKFLOW.md'), '---\nname: w1\n---\n\n# v1\n')
+    fs.writeFileSync(path.join(wf, 'meta-data', 'flow.json'), '{"nodes":[{"id":"start-1"}]}')
+    fs.writeFileSync(path.join(wf, 'instance', 'run.json'), '{"runtime":true}')
+    initReviewGit(r)
+
+    const res = saveAsset(r, {
+      kind: 'workflows',
+      name: 'w1',
+      files: [{ relPath: 'meta-data/flow.json', content: '{"nodes":[{"id":"start-1"},{"id":"process-2"}]}' }],
+      source: 'update',
+    })
+    expect(res.queued).toBe(true)
+    const pending = listQueue(r, 'pending')
+    expect(pending).toHaveLength(1)
+    const entry = readEntry(r, 'workflows', 'w1', res.timestamp!)!
+    expect(entry.files.map((f) => f.relPath).sort()).toEqual(['WORKFLOW.md', 'meta-data/flow.json'])
+    // 主 md 用线上内容补齐（本次没传）
+    expect(entry.files.find((f) => f.relPath === 'WORKFLOW.md')!.content).toContain('# v1')
+    // instance/ 与 .review.json 不进快照
+    expect(entry.files.some((f) => f.relPath.includes('instance/'))).toBe(false)
+    expect(entry.files.some((f) => f.relPath === '.review.json')).toBe(false)
+  })
+
+  it('一次目录型资产保存只产生 1 条待审，通过后 md 与 json 同一条提交', () => {
+    const r = root()
+    const wf = path.join(r, '.ocean', 'workflows', 'w1')
+    fs.mkdirSync(path.join(wf, 'meta-data'), { recursive: true })
+    fs.mkdirSync(path.join(wf, 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(wf, 'WORKFLOW.md'), '---\nname: w1\n---\n\n# v1\n')
+    fs.writeFileSync(path.join(wf, 'meta-data', 'flow.json'), '{"nodes":[]}')
+    fs.writeFileSync(path.join(wf, 'instance', 'run.json'), '{"runtime":true}')
+    initReviewGit(r)
+
+    const res = saveAsset(r, {
+      kind: 'workflows',
+      name: 'w1',
+      files: [
+        { relPath: 'WORKFLOW.md', content: '---\nname: w1\n---\n\n# v2\n' },
+        { relPath: 'meta-data/flow.json', content: '{"nodes":[{"id":"process-2"}]}' },
+      ],
+      source: 'update',
+    })
+    expect(listQueue(r, 'pending')).toHaveLength(1)
+    expect(approveEntry(r, 'workflows', 'w1', res.timestamp!, { message: 'feat(workflows): w1 v2' }).success).toBe(true)
+
+    expect(fs.readFileSync(path.join(wf, 'WORKFLOW.md'), 'utf-8')).toContain('# v2')
+    expect(fs.readFileSync(path.join(wf, 'meta-data', 'flow.json'), 'utf-8')).toContain('process-2')
+    expect(fs.readFileSync(path.join(wf, 'instance', 'run.json'), 'utf-8')).toBe('{"runtime":true}')
+    const names = require('node:child_process').execFileSync(
+      'git', ['-C', path.join(r, '.ocean'), 'show', '--name-only', '--format=', 'HEAD'], { encoding: 'utf-8' },
+    ).split('\n').filter(Boolean).sort()
+    expect(names).toEqual(['workflows/w1/WORKFLOW.md', 'workflows/w1/meta-data/flow.json'])
+  })
+
+  it('技能快照同样补齐 SKILL.md 与线上已有资源文件', () => {
+    const r = root()
+    const skill = path.join(r, '.ocean', 'skills', 's1')
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: s1\n---\n\n正文\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'x.mjs'), 'export const x = 1\n')
+    initReviewGit(r)
+
+    const res = saveAsset(r, {
+      kind: 'skills',
+      name: 's1',
+      files: [{ relPath: 'scripts/y.mjs', content: 'export const y = 2\n' }],
+      source: 'update',
+    })
+    const entry = readEntry(r, 'skills', 's1', res.timestamp!)!
+    expect(entry.files.map((f) => f.relPath).sort()).toEqual(['SKILL.md', 'scripts/x.mjs', 'scripts/y.mjs'])
+  })
+
+  it('目录型资产缺主文件且线上不存在时拒绝入队', () => {
+    const r = root()
+    fs.mkdirSync(path.join(r, '.ocean', 'workflows'), { recursive: true })
+    initReviewGit(r)
+    const res = saveAsset(r, {
+      kind: 'workflows',
+      name: 'brand-new',
+      files: [{ relPath: 'meta-data/flow.json', content: '{"nodes":[]}' }],
+      source: 'create',
+    })
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('WORKFLOW.md')
+    expect(listQueue(r, 'pending')).toHaveLength(0)
   })
 
   it('目录型资产按相对路径直写', () => {

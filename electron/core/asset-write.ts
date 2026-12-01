@@ -52,6 +52,52 @@ function validateFiles(kind: AssetKind, name: string, files: QueueFile[]): strin
   return null
 }
 
+// 目录型资产的主 Markdown（快照必须包含它，否则是"无主"快照）
+const PRIMARY_FILE: Partial<Record<AssetKind, string>> = {
+  skills: 'SKILL.md',
+  workflows: 'WORKFLOW.md',
+}
+
+// 读取线上资产目录下的现有文件（递归）；workflows 排除运行期 instance/，忽略队列元数据
+export function collectLiveAssetFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
+  if (!isDirKind(kind)) return []
+  const base = liveAssetBaseDir(root, kind, name)
+  if (!fs.existsSync(base)) return []
+  const out: QueueFile[] = []
+  const walk = (dir: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.name === '.review.json' || item.name === '.git') continue
+      if (kind === 'workflows' && item.name === 'instance') continue
+      const full = path.join(dir, item.name)
+      if (item.isDirectory()) {
+        walk(full)
+        continue
+      }
+      const relPath = path.relative(base, full).split(path.sep).join('/')
+      out.push({ relPath, content: fs.readFileSync(full, 'utf-8') })
+    }
+  }
+  walk(base)
+  return out
+}
+
+// 目录型资产：线上现有文件 + 本次改动 = 一个完整快照（文件夹型资产必须整体同步）
+export function mergeDirSnapshot(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  provided: QueueFile[],
+): { files?: QueueFile[]; error?: string } {
+  const merged = new Map<string, QueueFile>()
+  for (const file of collectLiveAssetFiles(root, kind, name)) merged.set(file.relPath, file)
+  for (const file of provided) merged.set(file.relPath, file)
+  const primary = PRIMARY_FILE[kind]
+  if (primary && !merged.has(primary)) {
+    return { error: `目录型资产快照缺少主文件 ${primary}（线上也不存在），拒绝入队` }
+  }
+  return { files: [...merged.values()] }
+}
+
 // 资产线上是否已存在（用于推断来源：新建 / 更新）
 export function assetExistsLive(root: string, kind: AssetKind, name: string): boolean {
   return fs.existsSync(liveAssetPath(root, kind, name))
@@ -79,10 +125,14 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   const aligned = alignToBranchHead(root)
   if (!aligned.success) return { success: false, error: aligned.error || '无法对齐托管分支 HEAD' }
 
+  // 目录型资产：把线上现有文件合并进快照，避免"只带一个文件"的不完整快照
+  const snapshot = isDirKind(kind) ? mergeDirSnapshot(root, kind, name, files) : { files }
+  if (snapshot.error) return { success: false, error: snapshot.error }
+
   const queued = enqueue(root, {
     kind,
     name,
-    files,
+    files: snapshot.files!,
     source: input.source || (assetExistsLive(root, kind, name) ? 'update' : 'create'),
   })
   if (!queued.queued) return { success: false, error: queued.error || '入队失败' }

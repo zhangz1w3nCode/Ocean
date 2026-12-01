@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ReactFlowProvider } from '@xyflow/react'
 import { FlowCanvas } from '../flow/FlowCanvas'
 import { FlowToolbar } from '../flow/FlowToolbar'
+import { isNewWorkflowSession } from '../../utils/workflowSession'
 import { PropertiesPanel } from '../flow/PropertiesPanel'
 import { NodePanel } from '../flow/NodePanel'
 import { useFlowEditorStore } from '../../stores/flowEditorStore'
@@ -37,12 +38,15 @@ const resizeCursors: Record<ResizeDirection, string> = {
 interface WorkflowEditorModalProps {
   isOpen: boolean
   workflowId: string | null
+  // 新建工作流的编辑会话（无磁盘文件）：提交前不产生任何写入
+  newWorkflow?: { name: string; description?: string } | null
   onClose: () => void
 }
 
 export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   isOpen,
   workflowId,
+  newWorkflow,
   onClose,
 }) => {
   const [position, setPosition] = useState(() => {
@@ -211,6 +215,12 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   }
   // 初始化工作流
   const initializeWorkflow = useCallback(() => {
+    // 新建会话：画布从内存初始化（开始/结束），不读磁盘、不落文件
+    if (!workflowId && newWorkflow) {
+      reset()
+      initNewWorkflow(newWorkflow.name, null)
+      return
+    }
     if (!workflowId) return
 
     // 每次打开都必须从 store 的最新数据重建画布：审核通过 / 切换托管分支会刷新 workflowStore，
@@ -225,13 +235,13 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
       reset()
       initNewWorkflow(workflowName, workflowId)
     }
-  }, [workflowId, workflowName, initNewWorkflow, reset, loadWorkflow, getWorkflowById])
+  }, [workflowId, newWorkflow, workflowName, initNewWorkflow, reset, loadWorkflow, getWorkflowById])
 
   useEffect(() => {
-    if (isOpen && workflowId) {
+    if (isOpen && (workflowId || newWorkflow)) {
       initializeWorkflow()
     }
-  }, [isOpen, workflowId, initializeWorkflow])
+  }, [isOpen, workflowId, newWorkflow, initializeWorkflow])
 
   useEffect(() => {
     if (isOpen) {
@@ -515,7 +525,9 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   }
 
   const handleSave = async () => {
-    if (!workflowId) {
+    // 新建会话：没有磁盘文件，用会话里的名称/描述提交（编辑器是唯一写入口）
+    const isNewSession = isNewWorkflowSession(workflowId, newWorkflow)
+    if (!workflowId && !newWorkflow) {
       addToast('没有工作流ID，无法保存', 'error')
       return
     }
@@ -527,18 +539,24 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     }
 
     const loadingToastId = addToast('正在保存...', 'info', 0)
-    const success = await saveWorkflowData(workflowId, nodes, edges)
+    const result = await saveWorkflowData(workflowId, nodes, edges, newWorkflow || undefined)
     useToastStore.getState().removeToast(loadingToastId)
 
-    if (success) {
+    if (result.success) {
+      const managed = useReviewStore.getState().status.managed
       // 托管开启时保存只进审核队列（store 已弹入队提示），不再谎报保存成功
-      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+      if (shouldShowAssetWriteSuccessToast(managed)) {
         addToast('保存成功', 'success')
+      }
+      if (isNewSession || managed) {
+        // 提交即完成：新会话与托管态（内容已入队）都关闭编辑器，与其它资产的弹窗行为一致
+        onClose()
+        return
       }
       const state = useFlowEditorStore.getState()
       initialSnapshot.current = JSON.stringify({ nodes: state.nodes, edges: state.edges })
     } else {
-      addToast('保存失败，请重试', 'error')
+      addToast(result.error || '保存失败，请重试', 'error')
     }
   }
 
@@ -585,6 +603,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
                 className={isDragging ? 'cursor-grabbing' : 'cursor-grab'}
               >
                 <FlowToolbar
+                  newSession={isNewWorkflowSession(workflowId, newWorkflow)}
                   onBack={() => handleClose()}
                   onSave={handleSave}
                   onExport={handleExport}

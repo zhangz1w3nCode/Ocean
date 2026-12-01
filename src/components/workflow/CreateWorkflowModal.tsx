@@ -89,14 +89,8 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     // 清除验证失败状态
     setInvalidFields(new Set())
 
-    // 提交
+    // 提交：只是打开画布的编辑会话，真正写盘/入队发生在编辑器「保存」
     onConfirm(name.trim(), description.trim())
-
-    // 显示成功提示（托管开启时内容只进队列，由 store 弹入队提示）
-    if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-      addToast('工作流创建成功', 'success')
-    }
-
     handleClose(true)
   }
 

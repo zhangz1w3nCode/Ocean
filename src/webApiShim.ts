@@ -29,7 +29,7 @@ export const methodToChannel = (method: string): string =>
 const INVOKE_METHODS = [
   'getAppVersion',
   'createWorkflowFolder', 'loadWorkflowMd', 'saveWorkflowMd', 'loadWorkflowFlowJson',
-  'saveWorkflowFlowJson', 'loadAllWorkflowFolders', 'deleteWorkflowFolder', 'renameWorkflowFolder',
+  'saveWorkflowFlowJson', 'saveWorkflowAsset', 'loadAllWorkflowFolders', 'deleteWorkflowFolder', 'renameWorkflowFolder',
   'pickWorkflowPackageExportPath', 'pickWorkflowPackageImportPath',
   'listWorkflowInstances', 'readInstanceFile', 'readInstanceDetail',
   'subscribeInstanceDetail', 'unsubscribeInstanceDetail',

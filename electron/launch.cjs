@@ -286,6 +286,21 @@ ipcMain.handle('load-workflow-flow-json', (_, name) => {
   }
 })
 
+// 一次保存整份工作流资产：WORKFLOW.md 与 meta-data/flow.json 进同一条快照（托管时一次待审）
+ipcMain.handle('save-workflow-asset', (_, name, payload) => {
+  try {
+    const data = payload || {}
+    const files = []
+    if (typeof data.md === 'string') files.push({ relPath: 'WORKFLOW.md', content: data.md })
+    if (typeof data.flowJson === 'string') files.push({ relPath: 'meta-data/flow.json', content: data.flowJson })
+    if (files.length === 0) return { success: false, error: '没有可写入的工作流文件' }
+    return saveAssetViaReview('workflows', name, files, 'update')
+  } catch (error) {
+    console.error('保存工作流资产失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
 // 保存工作流的flow.json（走统一写入入口：托管时入队）
 ipcMain.handle('save-workflow-flow-json', (_, name, content) => {
   try {

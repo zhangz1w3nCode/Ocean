@@ -41,6 +41,7 @@ function writeFlowJsonDirect(root: string, name: string, flow: any): void {
 
 // 托管开启时写入统一入队；未托管时直写（由 saveAsset 决定）
 function writeFlowJson(root: string, name: string, flow: any): void {
+  // 只改 flow.json 时，saveAsset 会用线上 WORKFLOW.md 补齐主文件（同一条快照）
   assertSaved(saveAsset(root, {
     kind: 'workflows',
     name,
@@ -73,10 +74,15 @@ export function create(root: string, name: string): SaveAssetResult {
     ],
     edges: [],
   }
+  // 目录型资产必须有主文件：新建时同时生成一份 WORKFLOW.md（后续 generate 会覆盖成正式文档）
+  const md = generateWorkflowMd(flow as any, flow.nodes as any[], flow.edges as any[])
   return assertSaved(saveAsset(root, {
     kind: 'workflows',
     name,
-    files: [{ relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) }],
+    files: [
+      { relPath: 'WORKFLOW.md', content: md },
+      { relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) },
+    ],
     source: 'create',
   }))
 }

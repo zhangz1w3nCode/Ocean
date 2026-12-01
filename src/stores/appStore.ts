@@ -13,6 +13,12 @@ export type KnowledgeSubPage = 'library' | 'graph' | 'catalog'
 // 审核区域二级导航子页面
 export type ReviewSubPage = 'manage' | 'settings'
 
+// 新建工作流的编辑会话：只有名称/描述，提交前不产生任何文件
+export interface NewWorkflowSession {
+  name: string
+  description?: string
+}
+
 // 任务区域二级导航子页面
 export type TaskSubPage = 'library'
 
@@ -43,7 +49,9 @@ interface AppState {
   // 编辑器路由状态
   isEditing: boolean
   editingWorkflowId: string | null
-  startEditing: (workflowId?: string) => void
+  // 新建工作流的编辑会话（无磁盘文件）；与 editingWorkflowId 二选一
+  editingNewWorkflow: NewWorkflowSession | null
+  startEditing: (workflowId?: string | null, newWorkflow?: NewWorkflowSession | null) => void
   stopEditing: () => void
   // 项目切换状态
   isSwitchingProject: boolean
@@ -80,8 +88,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   setCurrentPage: (page) => set({ currentPage: page }),
   isEditing: false,
   editingWorkflowId: null,
-  startEditing: (workflowId) => set({ isEditing: true, editingWorkflowId: workflowId || null }),
-  stopEditing: () => set({ isEditing: false, editingWorkflowId: null }),
+  editingNewWorkflow: null,
+  startEditing: (workflowId, newWorkflow) => set({
+    isEditing: true,
+    editingWorkflowId: workflowId || null,
+    editingNewWorkflow: workflowId ? null : (newWorkflow || null),
+  }),
+  stopEditing: () => set({ isEditing: false, editingWorkflowId: null, editingNewWorkflow: null }),
   isSwitchingProject: false,
   startSwitchingProject: () => set({ isSwitchingProject: true }),
   // 切换项目后，选中导航顺序的第一个页面（而非固定的智能体页面）

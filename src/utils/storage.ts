@@ -30,6 +30,7 @@ declare global {
       saveWorkflowMd: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadWorkflowFlowJson: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadAllWorkflowFolders: () => Promise<{ success: boolean; folders?: string[]; error?: string }>
       deleteWorkflowFolder: (name: string) => Promise<{ success: boolean; error?: string }>
       renameWorkflowFolder: (oldName: string, newName: string) => Promise<{ success: boolean; error?: string }>
@@ -1092,42 +1093,29 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
 
   // Electron 环境：保存到文件夹结构
   try {
-    // 1. 创建工作流文件夹
-    const createResult = await window.electronAPI!.createWorkflowFolder(workflow.name)
-    if (!createResult.success) {
-      console.error('创建工作流文件夹失败:', createResult.error)
-      return { success: false, error: createResult.error }
-    }
-
-    // 2. 保存 WORKFLOW.md
     // 实时读取资产来源并刷新缓存（不依赖缓存），保证局部节点引用路径与主进程实际目录一致
     await loadAssetRootFromProject()
     const mdContent = generateWorkflowMdContent(workflow, nodes, validEdges)
-    const mdResult = await window.electronAPI!.saveWorkflowMd(workflow.name, mdContent)
-    if (!mdResult.success) {
-      console.error('保存 WORKFLOW.md 失败:', mdResult.error)
-      return { success: false, error: mdResult.error }
-    }
-
-    // 3. 保存 flow.json
     const flowJsonContent = generateFlowJson(nodes, validEdges)
-    const flowResult = await window.electronAPI!.saveWorkflowFlowJson(workflow.name, flowJsonContent)
-    if (!flowResult.success) {
-      console.error('保存 flow.json 失败:', flowResult.error)
-      return { success: false, error: flowResult.error }
+
+    // 一次保存 = 一次写入入口调用：WORKFLOW.md 与 meta-data/flow.json 进同一条待审快照
+    // （历史上分两次 IPC 会拆成两条不完整快照：md 有节点、flow.json 没变更）
+    const result = await window.electronAPI!.saveWorkflowAsset(workflow.name, {
+      md: mdContent,
+      flowJson: flowJsonContent,
+    })
+    if (!result.success) {
+      console.error('保存工作流资产失败:', result.error)
+      return { success: false, error: result.error }
     }
 
-    // 4. 保存局部节点
+    // 保存局部节点（运行期数据，不入队）
     const localNodes = nodes.filter(n => n.type === 'local' && n.data.isLocal)
     for (const localNode of localNodes) {
       await saveLocalNodeToWorkflow(workflow.name, localNode)
     }
 
-    return {
-      success: true,
-      queued: !!mdResult.queued || !!flowResult.queued,
-      timestamp: mdResult.timestamp || flowResult.timestamp,
-    }
+    return { success: true, queued: !!result.queued, timestamp: result.timestamp }
   } catch (error) {
     console.error('保存工作流文件夹失败:', error)
     return { success: false, error: String(error) }

@@ -31,7 +31,7 @@ const pageComponents: Record<PageType, FC> = {
 }
 
 export const MainContent: FC = () => {
-  const { currentPage, isEditing, editingWorkflowId, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
+  const { currentPage, isEditing, editingWorkflowId, editingNewWorkflow, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
   const CurrentPageComponent = pageComponents[currentPage]
   const dragStartXRef = useRef(0)
 
@@ -78,6 +78,7 @@ export const MainContent: FC = () => {
       <WorkflowEditorModal
         isOpen={isEditing}
         workflowId={editingWorkflowId}
+        newWorkflow={editingNewWorkflow}
         onClose={stopEditing}
       />
     </main>

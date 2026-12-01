@@ -42,35 +42,11 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       wf.description?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
-  // 创建新工作流
-  const handleCreateWorkflow = async (name: string, description: string) => {
-    const newWorkflow = {
-      id: `wf-${Date.now()}`,
-      name,
-      description,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      nodes: [],
-      edges: [],
-      hasMetadata: true, // 标记为使用新的文件夹结构
-    }
-
-    addWorkflow(newWorkflow)
+  // 新建工作流：不写盘、不入队，直接进入画布的编辑会话（编辑器是唯一写入口）
+  const handleCreateWorkflow = (name: string, description: string) => {
     setIsCreateModalOpen(false)
-
-    // 立即创建工作流文件夹并保存初始数据
-    const { saveWorkflowData } = useWorkflowStore.getState()
-    const saveResult = await saveWorkflowData(newWorkflow.id, [], [])
-
-    // 审核托管开启时内容只进队列：列表回到磁盘上的已通过版本，也不自动进入编辑器（D1）
-    if (saveResult.queued) {
-      await loadWorkflows()
-      return
-    }
-
-    // 创建后自动进入编辑
     setTimeout(() => {
-      startEditing(newWorkflow.id)
+      startEditing(null, { name, description })
     }, 100)
   }
 
