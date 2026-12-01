@@ -1,5 +1,22 @@
 import { describe, it, expect } from 'vitest'
-import { generateKnowledgeMarkdown } from './storage'
+import { generateKnowledgeMarkdown, generateWorkflowMd, parseWorkflowMd } from './storage'
+
+describe('generateWorkflowMd（旧单文件格式）：稳定 id', () => {
+  it('有 id：frontmatter 按 type → id → name 写入，parseWorkflowMd 读回同一个 id', () => {
+    const md = generateWorkflowMd({ id: 'wf-1', name: 'demo', description: '' }, [], [])
+    const fm = md.match(/^---\n([\s\S]*?)\n---\n/)![1].split('\n')
+    expect(fm.slice(0, 3)).toEqual(['type: workflow', 'id: wf-1', 'name: demo'])
+    expect(parseWorkflowMd(md).id).toBe('wf-1')
+  })
+
+  it('无 id：生成 wf- 前缀 id 并回写到对象上', () => {
+    const workflow: Record<string, any> = { name: 'demo' }
+    const md = generateWorkflowMd(workflow, [], [])
+    expect(workflow.id).toMatch(/^wf-\d+$/)
+    expect(md).toContain(`id: ${workflow.id}`)
+    expect(parseWorkflowMd(md).id).toBe(workflow.id)
+  })
+})
 
 describe('generateKnowledgeMarkdown', () => {
   // 解析 frontmatter 块，返回 frontmatter 字符串和 body

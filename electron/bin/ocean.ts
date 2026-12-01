@@ -446,7 +446,7 @@ flag:
 用法: ocean workflow <subcommand> [positional...] [--flags...]
 
 执行子命令:
-  list                          列出可用工作流（有草稿的名字后加 *；--json 为 { name, draft }）
+  list                          列出可用工作流（有草稿的名字后加 *；--json 为 { name, draft, id }，id 取自 WORKFLOW.md）
   instance <name>              创建工作流实例，返回 instance-id
   instance list                 列出实例（--workflow 按工作流名过滤，--keyword 支持逗号分隔多关键词 AND 搜索）
   next                          拉取下一个节点内容
@@ -953,7 +953,8 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
       const live = listWorkflows(root).split('\n').filter(Boolean)
       const drafts = new Set(listDraftNames(root))
       const names = [...new Set([...live, ...drafts])].sort()
-      if (args.flags.json) printJson(names.map((name) => ({ name, draft: drafts.has(name) })))
+      // id 是工作流的稳定标识（来自 WORKFLOW.md frontmatter，旧文件退化为名字；仅草稿用草稿 id）
+      if (args.flags.json) printJson(names.map((name) => ({ name, draft: drafts.has(name), id: wfGraph.workflowId(root, name) })))
       else printList(names.map((name) => (drafts.has(name) ? `${name} *` : name)), '工作流')
       break
     }

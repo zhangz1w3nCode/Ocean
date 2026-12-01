@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { AssetSaveOutcome, Workflow } from '../types'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
 import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { newWorkflowId } from '../utils/workflow-generator'
 import {
   saveWorkflowToFolder,
   loadAllWorkflowFolders,
@@ -79,7 +80,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         ? get().getWorkflowById(id)
         : (newWorkflow
           ? {
-              id: `workflow-session-${Date.now()}`,
+              // 稳定 id：落盘 WORKFLOW.md 的 id: 用它，重载后不会变成 name
+              id: newWorkflowId(),
               name: newWorkflow.name,
               description: newWorkflow.description || '',
               createdAt: new Date().toISOString(),

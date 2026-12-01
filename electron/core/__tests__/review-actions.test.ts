@@ -213,6 +213,22 @@ describe('review-actions', () => {
     expect(fs.existsSync(path.join(root, '.ocean', 'knowledges', 'INDEX.md'))).toBe(false)
   })
 
+  it('工作流通过：只补 reviewStatus/reviewedAt，WORKFLOW.md 的 id 不丢', () => {
+    const root = setup()
+    const ts = enqueue(root, {
+      kind: 'workflows',
+      name: 'w1',
+      files: [
+        { relPath: 'WORKFLOW.md', content: '---\ntype: workflow\nid: wf-123\nname: w1\n---\n\n# w1\n' },
+        { relPath: 'meta-data/flow.json', content: '{"name":"w1","nodes":[],"edges":[]}' },
+      ],
+    }).timestamp!
+    expect(approveEntry(root, 'workflows', 'w1', ts).success).toBe(true)
+    const live = fs.readFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'WORKFLOW.md'), 'utf-8')
+    expect(live).toContain('id: wf-123')
+    expect(live).toContain('reviewStatus: approved')
+  })
+
   it('详情返回快照与线上内容的配对', () => {
     const root = setup()
     fs.writeFileSync(path.join(root, '.ocean', 'nodes', '巡检.md'), '---\nname: 巡检\n---\n旧正文\n')

@@ -2,7 +2,9 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import dagre from '@dagrejs/dagre'
 import { assetDir, resolveAssetRef } from './paths'
-import { generateWorkflowMd } from './workflow-md-generator'
+import { normalizeAssetName } from './review-paths'
+import { generateWorkflowMd, newWorkflowId } from './workflow-md-generator'
+import { readFrontmatterField } from './review-frontmatter'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { validateFlow } from './workflow-validate'
 import {
@@ -104,6 +106,7 @@ export function create(root: string, name: string, opts?: { description?: string
     throw new Error(`草稿已存在: ${wfName}；继续编辑，或 ocean workflow save / discard ${wfName}`)
   }
   const flow = {
+    id: newWorkflowId(),
     name: wfName,
     description: opts?.description || '',
     inputs: [],
@@ -149,6 +152,21 @@ export function readWorkflowMd(root: string, name: string): string {
   const p = workflowMdPath(root, name)
   if (!fs.existsSync(p)) throw new Error(`WORKFLOW.md 不存在: ${name}`)
   return fs.readFileSync(p, 'utf-8')
+}
+
+// 工作流的稳定 id：线上 WORKFLOW.md 的 id（旧文件退化为工作流名）；
+// 仅草稿时用草稿 flow.id（create 时就已生成，保存会原样写进 md）。
+export function workflowId(root: string, name: string): string {
+  const mdPath = workflowMdPath(root, name)
+  if (fs.existsSync(mdPath)) {
+    return readFrontmatterField(fs.readFileSync(mdPath, 'utf-8'), 'id') || name
+  }
+  // 仅草稿（未通过）：草稿 flow.id 在 create 时生成；草稿文件名写入时已规范化
+  const normalized = normalizeAssetName(name)
+  if (!normalized) return ''
+  const draft = readDraft(root, normalized)
+  const fromDraft = draft?.flow?.id
+  return typeof fromDraft === 'string' && fromDraft.trim() ? fromDraft.trim() : ''
 }
 
 // 草稿存在时读草稿，否则读线上已通过版本

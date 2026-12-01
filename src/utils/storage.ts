@@ -1,7 +1,7 @@
 // Electron 本地存储工具
 
 import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider } from '../types'
-import { generateWorkflowMdContent } from './workflow-generator'
+import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
 import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
@@ -211,6 +211,7 @@ const chineseToNumber = (str: string): number => {
  * 生成工作流 Markdown 内容
  */
 export const generateWorkflowMd = (workflow: any, nodes: any[], edges: any[]): string => {
+  const workflowId = ensureWorkflowId(workflow)
   const lines: string[] = []
 
   // 清理 edges 中可能存在的循环引用（如 selected 属性）
@@ -237,6 +238,7 @@ export const generateWorkflowMd = (workflow: any, nodes: any[], edges: any[]): s
   // Frontmatter
   lines.push('---')
   lines.push(`type: workflow`)
+  lines.push(`id: ${workflowId}`)
   lines.push(`name: ${workflow.name}`)
   if (workflow.description) {
     lines.push(`description: ${workflow.description}`)
@@ -1136,7 +1138,7 @@ export const loadWorkflowFromFolder = async (name: string): Promise<any | null> 
 
       const data = JSON.parse(metaData)
       return {
-        id: data.workflow.id,
+        id: data.workflow.id || data.workflow.name,
         name: data.workflow.name,
         description: data.workflow.description,
         nodes: data.nodes || [],
@@ -1206,7 +1208,8 @@ export const loadWorkflowFromFolder = async (name: string): Promise<any | null> 
     // 3. 解析 WORKFLOW.md 的 frontmatter
     const frontmatterRegex = /^---\n([\s\S]*?)\n---/
     const match = mdResult.content.match(frontmatterRegex)
-    let workflowId = `wf-${Date.now()}`
+    // 旧文件没有 id: 时退化为工作流名（不现场生成，否则每次加载 id 都变）
+    let workflowId = name
     let workflowName = name
     let workflowDescription = ''
 
@@ -1256,7 +1259,7 @@ export const loadAllWorkflowFolders = async (): Promise<any[]> => {
         if (metaData) {
           const data = JSON.parse(metaData)
           workflows.push({
-            id: data.workflow.id,
+            id: data.workflow.id || data.workflow.name,
             name: data.workflow.name,
             description: data.workflow.description,
             nodes: data.nodes || [],

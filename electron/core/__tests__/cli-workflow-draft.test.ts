@@ -161,11 +161,16 @@ describe.skipIf(!CLI_EXISTS)('CLI workflow 草稿 → save（子进程）', () =
     expect(text.stdout).toContain('live-wf')
     expect(text.stdout).toContain('draft-only *')
 
-    const json = JSON.parse(run(proj, ['workflow', 'list', '--json']).stdout)
-    expect(json).toEqual([
+    const json = JSON.parse(run(proj, ['workflow', 'list', '--json']).stdout) as Array<{ name: string; draft: boolean; id: string }>
+    expect(json.map(({ name, draft }) => ({ name, draft }))).toEqual([
       { name: 'draft-only', draft: true },
       { name: 'live-wf', draft: false },
     ])
+    // id 稳定：草稿 flow.id 与已通过 WORKFLOW.md 的 id: 是同一个，而不是每次现场生成
+    const draftOnlyId = JSON.parse(fs.readFileSync(draftFile(proj, 'draft-only'), 'utf-8')).flow.id
+    expect(json[0].id).toBe(draftOnlyId)
+    expect(json[1].id).toMatch(/^wf-\d+$/)
+    expect(fs.readFileSync(path.join(liveDir(proj, 'live-wf'), 'WORKFLOW.md'), 'utf-8')).toContain(`id: ${json[1].id}`)
   })
 
   it('discard：删除草稿，线上不受影响', () => {
