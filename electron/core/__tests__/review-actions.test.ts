@@ -66,6 +66,85 @@ describe('review-actions', () => {
     expect(fs.existsSync(path.join(inst, 'run.json'))).toBe(true)
   })
 
+  it('目录型资产通过后与快照全量一致：线上多出的文件被删除且 commit 里有 D', () => {
+    const root = setup()
+    const skill = path.join(root, '.ocean', 'skills', 'demo')
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: demo\n---\n\n旧正文\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'a.mjs'), 'export const a = 1\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'b.mjs'), 'export const b = 2\n')
+    runGit(root, ['add', '-A'])
+    runGit(root, ['-c', 'user.name=ocean', '-c', 'user.email=ocean@local', 'commit', '-m', 'baseline'])
+
+    // 快照只有 a.mjs：b.mjs 就是在草稿里删掉的那个文件
+    const ts = enqueue(root, {
+      kind: 'skills',
+      name: 'demo',
+      files: [
+        { relPath: 'SKILL.md', content: '---\nname: demo\n---\n\n新正文\n' },
+        { relPath: 'scripts/a.mjs', content: 'export const a = 1\n' },
+      ],
+    }).timestamp!
+    expect(approveEntry(root, 'skills', 'demo', ts, { message: 'feat(skills): demo 删除脚本' }).success).toBe(true)
+
+    expect(fs.existsSync(path.join(skill, 'scripts', 'b.mjs'))).toBe(false)
+    expect(fs.readFileSync(path.join(skill, 'scripts', 'a.mjs'), 'utf-8')).toBe('export const a = 1\n')
+    const nameStatus = require('node:child_process').execFileSync(
+      'git', ['-C', path.join(root, '.ocean'), 'show', '--name-status', '--format=', 'HEAD'], { encoding: 'utf-8' },
+    ).split('\n').filter(Boolean).map((line: string) => line.replace('\t', ' ')).sort()
+    expect(nameStatus).toContain('D skills/demo/scripts/b.mjs')
+    expect(nameStatus).toContain('M skills/demo/SKILL.md')
+  })
+
+  it('目录型资产通过时 instance/ 里的运行时文件不被删除', () => {
+    const root = setup()
+    const wf = path.join(root, '.ocean', 'workflows', 'w1')
+    fs.mkdirSync(path.join(wf, 'meta-data'), { recursive: true })
+    fs.mkdirSync(path.join(wf, 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(wf, 'WORKFLOW.md'), '---\nname: w1\n---\n')
+    fs.writeFileSync(path.join(wf, 'meta-data', 'flow.json'), '{"nodes":[]}')
+    fs.writeFileSync(path.join(wf, 'instance', 'run.json'), '{"runtime":true}')
+    runGit(root, ['add', '-A'])
+    runGit(root, ['-c', 'user.name=ocean', '-c', 'user.email=ocean@local', 'commit', '-m', 'baseline'])
+
+    const ts = enqueue(root, {
+      kind: 'workflows',
+      name: 'w1',
+      files: [
+        { relPath: 'WORKFLOW.md', content: '---\nname: w1\n---\n\n# v2\n' },
+        { relPath: 'meta-data/flow.json', content: '{"nodes":[{"id":"p"}]}' },
+      ],
+    }).timestamp!
+    expect(approveEntry(root, 'workflows', 'w1', ts).success).toBe(true)
+    expect(fs.readFileSync(path.join(wf, 'instance', 'run.json'), 'utf-8')).toBe('{"runtime":true}')
+    expect(fs.readFileSync(path.join(wf, 'meta-data', 'flow.json'), 'utf-8')).toContain('"p"')
+  })
+
+  it('快照包含线上全部文件时不会误删（回归）', () => {
+    const root = setup()
+    const skill = path.join(root, '.ocean', 'skills', 'demo')
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: demo\n---\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'a.mjs'), 'a\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'b.mjs'), 'b\n')
+    runGit(root, ['add', '-A'])
+    runGit(root, ['-c', 'user.name=ocean', '-c', 'user.email=ocean@local', 'commit', '-m', 'baseline'])
+
+    const ts = enqueue(root, {
+      kind: 'skills',
+      name: 'demo',
+      files: [
+        { relPath: 'SKILL.md', content: '---\nname: demo\n---\n\n新正文\n' },
+        { relPath: 'scripts/a.mjs', content: 'a2\n' },
+        { relPath: 'scripts/b.mjs', content: 'b\n' },
+      ],
+    }).timestamp!
+    expect(approveEntry(root, 'skills', 'demo', ts).success).toBe(true)
+    expect(fs.existsSync(path.join(skill, 'scripts', 'a.mjs'))).toBe(true)
+    expect(fs.existsSync(path.join(skill, 'scripts', 'b.mjs'))).toBe(true)
+    expect(fs.readFileSync(path.join(skill, 'scripts', 'a.mjs'), 'utf-8')).toBe('a2\n')
+  })
+
   it('重复通过与不存在的条目返回幂等错误', () => {
     const root = setup()
     const ts = enqueue(root, { kind: 'nodes', name: 'n', files: [{ relPath: 'n.md', content: '---\nname: n\n---\n' }] }).timestamp!

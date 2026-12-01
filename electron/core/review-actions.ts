@@ -46,7 +46,34 @@ function approvedContent(kind: AssetKind, relPath: string, content: string, at: 
   return next
 }
 
-// 通过：快照写 approved → 按相对路径落盘 → 该资产一条提交 → 删快照
+// 目录型资产：通过 = 线上与该快照全量一致。快照里没有的文件从线上删掉（= 编辑器草稿里删掉的），
+// 但运行时目录（workflows 的 instance/）、队列元数据与 .git 永不删；目录只在变空时才清理。
+function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths: Set<string>): void {
+  if (!fs.existsSync(liveBase)) return
+  const walk = (dir: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name === '.review.json' || item.name === '.git') continue
+      if (kind === 'workflows' && item.name === 'instance') continue
+      const full = path.join(dir, item.name)
+      if (item.isDirectory()) {
+        walk(full)
+        continue
+      }
+      const relPath = path.relative(liveBase, full).split(path.sep).join('/')
+      if (!snapshotRelPaths.has(relPath)) fs.unlinkSync(full)
+    }
+    if (dir === liveBase) return
+    // 空目录清理：只删空目录（有内容一律保留）
+    try {
+      if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir)
+    } catch {
+      // 清理失败不影响入库（目录还在，但没有文件）
+    }
+  }
+  walk(liveBase)
+}
+
+// 通过：快照写 approved → 按相对路径落盘（目录型资产与快照对齐）→ 该资产一条提交 → 删快照
 export function approveEntry(
   root: string,
   kind: AssetKind,
@@ -65,7 +92,10 @@ export function approveEntry(
   const message = (opts?.message || '').trim() || defaultCommitMessage(kind, norm, ts)
   const relPaths: string[] = []
   const liveBase = liveAssetBaseDir(root, kind, norm)
-  const repoBase = isDirKind(kind) ? `${kind}/${norm}` : kind
+  const dirKind = isDirKind(kind)
+  // 目录型资产按资产目录整体提交：git add -A 才能把删除也放进暂存区
+  const repoBase = dirKind ? `${kind}/${norm}` : kind
+  const snapshotRelPaths = new Set(entry.files.map((file) => file.relPath))
 
   try {
     for (const file of entry.files) {
@@ -75,7 +105,12 @@ export function approveEntry(
       const target = path.join(liveBase, ...file.relPath.split('/'))
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.writeFileSync(target, content, 'utf-8')
-      relPaths.push(`${repoBase}/${file.relPath}`)
+      if (!dirKind) relPaths.push(`${repoBase}/${file.relPath}`)
+    }
+    // 目录型资产：快照是资产全量镜像，线上多出来的文件即已删除
+    if (dirKind) {
+      pruneLiveToSnapshot(kind, liveBase, snapshotRelPaths)
+      relPaths.push(repoBase)
     }
     // 知识通过后按「已通过」内容重算全局索引（设计：INDEX.md 的再生成放在审核通过时）。
     // 只在 INDEX.md 已存在时重算，避免凭空创建用户没启用的索引文件。

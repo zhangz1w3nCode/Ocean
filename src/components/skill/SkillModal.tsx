@@ -534,18 +534,13 @@ export const SkillModal: FC<SkillModalProps> = ({
     return true
   }
 
-  // 点击删除资源
+  // 点击删除资源：草稿里删除就是普通编辑（不调 IPC、不提示「暂不支持」）
   const handleDeleteResourceClick = (name: string) => {
-    // 审核模型不支持删除（通过时不删除快照之外的文件），托管态与删除 IPC 保持一致：直接告知不支持
-    if (useReviewStore.getState().status.managed) {
-      addToast('审核托管中暂不支持删除文件', 'warning')
-      return
-    }
     setDeletingFileName(name)
     setDeleteConfirmOpen(true)
   }
 
-  // 确认删除资源：只改草稿，保存时（未托管直写）才真正从磁盘移除
+  // 确认删除资源：只改草稿；保存后由审核通过把快照之外的线上文件删掉
   const handleConfirmDeleteResource = async () => {
     if (activeTab === 'content' || !deletingFileName) return
     const removing = deletingFileName
@@ -1088,7 +1083,7 @@ export const SkillModal: FC<SkillModalProps> = ({
       <ConfirmModal
         isOpen={deleteConfirmOpen}
         title="确认删除"
-        message={`确定要删除文件 "${deletingFileName}" 吗？此操作不可恢复。`}
+        message={`确定要从草稿中删除文件 "${deletingFileName}" 吗？保存并审核通过后才会从技能目录删除。`}
         confirmText="删除"
         cancelText="取消"
         onConfirm={handleConfirmDeleteResource}
