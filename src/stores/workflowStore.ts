@@ -100,23 +100,17 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         hasMetadata: true, // 标记为使用新的文件夹结构
       }
 
-      // 已存在的工作流才更新列表；新建会话在通过审核前不进列表
-      if (id) {
-        set((state) => ({
-          workflows: state.workflows.map((wf) => (wf.id === id ? updatedWorkflow : wf)),
-        }))
-      }
-
+      // 不做乐观写入：提交前不修改列表里的图（详情/画布只能看到已通过版本）。
       // 工作流统一按文件夹结构保存（单文件 .md 旧路径已下线）
       const res = await saveWorkflowToFolder(updatedWorkflow, nodes, edges)
 
-      // 入队：内容只进审核队列，线上保持已审版本（D1）
-      if (res.queued) {
-        notifyQueuedAsset('workflows', updatedWorkflow.name)
-      } else if (!id && res.success) {
-        // 未托管：保存即落盘，列表立刻出现（与其它资产一致）
+      if (res.success) {
+        // 无论入队还是直写，都以磁盘为准重载：托管=回到已通过版本，未托管=读回落盘结果
         await get().loadWorkflows()
       }
+
+      // 入队：内容只进审核队列，线上保持已审版本（D1）
+      if (res.queued) notifyQueuedAsset('workflows', updatedWorkflow.name)
       return res
     } catch (error) {
       console.error('保存工作流失败:', error)
