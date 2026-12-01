@@ -36,12 +36,11 @@ export const KnowledgeGraphView: FC = () => {
   }
 
   const handleEditConfirm = async (
-    knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'status'>,
+    knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>,
   ) => {
     if (!editingKnowledge) return false
     const success = await updateKnowledgeFile(editingKnowledge.id, {
       ...knowledgeData,
-      status: 'pending',
       updatedAt: new Date().toISOString(),
     })
     if (!success) {

@@ -161,39 +161,47 @@ describe('review-actions', () => {
     expect(approveEntry(root, 'nodes', 'm', okTs).error).toContain('不存在')
   })
 
-  it('知识通过时同步 status: validated（保持旧检索语义）', () => {
+  it('知识通过：只写 reviewStatus/reviewedAt，不再写 status', () => {
     const root = setup()
     fs.mkdirSync(path.join(root, '.ocean', 'knowledges'), { recursive: true })
     const ts = enqueue(root, {
       kind: 'knowledges',
       name: 'entities/foo',
-      files: [{ relPath: 'entities/foo.md', content: '---\nname: foo\nstatus: pending\n---\n正文\n' }],
+      files: [{ relPath: 'entities/foo.md', content: '---\nname: foo\ndomain: entities\n---\n正文\n' }],
     }).timestamp!
     expect(approveEntry(root, 'knowledges', 'entities/foo', ts).success).toBe(true)
     const live = fs.readFileSync(path.join(root, '.ocean', 'knowledges', 'entities', 'foo.md'), 'utf-8')
-    expect(live).toContain('status: validated')
     expect(live).toContain('reviewStatus: approved')
+    expect(live).toContain('reviewedAt:')
+    expect(live).not.toMatch(/^status:/m)
+    expect(live).toContain('domain: entities')
   })
 
-  it('知识通过时若存在 INDEX.md 则按已通过内容重算并一起提交', () => {
+  it('知识通过时若存在 INDEX.md 则按线上全部知识（不按 status 过滤）重算并一起提交', () => {
     const root = setup()
     const dir = path.join(root, '.ocean', 'knowledges')
     fs.mkdirSync(path.join(dir, 'entities'), { recursive: true })
-    fs.writeFileSync(path.join(dir, 'INDEX.md'), '---\nname: INDEX\nstatus: validated\n---\n\n旧索引\n')
+    fs.writeFileSync(path.join(dir, 'INDEX.md'), '---\nname: INDEX\n---\n\n旧索引\n')
     fs.writeFileSync(
       path.join(dir, 'entities', 'foo.md'),
-      '---\nname: foo\ndomain: entities\nstatus: validated\n---\n\n旧正文\n',
+      '---\nname: foo\ndomain: entities\nstatus: pending\n---\n\n旧正文\n',
+    )
+    // 存量知识（从未审核过、无 reviewStatus）也必须进索引
+    fs.writeFileSync(
+      path.join(dir, 'entities', 'bar.md'),
+      '---\nname: bar\ndomain: entities\n---\n\n存量正文\n',
     )
     const ts = enqueue(root, {
       kind: 'knowledges',
       name: 'entities/foo',
-      files: [{ relPath: 'entities/foo.md', content: '---\nname: foo\ndomain: entities\nstatus: pending\n---\n\n新正文\n' }],
+      files: [{ relPath: 'entities/foo.md', content: '---\nname: foo\ndomain: entities\n---\n\n新正文\n' }],
     }).timestamp!
     expect(approveEntry(root, 'knowledges', 'entities/foo', ts, { message: 'feat(knowledges): foo' }).success).toBe(true)
 
     const index = fs.readFileSync(path.join(dir, 'INDEX.md'), 'utf-8')
     expect(index).toContain('entities')
     expect(index).toContain('foo.md')
+    expect(index).toContain('bar.md')
     // INDEX.md 与知识文件在同一条提交里
     const names = require('node:child_process').execFileSync(
       'git', ['-C', path.join(root, '.ocean'), 'show', '--name-only', '--format=', 'HEAD'], { encoding: 'utf-8' },
@@ -207,7 +215,7 @@ describe('review-actions', () => {
     const ts = enqueue(root, {
       kind: 'knowledges',
       name: 'k',
-      files: [{ relPath: 'k.md', content: '---\nname: k\nstatus: pending\n---\n\n正文\n' }],
+      files: [{ relPath: 'k.md', content: '---\nname: k\n---\n\n正文\n' }],
     }).timestamp!
     expect(approveEntry(root, 'knowledges', 'k', ts).success).toBe(true)
     expect(fs.existsSync(path.join(root, '.ocean', 'knowledges', 'INDEX.md'))).toBe(false)

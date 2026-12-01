@@ -19,7 +19,7 @@ type CreateMode = 'select' | 'manual' | 'agentic'
 interface KnowledgeModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (knowledge: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'status'>) => Promise<boolean>
+  onConfirm: (knowledge: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => Promise<boolean>
   mode: 'create' | 'edit'
   initialData?: KnowledgeFile
   existingNames?: string[]

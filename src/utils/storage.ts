@@ -1861,7 +1861,7 @@ const FLOW_STYLE_FIELDS = ['tags']
 
 // 生成知识库格式的 Markdown（以原始 frontmatter 为基础合并，只更新本次提供的字段，保留未知字段）
 export const generateKnowledgeMarkdown = (
-  metadata: { name: string; summary: string; tags: string[]; category?: string; status?: string },
+  metadata: { name: string; summary: string; tags: string[]; category?: string },
   content: string,
   rawFrontmatter?: Record<string, any>
 ): string => {
@@ -1886,12 +1886,9 @@ export const generateKnowledgeMarkdown = (
     delete frontmatter.tags
   }
 
-  // status：调用方显式指定时以其为准；否则保留原值；原无 status 时默认 pending
-  if (metadata.status) {
-    frontmatter.status = metadata.status
-  } else if (!('status' in frontmatter)) {
-    frontmatter.status = 'pending'
-  }
+  // status 字段已废弃（线上即已通过，审核状态统一走 reviewStatus）：
+  // 合并旧 frontmatter 时主动删除，避免历史文件的 status 行被一直写回
+  delete frontmatter.status
 
   // category 不写入 frontmatter：分类以文件所在子目录为事实来源
 
@@ -1946,7 +1943,6 @@ export const saveKnowledgeFilesToLocal = async (knowledges: any[]): Promise<bool
         summary: knowledge.summary || '',
         tags: knowledge.tags || [],
         category: knowledge.category || '',
-        status: knowledge.status || 'pending',
       }
       const mdContent = generateKnowledgeMarkdown(metadata, knowledge.content || '', knowledge.rawFrontmatter)
 
@@ -1992,7 +1988,6 @@ export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<As
       summary: knowledge.summary || '',
       tags: knowledge.tags || [],
       category: knowledge.category || '',
-      status: knowledge.status || 'pending',
     }
     const mdContent = generateKnowledgeMarkdown(metadata, knowledge.content || '', knowledge.rawFrontmatter)
     const savePath = knowledge.category
@@ -2055,8 +2050,6 @@ export const loadKnowledgeFilesFromLocal = async (): Promise<any[]> => {
             summary: metadata.summary || metadata.description || '',
             content: body,
             tags: Array.isArray(metadata.tags) ? metadata.tags : [],
-            // 审核状态：frontmatter 无 status 时视为 pending（存量兼容）
-            status: metadata.status === 'validated' ? 'validated' : 'pending',
             category: category,
             filepath: knowledgePath,
             rawFrontmatter: metadata,
@@ -2112,7 +2105,7 @@ export const loadKnowledgeRawFile = async (
 }
 
 // 拆出知识文件开头的 YAML 头与正文。
-// 必须返回**原文字面量**而非重新序列化：实际知识文件的 frontmatter 含 domain/status 等
+// 必须返回**原文字面量**而非重新序列化：实际知识文件的 frontmatter 含 domain/reviewStatus 等
 // store 并不感知的字段（见 loadKnowledgeFilesFromLocal 只取 name/description/tags/category），
 // 一旦走 YAML 往返就会丢字段。编辑区只展示 body，写回时用 joinKnowledgeRawFile 原样拼回。
 const FRONTMATTER_FENCE = /^---\n([\s\S]*?)\n---\n/

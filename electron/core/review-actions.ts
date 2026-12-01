@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { type AssetKind, isAssetKind, isDirKind, liveAssetBaseDir, normalizeAssetName } from './review-paths'
 import { commitPaths, isManaged, runGit } from './review-git'
 import { readEntry, removeEntry, setEntryStatus } from './review-queue'
-import { readFrontmatterField, setFrontmatterFields } from './review-frontmatter'
+import { setFrontmatterFields } from './review-frontmatter'
 import { generateKnowledgeIndex } from './knowledge-index'
 
 export interface ApproveResult {
@@ -36,14 +36,9 @@ function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string
   return `chore(${kind}): ${name} ${ts}`
 }
 
-// 通过后线上文件即「已通过」：写 reviewStatus/ reviewedAt；知识同时把旧 status 置为 validated，
-// 以免旧检索（status === validated）看不到新通过的卡片
-function approvedContent(kind: AssetKind, relPath: string, content: string, at: string): string {
-  let next = setFrontmatterFields(content, { reviewStatus: 'approved', reviewedAt: at })
-  if (kind === 'knowledges' && readFrontmatterField(content, 'status') !== null) {
-    next = setFrontmatterFields(next, { status: 'validated' })
-  }
-  return next
+// 通过后线上文件即「已通过」：统一写 reviewStatus/ reviewedAt（六类资产完全一致，无知识专属逻辑）
+function approvedContent(content: string, at: string): string {
+  return setFrontmatterFields(content, { reviewStatus: 'approved', reviewedAt: at })
 }
 
 // 目录型资产：通过 = 线上与该快照全量一致。快照里没有的文件从线上删掉（= 编辑器草稿里删掉的），
@@ -100,7 +95,7 @@ export function approveEntry(
   try {
     for (const file of entry.files) {
       const content = file.relPath === entry.primaryRelPath
-        ? approvedContent(kind, file.relPath, file.content, at)
+        ? approvedContent(file.content, at)
         : file.content
       const target = path.join(liveBase, ...file.relPath.split('/'))
       fs.mkdirSync(path.dirname(target), { recursive: true })
@@ -112,12 +107,12 @@ export function approveEntry(
       pruneLiveToSnapshot(kind, liveBase, snapshotRelPaths)
       relPaths.push(repoBase)
     }
-    // 知识通过后按「已通过」内容重算全局索引（设计：INDEX.md 的再生成放在审核通过时）。
+    // 知识通过后按「线上全部知识」重算全局索引（设计：INDEX.md 的再生成放在审核通过时）。
     // 只在 INDEX.md 已存在时重算，避免凭空创建用户没启用的索引文件。
     if (kind === 'knowledges' && norm.toLowerCase() !== 'index') {
       const indexPath = path.join(root, '.ocean', 'knowledges', 'INDEX.md')
       if (fs.existsSync(indexPath)) {
-        const entries = collectApprovedKnowledgeEntries(root)
+        const entries = collectLiveKnowledgeEntries(root)
         fs.writeFileSync(indexPath, generateKnowledgeIndex(entries), 'utf-8')
         relPaths.push('knowledges/INDEX.md')
       }
@@ -137,8 +132,8 @@ export function approveEntry(
   return { success: true, hash: commit.hash, message }
 }
 
-// 已通过的知识条目（status: validated），供 INDEX.md 重算使用
-function collectApprovedKnowledgeEntries(root: string): Array<{ name: string; category?: string }> {
+// 线上全部知识（排除 INDEX.md），供 INDEX.md 重算使用；线上即已通过，不再看 status
+function collectLiveKnowledgeEntries(root: string): Array<{ name: string; category?: string }> {
   const base = path.join(root, '.ocean', 'knowledges')
   const out: Array<{ name: string; category?: string }> = []
   if (!fs.existsSync(base)) return out
@@ -152,8 +147,6 @@ function collectApprovedKnowledgeEntries(root: string): Array<{ name: string; ca
       }
       if (!item.name.toLowerCase().endsWith('.md')) continue
       if (item.name.toLowerCase() === 'index.md') continue
-      const raw = fs.readFileSync(full, 'utf-8')
-      if ((readFrontmatterField(raw, 'status') || '').trim() !== 'validated') continue
       const relDir = path.relative(base, path.dirname(full)).split(path.sep).join('/')
       out.push({
         name: item.name.replace(/\.md$/i, ''),

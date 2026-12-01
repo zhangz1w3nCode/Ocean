@@ -60,8 +60,6 @@ export function create(root: string, relPath: string, content: string, opts?: {
   if (opts?.tags && opts.tags.length > 0) {
     fm += `tags: [${opts.tags.join(', ')}]\n`
   }
-  // 新建知识默认待审核（旧 status 字段保留，通过审核时统一置为 validated）
-  fm += `status: pending\n`
   fm += `---\n\n${content}\n`
   return assertSaved(saveAsset(root, {
     kind: 'knowledges',
@@ -96,8 +94,7 @@ export function update(root: string, relPath: string, content: string, opts?: {
       delete fields.tags
     }
   }
-  // 更新后回退为待审核
-  fields.status = 'pending'
+  // 更新不再改任何审核字段：审核状态只由队列的 reviewStatus 承担（与其它五类资产一致）
   // domain 字段与文件实际位置保持一致（兼容无 domain 字段的历史知识）
   const fileDomain = path.dirname(path.relative(dir(root), filePath))
   if (fileDomain !== '.') {
@@ -302,6 +299,9 @@ function parseFrontmatter(raw: string): { fields: Record<string, string>, body: 
       if (key) fields[key] = val
     }
   }
+  // status 字段已废弃（线上即已通过，审核状态只走 reviewStatus）：
+  // 解析即丢弃，检索元数据不再暴露；所有经 buildFrontmatter 回写的保存（update / domain 重命名）也随之清掉旧值
+  delete fields.status
   return { fields, body }
 }
 
@@ -331,7 +331,8 @@ export interface KnowledgeSearchResult {
   matches: KnowledgeSearchMatch[] // 命中上下文
 }
 
-// 全文检索已审核通过（status=validated）的知识，返回标题/元数据/摘要/命中上下文，不返回文档原文。
+// 全文检索线上全部知识（排除 INDEX.md），返回标题/元数据/摘要/命中上下文，不返回文档原文。
+// 线上即已通过，不再按任何 status 过滤。
 export function search(root: string, keyword: string, opts?: { top?: number; context?: number }): KnowledgeSearchResult[] {
   if (!keyword || keyword.trim() === '') return []
   const top = typeof opts?.top === 'number' && opts.top >= 0 ? opts.top : 5
@@ -350,7 +351,6 @@ export function search(root: string, keyword: string, opts?: { top?: number; con
       continue
     }
     const { fields, body } = parseFrontmatter(raw)
-    if ((fields.status || '').trim() !== 'validated') continue
 
     const lines = body.split('\n')
     const matches: KnowledgeSearchMatch[] = []

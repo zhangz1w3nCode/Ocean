@@ -91,16 +91,16 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 ### 知识管理
 
-知识存于 \`.ocean/knowledges/<path>.md\`（子目录即 domain，自动写入 YAML 头；新建状态为 \`pending\`）。隐藏目录（如 \`.raw/\`）下的卡片不由 \`list\` 列出，但 \`read\` 可按路径读到。
+知识存于 \`.ocean/knowledges/<path>.md\`（子目录即 domain，自动写入 YAML 头）。隐藏目录（如 \`.raw/\`）下的卡片不由 \`list\` 列出，但 \`read\` 可按路径读到。
 
 | 命令 | 作用 |
 |------|------|
 | \`ocean knowledge list\` | 列出所有知识 |
 | \`ocean knowledge read <path>\` | 读取知识正文（\`<path>\` 相对 \`.ocean/knowledges/\`，如 \`project/xxx.md\`） |
 | \`ocean knowledge create <path>\` | 创建知识；\`--summary\` 与 \`--tags\` 必填不可为空 |
-| \`ocean knowledge update <path>\` | 更新知识；三项均可选、缺省保留原值；无正文则保留原正文；update 后 \`status\` 回退 \`pending\` |
+| \`ocean knowledge update <path>\` | 更新知识；三项均可选、缺省保留原值；无正文则保留原正文 |
 | \`ocean knowledge delete <path>\` | 删除知识 |
-| \`ocean knowledge search <keyword>\` | 只检索 \`status=validated\` 的知识，不返回原文；\`--top\`（默认 5）/\`--context\`（默认 2） |
+| \`ocean knowledge search <keyword>\` | 检索 \`.ocean/knowledges\` 下的知识，不返回原文；\`--top\`（默认 5）/\`--context\`（默认 2） |
 | \`ocean knowledge domain list [name]\` / \`create <name>\` / \`search <keyword>\` / \`update <old> <new>\` | domain 文件夹的列表/创建/检索/重命名（重命名同步刷新下属知识的 domain 字段） |
 
 ### 智能体管理
@@ -173,7 +173,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 - 内容输入三选一: \`--content "短内容"\` / \`--content-file <path>\` / stdin（例外：ocean knowledge 与 ocean task 不适用）
 - node/resource/agent/skill 的 update 必须提供正文（缺省报错 exit 2）；只改元信息时显式加 \`--no-content\` 表示不动正文（优先于 \`--content\`）；\`--description\` 不传或传空值均保留原描述
 - ocean knowledge create: \`--summary\` 与 \`--tags\` 必填不可为空；正文仅能用 \`--content "$(cat 文件)"\` 传入；正文开头不得包含 YAML frontmatter
-- ocean knowledge update: \`--content\`/\`--summary\`/\`--tags\` 三项均可选（缺省保留原值），至少一项有效；正文仅 \`--content "$(cat 文件)"\` 且开头不得含 YAML frontmatter；update 后 status 回退 pending
+- ocean knowledge update: \`--content\`/\`--summary\`/\`--tags\` 三项均可选（缺省保留原值），至少一项有效；正文仅 \`--content "$(cat 文件)"\` 且开头不得含 YAML frontmatter
 - ocean knowledge domain: domain 即知识所在文件夹（相对 .ocean/knowledges），create/update 知识时自动写入 YAML 头 domain 字段；\`domain list\` 树形表格展示全部 domain 层级（名称列含树形前缀，不含知识卡片，JSON 为完整路径数组）、\`domain list <name>\` 仅列其直接子 domain（表格显示名称本身，JSON 为完整路径数组，不递归）、\`domain create <name>\` 建文件夹、\`domain search <keyword>\` 匹配名称、\`domain update <old> <new>\` 重命名并同步下属知识 domain 字段
 - ocean task create/update/context save: 任务内容与上下文内容仅能用 \`--content "$(cat 文件)"\` 传入（禁用 --content-file / stdin，正文开头不得包含 YAML frontmatter）
 - ocean task update: \`--content\`/\`--handler\`/\`--related-codebases\`/\`--tags\`/\`--related\` 未提供则保留原值；显式清空用 \`--no-handler\`/\`--no-related-codebases\`/\`--no-tags\`/\`--no-related\`/\`--no-workflow\`/\`--no-workflow-instance\`（数组 flag 逗号分隔，如 \`--related-codebases Ocean,pi-agent\`；代码库名必须是当前项目 \`.ocean/codebases/\` 下真实存在的，否则报错 exit 2）

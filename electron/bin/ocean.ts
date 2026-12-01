@@ -524,7 +524,7 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
   create <path>                创建知识
   update <path>                更新知识
   delete <path>                删除知识
-  search <keyword>             检索已审核知识（仅 status=validated，不返回原文）
+  search <keyword>             检索线上全部知识（不返回原文）
   domain list [name]            列出 domain 结构
   domain create <name>          创建 domain
   domain search <keyword>       按 keyword 匹配 domain 名称
@@ -1439,7 +1439,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         throw new UsageError('创建知识必须通过 --content 传入正文（长内容可 --content "$(cat file.md)"），不支持 --content-file / stdin')
       }
       if (content.trimStart().startsWith('---')) {
-        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags/status 由系统自动生成')
+        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags 由系统自动生成')
       }
       const summary = typeof args.flags.summary === 'string' ? args.flags.summary : undefined
       if (!summary || summary.trim() === '') {
@@ -1465,7 +1465,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
       const contentFlag = typeof args.flags.content === 'string' ? args.flags.content : undefined
       const content = contentFlag !== undefined && contentFlag.trim() !== '' ? contentFlag : undefined
       if (content !== undefined && content.trimStart().startsWith('---')) {
-        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags/status 由系统自动生成')
+        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags 由系统自动生成')
       }
       const summaryFlag = typeof args.flags.summary === 'string' ? args.flags.summary : undefined
       const summary = summaryFlag !== undefined && summaryFlag.trim() !== '' ? summaryFlag : undefined
@@ -1557,7 +1557,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
       if (args.flags.json) {
         printJson(results)
       } else if (results.length === 0) {
-        rawOut('未找到匹配的已审核知识（仅检索 status=validated）')
+        rawOut('未找到匹配的知识')
       } else {
         const lines: string[] = []
         for (const r of results) {

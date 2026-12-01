@@ -10,6 +10,7 @@ import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
 import type { KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
+import { filterKnowledgeFiles } from '../utils/knowledgeFilters'
 
 export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { knowledgeFiles, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
@@ -44,30 +45,17 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 动态生成索引内容（当 INDEX.md 不存在时使用）
   const generatedIndexContent = useMemo(() => {
-    // 使用排除 INDEX 且已审核通过（validated）的知识文件列表来生成树形目录
-    const nonIndexFiles = knowledgeFiles
-      .filter((k) => k.name.toLowerCase() !== 'index')
-      .filter((k) => k.status === 'validated')
+    // 使用排除 INDEX 的线上知识文件列表来生成树形目录
+    const nonIndexFiles = knowledgeFiles.filter((k) => k.name.toLowerCase() !== 'index')
     if (nonIndexFiles.length === 0) return null
     return generateIndexContent(nonIndexFiles)
   }, [knowledgeFiles])
 
   // 过滤知识文件（排除 INDEX.md，支持标签搜索）
-  const filteredKnowledges = useMemo(() => {
-    return knowledgeFiles
-      .filter((k) => k.name.toLowerCase() !== 'index') // 排除全局索引
-      .filter((k) => k.status === 'validated') // 知识库仅展示已审核通过的知识
-      .filter((knowledge) => {
-        const query = searchQuery.toLowerCase()
-        const matchesSearch =
-          knowledge.name.toLowerCase().includes(query) ||
-          knowledge.summary?.toLowerCase().includes(query) ||
-          knowledge.content?.toLowerCase().includes(query) ||
-          knowledge.category?.toLowerCase().includes(query) ||
-          knowledge.tags?.some(tag => tag.toLowerCase().includes(query))
-        return matchesSearch
-      })
-  }, [knowledgeFiles, searchQuery])
+  const filteredKnowledges = useMemo(
+    () => filterKnowledgeFiles(knowledgeFiles, searchQuery),
+    [knowledgeFiles, searchQuery],
+  )
 
   // 按分类分组
   const groupedKnowledges = useMemo(() => {
@@ -136,7 +124,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   }
 
   // 确认创建/编辑
-  const handleModalConfirm = async (knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'status'>) => {
+  const handleModalConfirm = async (knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => {
     const now = new Date().toISOString()
 
     if (modalMode === 'create') {
@@ -147,8 +135,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         type: 'knowledge',
         createdAt: now,
         updatedAt: now,
-        // 新建知识默认待审核
-        status: 'pending',
       }
       return await addKnowledgeFile(newKnowledge)
     } else if (modalMode === 'edit' && editingKnowledge) {
@@ -156,8 +142,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
       return await updateKnowledgeFile(editingKnowledge.id, {
         ...knowledgeData,
         updatedAt: now,
-        // 更新知识后回退为待审核
-        status: 'pending',
       })
     }
     return false
@@ -201,8 +185,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
       // 已存在则覆盖更新
       success = await updateKnowledgeFile(globalIndexKnowledge.id, {
         content: generatedIndexContent || '',
-        // INDEX.md 为系统生成的全局索引，始终保持 validated
-        status: 'validated',
         updatedAt: new Date().toISOString(),
       })
     } else {
@@ -215,7 +197,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         summary: '知识库全局索引',
         content: generatedIndexContent || '',
         tags: ['index'],
-        status: 'validated',
         createdAt: now,
         updatedAt: now,
       }
@@ -235,9 +216,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   const handleRefreshGlobalIndex = async (): Promise<string | null> => {
     await loadKnowledgeFiles() // 从磁盘重新读取知识库文件
     const latestFiles = useKnowledgeStore.getState().knowledgeFiles
-    const nonIndexFiles = latestFiles
-      .filter((k) => k.name.toLowerCase() !== 'index')
-      .filter((k) => k.status === 'validated')
+    const nonIndexFiles = latestFiles.filter((k) => k.name.toLowerCase() !== 'index')
     if (nonIndexFiles.length === 0) {
       addToast('刷新成功', 'success')
       return null

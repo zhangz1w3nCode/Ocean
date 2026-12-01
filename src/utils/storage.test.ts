@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { generateKnowledgeMarkdown, generateWorkflowMd, parseWorkflowMd } from './storage'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { generateKnowledgeMarkdown, generateWorkflowMd, loadKnowledgeFilesFromLocal, parseWorkflowMd } from './storage'
 
 describe('generateWorkflowMd（旧单文件格式）：稳定 id', () => {
   it('有 id：frontmatter 按 type → id → name 写入，parseWorkflowMd 读回同一个 id', () => {
@@ -87,7 +87,7 @@ describe('generateKnowledgeMarkdown', () => {
       expect(fm).not.toContain('tags:')
     })
 
-    it('无 rawFrontmatter 且 tags 为空时 frontmatter 为 name/summary/status', () => {
+    it('无 rawFrontmatter 且 tags 为空时 frontmatter 为 name/summary', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'desc', tags: [] },
         '内容'
@@ -95,51 +95,44 @@ describe('generateKnowledgeMarkdown', () => {
       const fm = parse(md).frontmatter
       expect(fm).toContain('name: test')
       expect(fm).toContain('summary: desc')
-      expect(fm).toContain('status: pending')
-      expect(fm.split('\n').filter(l => l.trim() && !l.startsWith(' ')).length).toBe(3)
+      expect(fm).not.toContain('status:')
+      expect(fm.split('\n').filter(l => l.trim() && !l.startsWith(' ')).length).toBe(2)
     })
   })
 
-  describe('status 语义', () => {
-    it('未指定 status 且无 rawFrontmatter 时默认 pending', () => {
+  describe('status 已废弃', () => {
+    it('新建生成不含 status（审核状态只走 reviewStatus）', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'd', tags: [] },
         '内容'
       )
-      expect(parse(md).frontmatter).toContain('status: pending')
+      expect(parse(md).frontmatter).not.toContain('status:')
     })
 
-    it('显式指定 status=validated 时以其为准', () => {
-      const md = generateKnowledgeMarkdown(
-        { name: 'test', summary: 'd', tags: [], status: 'validated' },
-        '内容',
-        { status: 'pending' }
-      )
-      const fm = parse(md).frontmatter
-      expect(fm).toContain('status: validated')
-      expect(fm).not.toContain('status: pending')
-    })
-
-    it('未指定 status 但 rawFrontmatter 已有 status 时保留原值', () => {
+    it('旧 frontmatter 带 status: pending 时重新生成后 status 行消失，其它未知字段保留', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'd', tags: [] },
         '内容',
-        { status: 'validated' }
+        { status: 'pending', domain: 'ocean/sub', reviewStatus: 'approved', reviewedAt: '2024-01-01T00:00:00.000Z' }
       )
-      expect(parse(md).frontmatter).toContain('status: validated')
+      const fm = parse(md).frontmatter
+      expect(fm).not.toMatch(/^status:/m)
+      expect(fm).toContain('domain: ocean/sub')
+      expect(fm).toContain('reviewStatus: approved')
+      expect(fm).toContain('reviewedAt: 2024-01-01T00:00:00.000Z')
     })
   })
 
   describe('未知字段保留（rawFrontmatter 合并）', () => {
-    it('保留 rawFrontmatter 中的 domain/status 等未知字段', () => {
+    it('保留 rawFrontmatter 中的 domain/reviewStatus 等未知字段', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'd', tags: ['a'] },
         '内容',
-        { domain: 'ocean/sub', status: 'validated' }
+        { domain: 'ocean/sub', reviewStatus: 'approved' }
       )
       const fm = parse(md).frontmatter
       expect(fm).toContain('domain: ocean/sub')
-      expect(fm).toContain('status: validated')
+      expect(fm).toContain('reviewStatus: approved')
       expect(fm).toContain('summary: d')
       expect(fm).toContain('name: test')
     })
@@ -215,5 +208,40 @@ describe('generateKnowledgeMarkdown', () => {
       expect(tagsLine).toContain('保留标签')
       expect(tagsLine).not.toContain('旧')
     })
+  })
+})
+
+describe('loadKnowledgeFilesFromLocal（线上即已通过）', () => {
+  const api = {
+    loadAllKnowledgeFiles: async () => ({ success: true, files: ['legacy.md', 'entities/fresh.md'] }),
+    loadKnowledgeFile: async (name: string) => ({
+      success: true,
+      content: name === 'legacy'
+        ? '---\nname: legacy\nstatus: pending\ndomain: entities\n---\n旧正文\n'
+        : '---\nname: fresh\n---\n新正文\n',
+      mtime: '2024-01-01T00:00:00.000Z',
+    }),
+  }
+
+  beforeEach(() => {
+    ;(globalThis as unknown as { window: unknown }).window = { electronAPI: api }
+  })
+
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window
+  })
+
+  it('旧文件（含 status: pending）读出的对象没有 status 字段，列表照常返回', async () => {
+    const files = await loadKnowledgeFilesFromLocal()
+    expect(files).toHaveLength(2)
+    const legacy = files.find((f) => f.name === 'legacy')!
+    expect('status' in legacy).toBe(false)
+    expect(legacy.content).toContain('旧正文')
+    // 原始快照仍保留旧字段，供保存时惰性清理
+    expect(legacy.rawFrontmatter.status).toBe('pending')
+    expect(legacy.category).toBe('')
+    const fresh = files.find((f) => f.name === 'fresh')!
+    expect(fresh.category).toBe('entities')
+    expect(fresh.filepath).toBe('entities/fresh')
   })
 })

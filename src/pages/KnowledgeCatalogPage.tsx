@@ -20,6 +20,7 @@ import {
   splitKnowledgeRawFile, joinKnowledgeRawFile,
   type KnowledgeFolder,
 } from '../utils/storage'
+import { stripKnowledgeStatusLine } from '../utils/knowledgeFrontmatter'
 
 interface TreeNode {
   name: string
@@ -72,20 +73,6 @@ function buildTree(folders: KnowledgeFolder[], filePaths: string[]): TreeNode[] 
   }
   sortRecursive(root)
   return root
-}
-
-/**
- * 在 frontmatter 原文字面量中设置 status 字段：
- * 已有 status 行则替换，否则在闭合 --- 之前插入；无 frontmatter 时原样返回。
- */
-function setFrontmatterStatus(frontmatter: string, status: string): string {
-  if (!frontmatter) return frontmatter
-  if (/^status:.*$/m.test(frontmatter)) {
-    return frontmatter.replace(/^status:.*$/m, `status: ${status}`)
-  }
-  const close = frontmatter.lastIndexOf('---')
-  if (close <= 0) return frontmatter
-  return `${frontmatter.slice(0, close)}status: ${status}\n${frontmatter.slice(close)}`
 }
 
 /** 「相关知识」栏宽度：默认与拖拽范围，以及拖得足够窄时自动收起的阈值 */
@@ -158,7 +145,7 @@ const TreeRow: FC<TreeRowProps> = ({
  */
 export const KnowledgeCatalogPage: FC = () => {
   const { knowledgeFiles, loadKnowledgeFiles } = useKnowledgeStore()
-  // 图谱数据及其自带的 validated 知识列表：与 graphData 出自同一次 memo，
+  // 图谱数据及其自带的线上知识列表：与 graphData 出自同一次 memo，
   // 节点 id 天然一致，用于反查邻居知识的 filepath 做跳转
   const { graphData, knowledgeFiles: graphKnowledges } = useKnowledgeGraph()
   const { addToast } = useToastStore()
@@ -229,11 +216,10 @@ export const KnowledgeCatalogPage: FC = () => {
   }, [relatedWidth])
 
   const tree = useMemo(() => {
-    // 知识目录仅展示已审核通过（validated）的知识
+    // 知识目录展示线上全部知识（线上即已通过，不再按任何审核状态过滤）
     const filePaths = Array.from(
       new Set(
         knowledgeFiles
-          .filter((k) => k.status === 'validated')
           .map((k) => k.filepath)
           .filter((p): p is string => !!p),
       ),
@@ -275,11 +261,8 @@ export const KnowledgeCatalogPage: FC = () => {
   const handleSave = useCallback(async () => {
     if (!selectedPath) return
     setSaving(true)
-    // 更新即视为新内容：状态回退为待审核（INDEX.md 为系统生成的全局索引，不参与审核）
-    const isIndex = (selectedPath.split('/').pop() || '').toLowerCase() === 'index'
-    const nextFrontmatter = isIndex
-      ? frontmatterRef.current
-      : setFrontmatterStatus(frontmatterRef.current, 'pending')
+    // 保存即清理已废弃的 status 行：线上即已通过，审核状态只由队列（reviewStatus）承担
+    const nextFrontmatter = stripKnowledgeStatusLine(frontmatterRef.current)
     const outcome = await saveKnowledgeRawFile(
       selectedPath,
       joinKnowledgeRawFile(nextFrontmatter, body),
@@ -290,7 +273,7 @@ export const KnowledgeCatalogPage: FC = () => {
       setDirty(false)
       // 托管开启时内容只进队列：提示入队并刷新审核列表，线上仍是已审版本（D1）
       if (outcome.queued) notifyQueuedAsset('knowledges', selectedPath)
-      else addToast('已保存，状态已置为待审核', 'success')
+      else addToast('已保存', 'success')
       // 让知识库/知识图谱 tab 与本 tab 数据一致
       await loadKnowledgeFiles()
     } else {
