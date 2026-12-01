@@ -5,12 +5,13 @@ import { SkillCard, SkillModal, SkillDetailModal } from '../components/skill'
 import { useSkillStore } from '../stores/skillStore'
 import { useState, useEffect } from 'react'
 import type { SkillFile } from '../types'
+import type { SkillDraftInput } from '../utils/skillDraft'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 
 export const SkillsPage: FC = () => {
-  const { skillFiles, addSkillFile, updateSkillFile, deleteSkillFile, loadSkillFiles } = useSkillStore()
+  const { skillFiles, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
@@ -76,31 +77,12 @@ export const SkillsPage: FC = () => {
     setEditingSkill(undefined)
   }
 
-  // 确认创建/编辑
-  const handleModalConfirm = async (skillData: Omit<SkillFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'scripts' | 'references' | 'examples'>) => {
-    const now = new Date().toISOString()
-
-    if (modalMode === 'create') {
-      // 创建新技能
-      const newSkill: SkillFile = {
-        ...skillData,
-        id: `skill-${Date.now()}`,
-        type: 'skill',
-        scripts: [],
-        references: [],
-        examples: [],
-        createdAt: now,
-        updatedAt: now,
-      }
-      return await addSkillFile(newSkill)
-    } else if (modalMode === 'edit' && editingSkill) {
-      // 更新技能
-      return await updateSkillFile(editingSkill.id, {
-        ...skillData,
-        updatedAt: now,
-      })
-    }
-    return false
+  // 确认创建/编辑：草稿（技能内容 + 全部资源文件）一次提交
+  const handleModalConfirm = async (draft: Omit<SkillDraftInput, 'source'>) => {
+    return await saveSkillDraft({
+      ...draft,
+      source: modalMode === 'create' ? 'create' : 'update',
+    })
   }
 
   // 点击删除

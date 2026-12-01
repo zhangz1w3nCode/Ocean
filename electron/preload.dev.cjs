@@ -71,6 +71,8 @@ const electronAPI = {
 
   // 技能文件数据持久化（目录结构，存储在 skills 目录）
   createSkillDirectory: (name, input) => ipcRenderer.invoke('create-skill-directory', name, input),
+  // 技能编辑器草稿一次提交：SKILL.md + 全部资源文件（一次入队/一次落盘）
+  saveSkillDirectory: (name, files) => ipcRenderer.invoke('save-skill-directory', name, files),
   saveSkillFile: (name, content) => ipcRenderer.invoke('save-skill-file', name, content),
   loadSkillFile: (name) => ipcRenderer.invoke('load-skill-file', name),
   deleteSkillDirectory: (name) => ipcRenderer.invoke('delete-skill-directory', name),

@@ -3,8 +3,6 @@ import { useState, useEffect, useRef } from 'react'
 import { Modal, Input, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { Edit3, Eye } from 'lucide-react'
 import { useToastStore } from '../../stores/toastStore'
-import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
-import { useReviewStore } from '../../stores/reviewStore'
 import type { SkillResource } from '../../types'
 
 interface SkillResourceEditModalProps {
@@ -76,10 +74,7 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
 
     const success = await onConfirm(fileName.trim(), fileContent.trim())
     if (success) {
-      // 托管开启时文件只进审核队列（store 已弹入队提示），不再谎报创建成功
-      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(mode === 'create' ? '文件创建成功' : '文件更新成功', 'success')
-      }
+      // onConfirm 现在只改父弹窗的内存草稿（保存技能时才写盘/入队），父层负责提示
       initialSnapshot.current = getSnapshot()
       onClose()
     } else {

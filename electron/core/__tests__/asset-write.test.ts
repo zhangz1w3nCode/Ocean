@@ -143,6 +143,80 @@ describe('asset-write', () => {
     expect(entry.files.map((f) => f.relPath).sort()).toEqual(['SKILL.md', 'scripts/x.mjs', 'scripts/y.mjs'])
   })
 
+  it('技能编辑器完整快照（replace，未托管直写路径的删除语义）：一次调用只产生 1 条待审，且不把线上未列出的文件合回来', () => {
+    const r = root()
+    const skill = path.join(r, '.ocean', 'skills', 's1')
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: s1\n---\n\n正文\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'old.mjs'), 'export const old = 1\n')
+    initReviewGit(r)
+
+    const res = saveAsset(r, {
+      kind: 'skills',
+      name: 's1',
+      files: [
+        { relPath: 'SKILL.md', content: '---\nname: s1\n---\n\n新正文\n' },
+        { relPath: 'scripts/a.mjs', content: 'export const a = 1\n' },
+        { relPath: 'scripts/b.mjs', content: 'export const b = 2\n' },
+        { relPath: 'references/guide.md', content: '# 指南\n' },
+      ],
+      source: 'update',
+      snapshotMode: 'replace',
+    })
+    expect(res.queued).toBe(true)
+    const pending = listQueue(r, 'pending')
+    expect(pending).toHaveLength(1)
+    const entry = readEntry(r, 'skills', 's1', res.timestamp!)!
+    // 线上旧文件 scripts/old.mjs 不在草稿里 → 快照不包含（草稿里删除的文件真正生效）
+    expect(entry.files.map((f) => f.relPath).sort()).toEqual([
+      'SKILL.md',
+      'references/guide.md',
+      'scripts/a.mjs',
+      'scripts/b.mjs',
+    ])
+    // 入队不写线上
+    expect(fs.readFileSync(path.join(skill, 'scripts', 'old.mjs'), 'utf-8')).toBe('export const old = 1\n')
+  })
+
+  it('未托管时草稿里删掉的文件在保存时移除，且不误删草稿读不到的子目录内容', () => {
+    const r = root()
+    const skill = path.join(r, '.ocean', 'skills', 's1')
+    fs.mkdirSync(path.join(skill, 'scripts', 'lib'), { recursive: true })
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: s1\n---\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'old.mjs'), 'old\n')
+    fs.writeFileSync(path.join(skill, 'scripts', 'lib', 'keep.mjs'), 'keep\n')
+
+    const res = saveAsset(r, {
+      kind: 'skills',
+      name: 's1',
+      files: [
+        { relPath: 'SKILL.md', content: '---\nname: s1\n---\n\n正文\n' },
+        { relPath: 'scripts/new.mjs', content: 'new\n' },
+      ],
+      source: 'update',
+      snapshotMode: 'replace',
+      pruneScopes: ['scripts', 'references', 'examples'],
+    })
+    expect(res).toMatchObject({ success: true, queued: false })
+    expect(fs.existsSync(path.join(skill, 'scripts', 'old.mjs'))).toBe(false)
+    expect(fs.readFileSync(path.join(skill, 'scripts', 'new.mjs'), 'utf-8')).toBe('new\n')
+    // 草稿只读得到 scripts 的直接子文件，子目录内容一律保留
+    expect(fs.readFileSync(path.join(skill, 'scripts', 'lib', 'keep.mjs'), 'utf-8')).toBe('keep\n')
+  })
+
+  it('replace 快照缺主 Markdown 时直接失败', () => {
+    const r = root()
+    const res = saveAsset(r, {
+      kind: 'skills',
+      name: 's1',
+      files: [{ relPath: 'scripts/a.mjs', content: 'a\n' }],
+      source: 'update',
+      snapshotMode: 'replace',
+    })
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('SKILL.md')
+  })
+
   it('目录型资产缺主文件且线上不存在时拒绝入队', () => {
     const r = root()
     fs.mkdirSync(path.join(r, '.ocean', 'workflows'), { recursive: true })

@@ -1,31 +1,23 @@
 import { create } from 'zustand'
-import type { SkillFile, CreateSkillInput, SkillResource, AssetSaveOutcome } from '../types'
+import type { SkillFile, CreateSkillInput, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import type { SkillDraftInput } from '../utils/skillDraft'
 import {
-  saveSkillFilesToLocal,
-  saveSingleSkillFileToLocal,
-  loadSingleSkillFileFromLocal,
+  saveSkillDraftToLocal,
   loadSkillFilesFromLocal,
   deleteSkillFromLocal,
   createSkillDirectory,
-  loadSkillResources,
-  saveSkillResource,
-  deleteSkillResource,
 } from '../utils/storage'
 
 interface SkillState {
   skillFiles: SkillFile[]
   isLoaded: boolean
   setSkillFiles: (skills: SkillFile[]) => void
-  addSkillFile: (skill: SkillFile) => Promise<boolean>
-  updateSkillFile: (id: string, updates: Partial<SkillFile>) => Promise<boolean>
   deleteSkillFile: (id: string) => Promise<boolean>
   loadSkillFiles: () => Promise<void>
   createSkill: (input: CreateSkillInput) => Promise<SkillFile | null>
-  // 资源文件管理
-  loadResources: (skillName: string, resourceType: 'scripts' | 'references' | 'examples') => Promise<SkillResource[]>
-  saveResource: (skillName: string, resourceType: 'scripts' | 'references' | 'examples', fileName: string, content: string) => Promise<AssetSaveOutcome>
-  deleteResource: (skillName: string, resourceType: 'scripts' | 'references' | 'examples', fileName: string) => Promise<boolean>
+  // 编辑器草稿一次提交：SKILL.md + 全部脚本/参考/示例进同一个 saveAsset 调用
+  saveSkillDraft: (input: SkillDraftInput) => Promise<AssetSaveOutcome>
 }
 
 export const useSkillStore = create<SkillState>((set, get) => ({
@@ -34,45 +26,6 @@ export const useSkillStore = create<SkillState>((set, get) => ({
 
   setSkillFiles: (skillFiles) => {
     set({ skillFiles })
-    // 自动保存到本地
-    saveSkillFilesToLocal(skillFiles)
-  },
-
-  addSkillFile: async (skill) => {
-    const res = await saveSingleSkillFileToLocal(skill)
-    if (res.queued) {
-      notifyQueuedAsset('skills', skill.name)
-      return true
-    }
-    if (res.success) {
-      const diskSkill = await loadSingleSkillFileFromLocal(skill.name)
-      if (diskSkill) {
-        set({ skillFiles: [{ ...diskSkill, id: skill.id }, ...get().skillFiles] })
-      } else {
-        set({ skillFiles: [skill, ...get().skillFiles] })
-      }
-    }
-    return res.success
-  },
-
-  updateSkillFile: async (id, updates) => {
-    const skill = get().skillFiles.find(s => s.id === id)
-    if (!skill) return false
-    const updatedSkill = { ...skill, ...updates }
-    const res = await saveSingleSkillFileToLocal(updatedSkill)
-    if (res.queued) {
-      notifyQueuedAsset('skills', updatedSkill.name)
-      return true
-    }
-    if (res.success) {
-      const diskSkill = await loadSingleSkillFileFromLocal(skill.name)
-      if (diskSkill) {
-        set({ skillFiles: get().skillFiles.map(s => s.id === id ? { ...diskSkill, id: s.id, createdAt: s.createdAt } : s) })
-      } else {
-        set({ skillFiles: get().skillFiles.map(s => s.id === id ? updatedSkill : s) })
-      }
-    }
-    return res.success
   },
 
   deleteSkillFile: async (id) => {
@@ -97,7 +50,7 @@ export const useSkillStore = create<SkillState>((set, get) => ({
     }
   },
 
-  createSkill: async (input: CreateSkillInput) => {
+  createSkill: async (input) => {
     try {
       const result = await createSkillDirectory(input)
       if (!result.success) return null
@@ -111,73 +64,16 @@ export const useSkillStore = create<SkillState>((set, get) => ({
     }
   },
 
-  loadResources: async (skillName, resourceType) => {
+  saveSkillDraft: async (input) => {
     try {
-      const resources = await loadSkillResources(skillName, resourceType)
-      return resources
+      const outcome = await saveSkillDraftToLocal(input)
+      if (outcome.queued) notifyQueuedAsset('skills', input.name)
+      // 无论入队还是直写都以磁盘为准重载：托管=回到已通过版本，未托管=读回落盘结果
+      if (outcome.success) await get().loadSkillFiles()
+      return outcome
     } catch (error) {
-      console.error('加载资源文件失败:', error)
-      return []
-    }
-  },
-
-  saveResource: async (skillName, resourceType, fileName, content) => {
-    try {
-      const outcome = await saveSkillResource(skillName, resourceType, fileName, content)
-      const success = outcome.success
-      // 托管开启时文件只进审核队列：弹入队提示，且不要把未落盘的文件名塞进本地列表
-      if (outcome.queued) {
-        notifyQueuedAsset('skills', skillName)
-        return { success: true, queued: true }
-      }
-      if (success) {
-        // 更新技能文件中的资源列表
-        const skills = get().skillFiles
-        const skillIndex = skills.findIndex(s => s.name === skillName)
-        if (skillIndex !== -1) {
-          const skill = skills[skillIndex]
-          const resourceList = skill[resourceType] || []
-          if (!resourceList.includes(fileName)) {
-            const updatedSkill = {
-              ...skill,
-              [resourceType]: [...resourceList, fileName]
-            }
-            set((state) => ({
-              skillFiles: state.skillFiles.map(s =>
-                s.id === skill.id ? updatedSkill : s
-              )
-            }))
-          }
-        }
-      }
-      return { success, error: outcome.error }
-    } catch (error) {
-      console.error('保存资源文件失败:', error)
+      console.error('保存技能草稿失败:', error)
       return { success: false, error: String(error) }
-    }
-  },
-
-  deleteResource: async (skillName, resourceType, fileName) => {
-    try {
-      const success = await deleteSkillResource(skillName, resourceType, fileName)
-      if (success) {
-        // 更新技能文件中的资源列表
-        set((state) => ({
-          skillFiles: state.skillFiles.map(s => {
-            if (s.name === skillName) {
-              return {
-                ...s,
-                [resourceType]: (s[resourceType] || []).filter(f => f !== fileName)
-              }
-            }
-            return s
-          })
-        }))
-      }
-      return success
-    } catch (error) {
-      console.error('删除资源文件失败:', error)
-      return false
     }
   },
 }))

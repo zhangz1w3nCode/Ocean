@@ -10,6 +10,12 @@ export interface SaveAssetInput {
   files: QueueFile[]
   // 不传时按线上是否已存在推断（只影响审核卡展示）
   source?: QueueSource
+  // merge（默认）：目录型资产按线上现有文件补齐成完整快照，供只带一个文件的调用方使用
+  // replace：调用方已提供完整目录快照（技能编辑器草稿），严格按传入文件写入/入队
+  snapshotMode?: 'merge' | 'replace'
+  // 草稿里删掉的文件只在未托管直写时生效，且只动这些目录的直接子文件
+  // （不递归：草稿读不到的子目录内容（如 scripts/lib/*.mjs）一律保留，避免误删）
+  pruneScopes?: string[]
 }
 
 export interface SaveAssetResult {
@@ -25,13 +31,38 @@ export function isReviewManaged(root: string): boolean {
 }
 
 // 线上写入：目录型资产按快照相对路径镜像，单文件资产落在 <name>.md
-export function writeLiveFiles(root: string, kind: AssetKind, name: string, files: QueueFile[]): void {
+// pruneScopes 存在时删掉这些目录下「线上有、快照里没有」的直接子文件（技能编辑器草稿的删除）
+function pruneLiveFiles(root: string, kind: AssetKind, name: string, files: QueueFile[], scopes: string[]): void {
+  const base = liveAssetBaseDir(root, kind, name)
+  if (!fs.existsSync(base)) return
+  const keep = new Set(files.map((file) => file.relPath))
+  for (const scope of scopes) {
+    const dir = path.join(base, ...scope.split('/'))
+    if (!fs.existsSync(dir)) continue
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!item.isFile()) continue
+      const relPath = `${scope}/${item.name}`
+      if (keep.has(relPath)) continue
+      if (item.name === '.review.json') continue
+      fs.unlinkSync(path.join(dir, item.name))
+    }
+  }
+}
+
+export function writeLiveFiles(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  files: QueueFile[],
+  opts?: { pruneScopes?: string[] },
+): void {
   const base = liveAssetBaseDir(root, kind, name)
   for (const file of files) {
     const target = path.join(base, ...file.relPath.split('/'))
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.writeFileSync(target, file.content, 'utf-8')
   }
+  if (opts?.pruneScopes?.length && isDirKind(kind)) pruneLiveFiles(root, kind, name, files, opts.pruneScopes)
 }
 
 // 校验：单文件资产只接受 <name>.md；目录型资产必须有相对路径且不允许越界
@@ -112,9 +143,17 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   const invalid = validateFiles(kind, name, files || [])
   if (invalid) return { success: false, error: invalid }
 
+  const replace = input.snapshotMode === 'replace'
+  // 完整快照同样必须包含主 Markdown，否则审核通过时会造出"无主"资产
+  if (replace) {
+    const primary = PRIMARY_FILE[kind]
+    if (primary && !files.some((file) => file.relPath === primary)) {
+      return { success: false, error: `目录型资产快照缺少主文件 ${primary}，拒绝写入` }
+    }
+  }
   if (!isManaged(root)) {
     try {
-      writeLiveFiles(root, kind, name, files)
+      writeLiveFiles(root, kind, name, files, { pruneScopes: input.pruneScopes })
       return { success: true, queued: false }
     } catch (e: any) {
       return { success: false, error: `写入失败: ${e?.message ?? String(e)}` }
@@ -125,8 +164,9 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   const aligned = alignToBranchHead(root)
   if (!aligned.success) return { success: false, error: aligned.error || '无法对齐托管分支 HEAD' }
 
-  // 目录型资产：把线上现有文件合并进快照，避免"只带一个文件"的不完整快照
-  const snapshot = isDirKind(kind) ? mergeDirSnapshot(root, kind, name, files) : { files }
+  // 目录型资产：默认把线上现有文件合并进快照，避免"只带一个文件"的不完整快照；
+  // 调用方声明提供的是完整快照（技能编辑器草稿）时按原样入队
+  const snapshot = isDirKind(kind) && !replace ? mergeDirSnapshot(root, kind, name, files) : { files }
   if (snapshot.error) return { success: false, error: snapshot.error }
 
   const queued = enqueue(root, {

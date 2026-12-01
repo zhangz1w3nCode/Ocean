@@ -1,19 +1,17 @@
 import type { FC } from 'react'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Plus, Trash2, X, FileCode, FileText, FolderOpen, Edit3 } from 'lucide-react'
 import { Modal, Button, Textarea, Input, ConfirmModal } from '../ui'
-import { useSkillStore } from '../../stores/skillStore'
 import { useToastStore } from '../../stores/toastStore'
-import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
-import { useReviewStore } from '../../stores/reviewStore'
-import type { SkillFile, SkillResource } from '../../types'
+import { type SkillDraftFile, type SkillResourceType } from '../../utils/skillDraft'
 
+// 受控的资源文件管理：文件列表与改动都来自父层的内存草稿（onChange 只改草稿，不写盘、不入队）
 interface SkillResourceManagerProps {
   isOpen: boolean
   onClose: () => void
-  skill: SkillFile | null
-  resourceType: 'scripts' | 'references' | 'examples'
-  onUpdate: () => void
+  resourceType: SkillResourceType
+  files: SkillDraftFile[]
+  onChange: (files: SkillDraftFile[]) => void
 }
 
 const resourceTypeConfig = {
@@ -43,15 +41,11 @@ const resourceTypeConfig = {
 export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
   isOpen,
   onClose,
-  skill,
   resourceType,
-  onUpdate,
+  files,
+  onChange,
 }) => {
-  const { loadResources, saveResource, deleteResource } = useSkillStore()
   const { addToast } = useToastStore()
-
-  const [resources, setResources] = useState<SkillResource[]>([])
-  const [isLoading, setIsLoading] = useState(false)
 
   // 新建/编辑状态
   const [isEditing, setIsEditing] = useState(false)
@@ -65,17 +59,6 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
 
   const config = resourceTypeConfig[resourceType]
   const IconComponent = config.icon
-
-  // 加载资源文件列表
-  useEffect(() => {
-    if (isOpen && skill) {
-      setIsLoading(true)
-      loadResources(skill.name, resourceType).then((loadedResources) => {
-        setResources(loadedResources)
-        setIsLoading(false)
-      })
-    }
-  }, [isOpen, skill, resourceType, loadResources])
 
   // 重置编辑状态
   const resetEditState = () => {
@@ -98,17 +81,15 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
   }
 
   // 打开编辑
-  const handleEdit = (resource: SkillResource) => {
-    setEditingFileName(resource.name)
-    setFileName(resource.name)
-    setFileContent(resource.content || '')
+  const handleEdit = (file: SkillDraftFile) => {
+    setEditingFileName(file.name)
+    setFileName(file.name)
+    setFileContent(file.content || '')
     setIsEditing(true)
   }
 
-  // 保存文件
-  const handleSave = async () => {
-    if (!skill) return
-
+  // 保存到草稿
+  const handleSave = () => {
     if (!fileName.trim()) {
       addToast('请输入文件名', 'warning')
       return
@@ -119,20 +100,15 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
       return
     }
 
-    const outcome = await saveResource(skill.name, resourceType, fileName.trim(), fileContent.trim())
-    if (outcome.success) {
-      // 托管开启时文件只进审核队列（store 已弹入队提示），不再谎报创建成功
-      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(editingFileName ? '文件更新成功' : '文件创建成功', 'success')
-      }
-      // 重新加载资源列表
-      const loadedResources = await loadResources(skill.name, resourceType)
-      setResources(loadedResources)
-      resetEditState()
-      onUpdate()
-    } else {
-      addToast('保存失败', 'error')
-    }
+    const name = fileName.trim()
+    const exists = files.some((f) => f.name === name)
+    onChange(
+      exists
+        ? files.map((f) => (f.name === name ? { name, content: fileContent } : f))
+        : [...files, { name, content: fileContent }],
+    )
+    addToast('已加入草稿，保存技能后生效', 'info')
+    resetEditState()
   }
 
   // 点击删除
@@ -141,25 +117,14 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
     setDeleteConfirmOpen(true)
   }
 
-  // 确认删除
-  const handleConfirmDelete = async () => {
-    if (!skill || !deletingFileName) return
-
-    const success = await deleteResource(skill.name, resourceType, deletingFileName)
-    if (success) {
-      addToast('文件删除成功', 'success')
-      // 重新加载资源列表
-      const loadedResources = await loadResources(skill.name, resourceType)
-      setResources(loadedResources)
-      onUpdate()
-    } else {
-      addToast('删除失败', 'error')
-    }
+  // 确认删除（只从草稿移除）
+  const handleConfirmDelete = () => {
+    if (!deletingFileName) return
+    onChange(files.filter((f) => f.name !== deletingFileName))
+    addToast('已从草稿移除，保存技能后生效', 'info')
     setDeleteConfirmOpen(false)
     setDeletingFileName(null)
   }
-
-  if (!skill) return null
 
   return (
     <>
@@ -237,27 +202,25 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
             <>
               {/* 文件列表 */}
               <div className="border border-gray-200 rounded-lg divide-y divide-gray-100">
-                {isLoading ? (
-                  <div className="p-4 text-center text-sm text-gray-400">加载中...</div>
-                ) : resources.length > 0 ? (
-                  resources.map((resource) => (
+                {files.length > 0 ? (
+                  files.map((file) => (
                     <div
-                      key={resource.name}
+                      key={file.name}
                       className="flex items-center justify-between p-3 hover:bg-gray-50"
                     >
                       <div className="flex items-center gap-2">
                         <IconComponent size={16} className={config.color} />
-                        <span className="text-sm text-gray-700">{resource.name}</span>
+                        <span className="text-sm text-gray-700">{file.name}</span>
                       </div>
                       <div className="flex items-center gap-1">
                         <button
-                          onClick={() => handleEdit(resource)}
+                          onClick={() => handleEdit(file)}
                           className="p-1.5 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-600"
                         >
                           <Edit3 size={14} />
                         </button>
                         <button
-                          onClick={() => handleDeleteClick(resource.name)}
+                          onClick={() => handleDeleteClick(file.name)}
                           className="p-1.5 hover:bg-red-50 rounded text-gray-400 hover:text-red-500"
                         >
                           <Trash2 size={14} />
@@ -292,8 +255,8 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
       <ConfirmModal
         isOpen={deleteConfirmOpen}
         title="确认删除"
-        message={`确定要删除文件 "${deletingFileName}" 吗？此操作不可恢复。`}
-        confirmText="删除"
+        message={`确定要从草稿中移除文件 "${deletingFileName}" 吗？保存技能后生效。`}
+        confirmText="移除"
         cancelText="取消"
         onConfirm={handleConfirmDelete}
         onCancel={() => {

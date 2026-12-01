@@ -40,7 +40,7 @@ const INVOKE_METHODS = [
   'saveAgentFile', 'loadAgentFile', 'deleteAgentFile', 'loadAllAgentFiles',
   'saveKnowledgeFile', 'loadKnowledgeFile', 'deleteKnowledgeFile', 'loadAllKnowledgeFiles',
   'listKnowledgeFolders',
-  'createSkillDirectory', 'saveSkillFile', 'loadSkillFile', 'deleteSkillDirectory',
+  'createSkillDirectory', 'saveSkillDirectory', 'saveSkillFile', 'loadSkillFile', 'deleteSkillDirectory',
   'loadAllSkillDirectories', 'saveSkillResource', 'loadSkillResource', 'deleteSkillResource',
   'listSkillResources',
   'openFolderDialog', 'loadAppConfig', 'saveAppConfig', 'initProjectDir', 'setProjectPath',

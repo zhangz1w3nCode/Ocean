@@ -7,6 +7,7 @@ import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
 import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
+import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -93,6 +94,7 @@ declare global {
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; queued?: boolean; error?: string }>
+      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteSkillDirectory: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -3583,17 +3585,6 @@ const parseSkillFrontmatter = (content: string): { metadata: Record<string, any>
   return { metadata: {}, body: content }
 }
 
-// 生成技能格式的 Markdown
-const generateSkillMarkdown = (
-  metadata: { name: string; description: string },
-  content: string
-): string => {
-  return `---
-name: ${metadata.name}
-description: ${metadata.description}
----
-${content}`
-}
 
 // 创建技能目录结构
 export const createSkillDirectory = async (input: {
@@ -3654,53 +3645,51 @@ export const createSkillDirectory = async (input: {
   }
 }
 
-// 保存技能文件列表
-export const saveSkillFilesToLocal = async (skills: any[]): Promise<boolean> => {
+// 保存技能草稿：编辑器一次提交，SKILL.md + 全部脚本/参考/示例文件落一个写入调用
+// 托管态 → 恰好 1 条待审快照；未托管态 → 一次性落盘（草稿里删掉的文件也会从磁盘移除）
+export const saveSkillDraftToLocal = async (input: SkillDraftInput): Promise<AssetSaveOutcome> => {
   if (!isElectron()) {
-    // 浏览器环境：使用 localStorage 存储
+    // 浏览器环境：仍用 localStorage（无审核队列）
     try {
+      const now = new Date().toISOString()
+      const stored = localStorage.getItem(SKILL_FILES_KEY)
+      const skills = stored ? JSON.parse(stored) : []
+      const idx = skills.findIndex((s: any) => s.name === input.name)
+      const entry = {
+        id: idx >= 0 ? skills[idx].id : `skill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        name: input.name,
+        type: 'skill' as const,
+        description: input.description,
+        content: input.content,
+        scripts: input.resources.scripts.map((f) => f.name),
+        references: input.resources.references.map((f) => f.name),
+        examples: input.resources.examples.map((f) => f.name),
+        createdAt: idx >= 0 ? skills[idx].createdAt : now,
+        updatedAt: now,
+      }
+      if (idx >= 0) skills[idx] = entry
+      else skills.unshift(entry)
       localStorage.setItem(SKILL_FILES_KEY, JSON.stringify(skills))
-      return true
+      for (const type of SKILL_RESOURCE_TYPES) {
+        localStorage.setItem(
+          `skill-${input.name}-${type}`,
+          JSON.stringify(input.resources[type].map((f) => ({ name: f.name, path: `${type}/${f.name}`, type, content: f.content })))
+        )
+      }
+      return { success: true, queued: false }
     } catch (error) {
-      console.error('保存技能文件到 localStorage 失败:', error)
-      return false
+      console.error('保存技能草稿失败:', error)
+      return { success: false, error: String(error) }
     }
   }
 
-  // Electron 环境：保存 SKILL.md 文件
   try {
-    // 获取现有目录列表，用于删除不再需要的目录
-    const existingResult = await window.electronAPI!.loadAllSkillDirectories()
-    const existingDirs = existingResult.success ? existingResult.directories || [] : []
-    const currentNames = skills.map(s => s.name)
-
-    // 删除不再需要的目录
-    for (const dirName of existingDirs) {
-      if (!currentNames.includes(dirName)) {
-        await window.electronAPI!.deleteSkillDirectory(dirName)
-      }
-    }
-
-    // 保存每个技能的 SKILL.md 文件
-    let allSuccess = true
-    for (const skill of skills) {
-      const metadata = {
-        name: skill.name,
-        description: skill.description || '',
-      }
-      const mdContent = generateSkillMarkdown(metadata, skill.content || '')
-
-      const saveResult = await window.electronAPI!.saveSkillFile(skill.name, mdContent)
-      if (!saveResult.success) {
-        console.error(`保存技能文件 ${skill.name} 失败:`, saveResult.error)
-        allSuccess = false
-      }
-    }
-
-    return allSuccess
+    const files = buildSkillAssetFiles(input)
+    const result = await window.electronAPI!.saveSkillDirectory(input.name, files)
+    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
   } catch (error) {
-    console.error('保存技能文件失败:', error)
-    return false
+    console.error('保存技能目录失败:', error)
+    return { success: false, error: String(error) }
   }
 }
 
@@ -4098,41 +4087,6 @@ export const loadSingleAgentFileFromLocal = async (agentName: string): Promise<a
   } catch (error) {
     console.error('加载智能体文件失败:', error)
     return null
-  }
-}
-
-// 保存单个技能文件
-export const saveSingleSkillFileToLocal = async (skill: any): Promise<AssetSaveOutcome> => {
-  if (!isElectron()) {
-    try {
-      const stored = localStorage.getItem(SKILL_FILES_KEY)
-      const skills = stored ? JSON.parse(stored) : []
-      const idx = skills.findIndex((s: any) => s.id === skill.id)
-      if (idx >= 0) skills[idx] = skill
-      else skills.unshift(skill)
-      localStorage.setItem(SKILL_FILES_KEY, JSON.stringify(skills))
-      return { success: true }
-    } catch (error) {
-      console.error('保存技能文件到 localStorage 失败:', error)
-      return { success: false, error: String(error) }
-    }
-  }
-
-  try {
-    const metadata = {
-      name: skill.name,
-      description: skill.description || '',
-    }
-    const mdContent = generateSkillMarkdown(metadata, skill.content || '')
-    const saveResult = await window.electronAPI!.saveSkillFile(skill.name, mdContent)
-    if (!saveResult.success) {
-      console.error(`保存技能文件 ${skill.name} 失败:`, saveResult.error)
-      return { success: false, error: saveResult.error }
-    }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
-  } catch (error) {
-    console.error('保存技能文件失败:', error)
-    return { success: false, error: String(error) }
   }
 }
 

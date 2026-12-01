@@ -189,9 +189,10 @@ const reviewCore = () => ({
 })
 
 // 统一写入：托管开启时入队，未开启时直落盘。返回值带上 queued 供前端提示
-const saveAssetViaReview = (kind, name, files, source) => {
+// extra 透传给 saveAsset（如 snapshotMode: 'replace' 表示调用方已提供完整目录快照）
+const saveAssetViaReview = (kind, name, files, source, extra) => {
   const { saveAsset } = reviewCore().assetWrite
-  const res = saveAsset(getProjectRoot(), { kind, name, files, source })
+  const res = saveAsset(getProjectRoot(), { kind, name, files, source, ...(extra || {}) })
   if (!res.success) return { success: false, error: res.error }
   return res.queued
     ? { success: true, queued: true, timestamp: res.timestamp }
@@ -2738,6 +2739,34 @@ ${data.content || ''}`
     return res
   } catch (error) {
     console.error('创建技能目录失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 保存整个技能目录（编辑器草稿一次提交：SKILL.md + 全部脚本/参考/示例）
+// 一次调用 = 托管态恰好 1 条待审快照 / 未托管态一次性落盘。
+// 托管态用默认 merge：快照按线上目录镜像（草稿读了全部文件，合并结果 = 草稿）；
+// 未托管态用 replace + pruneScopes：草稿里删掉的文件在保存时真正从磁盘移除
+// （审核模型不支持删除：通过时不删除快照之外的文件，所以托管态草稿层直接禁用删除）
+ipcMain.handle('save-skill-directory', (_, name, files) => {
+  try {
+    const skillDir = path.join(getSkillsDir(), name)
+    const exists = fs.existsSync(skillDir)
+    const managed = managedByReview()
+    const extra = managed ? {} : { snapshotMode: 'replace', pruneScopes: ['scripts', 'references', 'examples'] }
+    const res = saveAssetViaReview('skills', name, files, exists ? 'update' : 'create', extra)
+    if (!res.success) return res
+
+    // 未托管时保持旧行为：补齐空的脚本/引用/示例目录
+    if (!res.queued) {
+      fs.mkdirSync(skillDir, { recursive: true })
+      for (const subDir of ['scripts', 'references', 'examples']) {
+        fs.mkdirSync(path.join(skillDir, subDir), { recursive: true })
+      }
+    }
+    return res
+  } catch (error) {
+    console.error('保存技能目录失败:', error)
     return { success: false, error: String(error) }
   }
 })
