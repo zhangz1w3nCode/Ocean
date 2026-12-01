@@ -15,7 +15,6 @@ import {
   Download,
 } from 'lucide-react'
 import { useFlowEditorStore } from '../../stores/flowEditorStore'
-import { useToastStore } from '../../stores/toastStore'
 import { canApplyWorkflow } from '../../utils/workflowSession'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { useState } from 'react'
@@ -33,7 +32,6 @@ interface FlowToolbarProps {
 }
 
 export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, exporting, onClose, workflowId, newSession = false }) => {
-  const { addToast } = useToastStore()
   const {
     workflowName,
     selectedNodeId,
@@ -120,11 +118,15 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
   // 运行语义：只跑已通过版本。新建会话 / 尚无已通过版本时禁用「应用」
   const isWorkflowSaved = !newSession && canApplyWorkflow(workflow)
 
+  const applyTitle = isWorkflowSaved
+    ? '应用当前工作流到其他模块'
+    : newSession
+      ? '尚未提交并通过审核，暂时不能应用'
+      : '该工作流还没有已通过版本，暂时不能应用'
+
   const handleApplyClick = () => {
-    if (!isWorkflowSaved) {
-      addToast(newSession ? '尚未提交并通过审核，暂时不能应用' : '该工作流还没有已通过版本，暂时不能应用', 'warning')
-      return
-    }
+    // 禁用态走 disabled，不会触发这里；兜底不做任何动作
+    if (!isWorkflowSaved) return
     // 已保存，打开应用弹窗
     setShowApplyModal(true)
   }
@@ -211,18 +213,14 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
 
         <button
           onClick={handleApplyClick}
-          className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+          disabled={!isWorkflowSaved}
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors
+                     disabled:opacity-50 disabled:cursor-not-allowed ${
             isWorkflowSaved
               ? 'text-white bg-gray-700 hover:bg-gray-800 border border-gray-700'
-              : 'text-gray-400 bg-gray-100 hover:bg-gray-200 border border-gray-200'
+              : 'text-gray-400 bg-gray-100 border border-gray-200'
           }`}
-          title={
-            isWorkflowSaved
-              ? '应用当前工作流到其他模块'
-              : newSession
-                ? '尚未提交并通过审核，暂时不能应用'
-                : '该工作流还没有已通过版本，暂时不能应用'
-          }
+          title={applyTitle}
         >
           <Share2 size={16} />
           应用
