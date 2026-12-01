@@ -4,7 +4,17 @@ import dagre from '@dagrejs/dagre'
 import { assetDir, resolveAssetRef } from './paths'
 import { generateWorkflowMd } from './workflow-md-generator'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
-import { alignToBranchHead, isManaged } from './review-git'
+import { validateFlow } from './workflow-validate'
+import {
+  type WorkflowDraft,
+  deleteDraft,
+  readDraft,
+  renameDraft,
+  requireWorkflowName,
+  workflowDraftPath,
+  workflowHeadCommit,
+  writeDraft,
+} from './workflow-draft'
 
 // --- path helpers ---
 
@@ -26,6 +36,7 @@ function localNodesDir(root: string, name: string): string {
 
 // --- flow.json read/write ---
 
+// 线上已通过版本（托管态下即托管分支 HEAD 的内容）
 function readFlowJson(root: string, name: string): any {
   const p = flowJsonPath(root, name)
   if (!fs.existsSync(p)) throw new Error(`工作流不存在: ${name}`)
@@ -39,32 +50,62 @@ function writeFlowJsonDirect(root: string, name: string, flow: any): void {
   fs.writeFileSync(p, JSON.stringify(flow, null, 2), 'utf-8')
 }
 
-// 托管开启时写入统一入队；未托管时直写（由 saveAsset 决定）
-function writeFlowJson(root: string, name: string, flow: any): void {
-  // 只改 flow.json 时，saveAsset 会用线上 WORKFLOW.md 补齐主文件（同一条快照）
-  assertSaved(saveAsset(root, {
-    kind: 'workflows',
-    name,
-    files: [{ relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) }],
-    source: 'update',
-  }))
+// --- draft model (编辑会话：草稿 → save 才提交) ---
+
+// 草稿优先：草稿存在时读草稿，否则读线上已通过版本
+function readFlowGraph(root: string, name: string): any {
+  const draft = readDraft(root, name)
+  if (draft) return draft.flow
+  return readFlowJson(root, name)
 }
 
-// 托管开启时先对齐 HEAD：读到的编辑基线必须等于托管分支最新（D3）
-function ensureBaseline(root: string): void {
-  if (!isManaged(root)) return
-  const aligned = alignToBranchHead(root)
-  if (!aligned.success) throw new Error(aligned.error || '无法对齐托管分支 HEAD')
+function newDraft(root: string, name: string, flow: any): WorkflowDraft {
+  return { name, baseCommit: workflowHeadCommit(root), flow, updatedAt: new Date().toISOString() }
+}
+
+// 编辑入口的草稿：不存在时从线上已通过版本派生（没有可派生版本时提示先 create）
+function ensureDraft(root: string, name: string): WorkflowDraft {
+  const wfName = requireWorkflowName(name)
+  const existing = readDraft(root, wfName)
+  if (existing) return existing
+  if (!fs.existsSync(flowJsonPath(root, wfName))) {
+    throw new Error(`工作流不存在: ${wfName}（没有可派生的已通过版本），请先执行 ocean workflow create ${wfName}`)
+  }
+  const draft = newDraft(root, wfName, readFlowJson(root, wfName))
+  writeDraft(root, draft)
+  return draft
+}
+
+// 编辑期唯一写入路径：只改草稿，不写线上、不入队
+function mutateDraft<T>(root: string, name: string, mutate: (flow: any) => T): T {
+  const draft = ensureDraft(root, name)
+  const result = mutate(draft.flow)
+  draft.updatedAt = new Date().toISOString()
+  writeDraft(root, draft)
+  return result
 }
 
 // --- workflow folder CRUD ---
 
-export function create(root: string, name: string): SaveAssetResult {
-  const dir = workflowDir(root, name)
-  if (fs.existsSync(dir)) throw new Error(`工作流已存在: ${name}`)
+export interface WorkflowDraftResult {
+  name: string
+  draftPath: string
+  nodes: number
+  edges: number
+}
+
+// 新建 = 建草稿（start + end + 一条默认边，与桌面端新建会话一致），不写盘、不入队
+export function create(root: string, name: string, opts?: { description?: string }): WorkflowDraftResult {
+  const wfName = requireWorkflowName(name)
+  if (fs.existsSync(workflowDir(root, wfName))) {
+    throw new Error(`工作流已存在: ${wfName}；编辑已通过版本直接 add-node/connect（会自动派生草稿），提交用 ocean workflow save ${wfName}`)
+  }
+  if (readDraft(root, wfName)) {
+    throw new Error(`草稿已存在: ${wfName}；继续编辑，或 ocean workflow save / discard ${wfName}`)
+  }
   const flow = {
-    name,
-    description: '',
+    name: wfName,
+    description: opts?.description || '',
     inputs: [],
     outputs: [],
     customFields: [],
@@ -72,36 +113,36 @@ export function create(root: string, name: string): SaveAssetResult {
       { id: 'start-1', type: 'start', position: { x: 200, y: 250 }, data: { label: '开始' } },
       { id: 'end-1', type: 'end', position: { x: 500, y: 250 }, data: { label: '结束' } },
     ],
-    edges: [],
-  }
-  // 目录型资产必须有主文件：新建时同时生成一份 WORKFLOW.md（后续 generate 会覆盖成正式文档）
-  const md = generateWorkflowMd(flow as any, flow.nodes as any[], flow.edges as any[])
-  return assertSaved(saveAsset(root, {
-    kind: 'workflows',
-    name,
-    files: [
-      { relPath: 'WORKFLOW.md', content: md },
-      { relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) },
+    edges: [
+      { id: 'edge-start-end', source: 'start-1', target: 'end-1', type: 'default' },
     ],
-    source: 'create',
-  }))
+  }
+  const draftPath = writeDraft(root, newDraft(root, wfName, flow))
+  return { name: wfName, draftPath, nodes: flow.nodes.length, edges: flow.edges.length }
 }
 
 export function del(root: string, name: string): void {
-  const dir = workflowDir(root, name)
+  const wfName = requireWorkflowName(name)
+  const dir = workflowDir(root, wfName)
   if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+  // 线上删掉后草稿不能留成孤儿（不存在时静默）
+  deleteDraft(root, wfName)
 }
 
 export function rename(root: string, oldName: string, newName: string): void {
-  const oldDir = workflowDir(root, oldName)
-  const newDir = workflowDir(root, newName)
-  if (!fs.existsSync(oldDir)) throw new Error(`工作流不存在: ${oldName}`)
-  if (fs.existsSync(newDir)) throw new Error(`工作流已存在: ${newName}`)
+  const from = requireWorkflowName(oldName)
+  const to = requireWorkflowName(newName)
+  const oldDir = workflowDir(root, from)
+  const newDir = workflowDir(root, to)
+  if (!fs.existsSync(oldDir)) throw new Error(`工作流不存在: ${from}`)
+  if (fs.existsSync(newDir)) throw new Error(`工作流已存在: ${to}`)
   fs.renameSync(oldDir, newDir)
   // update name in flow.json（重命名本就改线上目录，这里不再入队）
-  const flow = readFlowJson(root, newName)
-  flow.name = newName
-  writeFlowJsonDirect(root, newName, flow)
+  const flow = readFlowJson(root, to)
+  flow.name = to
+  writeFlowJsonDirect(root, to, flow)
+  // 草稿跟着改名，避免留下旧名字的孤儿草稿
+  renameDraft(root, from, to)
 }
 
 export function readWorkflowMd(root: string, name: string): string {
@@ -110,8 +151,56 @@ export function readWorkflowMd(root: string, name: string): string {
   return fs.readFileSync(p, 'utf-8')
 }
 
+// 草稿存在时读草稿，否则读线上已通过版本
 export function readFlow(root: string, name: string): string {
-  return JSON.stringify(readFlowJson(root, name), null, 2)
+  return JSON.stringify(readFlowGraph(root, name), null, 2)
+}
+
+export interface WorkflowDraftStatus {
+  name: string
+  hasDraft: boolean
+  nodes: number
+  edges: number
+  baseCommit: string | null
+  updatedAt: string | null
+  // 托管分支 HEAD 已前移（草稿派生自更早的通过版本）
+  stale: boolean
+  draftPath: string
+}
+
+export function draftStatus(root: string, name: string): WorkflowDraftStatus {
+  const wfName = requireWorkflowName(name)
+  const draft = readDraft(root, wfName)
+  const head = workflowHeadCommit(root)
+  if (!draft) {
+    return {
+      name: wfName,
+      hasDraft: false,
+      nodes: 0,
+      edges: 0,
+      baseCommit: null,
+      updatedAt: null,
+      stale: false,
+      draftPath: workflowDraftPath(root, wfName),
+    }
+  }
+  return {
+    name: wfName,
+    hasDraft: true,
+    nodes: draft.flow.nodes.length,
+    edges: draft.flow.edges.length,
+    baseCommit: draft.baseCommit || null,
+    updatedAt: draft.updatedAt || null,
+    stale: !!(draft.baseCommit && head && draft.baseCommit !== head),
+    draftPath: workflowDraftPath(root, wfName),
+  }
+}
+
+// 丢弃草稿（不影响线上）
+export function discard(root: string, name: string): string {
+  const wfName = requireWorkflowName(name)
+  if (!deleteDraft(root, wfName)) throw new Error(`没有草稿: ${wfName}`)
+  return wfName
 }
 
 // --- graph editing ---
@@ -122,7 +211,6 @@ export function addNode(root: string, wfName: string, type: string, label: strin
   condition?: string
   description?: string
 }): string {
-  const flow = readFlowJson(root, wfName)
   const id = `${type}-${Date.now()}`
 
   let data: any
@@ -144,100 +232,100 @@ export function addNode(root: string, wfName: string, type: string, label: strin
     throw new Error(`不支持的节点类型: ${type}`)
   }
 
-  // auto position: lastX + 280
-  const lastX = flow.nodes.reduce((max: number, n: any) => Math.max(max, n.position?.x || 0), 0)
-  const node = { id, type, position: { x: lastX + 280, y: 250 }, data }
-  flow.nodes.push(node)
-  writeFlowJson(root, wfName, flow)
-  return id
+  return mutateDraft(root, wfName, (flow) => {
+    // auto position: lastX + 280
+    const lastX = flow.nodes.reduce((max: number, n: any) => Math.max(max, n.position?.x || 0), 0)
+    flow.nodes.push({ id, type, position: { x: lastX + 280, y: 250 }, data })
+    return id
+  })
 }
 
 export function connect(root: string, wfName: string, fromId: string, toId: string, branchName?: string): string {
-  const flow = readFlowJson(root, wfName)
-  const fromNode = flow.nodes.find((n: any) => n.id === fromId)
-  const toNode = flow.nodes.find((n: any) => n.id === toId)
-  if (!fromNode) throw new Error(`节点不存在: ${fromId}`)
-  if (!toNode) throw new Error(`节点不存在: ${toId}`)
-
   const edgeId = `e-${Date.now()}`
-  let edge: any = { id: edgeId, source: fromId, target: toId, type: 'default' }
+  return mutateDraft(root, wfName, (flow) => {
+    const fromNode = flow.nodes.find((n: any) => n.id === fromId)
+    const toNode = flow.nodes.find((n: any) => n.id === toId)
+    if (!fromNode) throw new Error(`节点不存在: ${fromId}`)
+    if (!toNode) throw new Error(`节点不存在: ${toId}`)
 
-  if (branchName && fromNode.type === 'decision') {
-    const branches = fromNode.data?.branches || []
-    const branch = branches.find((b: any) => b.name === branchName)
-    if (!branch) throw new Error(`分支不存在: ${branchName}`)
-    edge.sourceHandle = branch.id
-    edge.branchId = branch.id
-    edge.branchDescription = branch.name
-  }
+    const edge: any = { id: edgeId, source: fromId, target: toId, type: 'default' }
 
-  flow.edges.push(edge)
-  writeFlowJson(root, wfName, flow)
-  return edgeId
+    if (branchName && fromNode.type === 'decision') {
+      const branches = fromNode.data?.branches || []
+      const branch = branches.find((b: any) => b.name === branchName)
+      if (!branch) throw new Error(`分支不存在: ${branchName}`)
+      edge.sourceHandle = branch.id
+      edge.branchId = branch.id
+      edge.branchDescription = branch.name
+    }
+
+    flow.edges.push(edge)
+    return edgeId
+  })
 }
 
 export function addBranch(root: string, wfName: string, nodeId: string, name: string, description?: string): string {
-  const flow = readFlowJson(root, wfName)
-  const node = flow.nodes.find((n: any) => n.id === nodeId)
-  if (!node) throw new Error(`节点不存在: ${nodeId}`)
-  if (node.type !== 'decision') throw new Error(`节点不是 decision 类型: ${nodeId}`)
-
-  if (!node.data.branches) node.data.branches = []
   const branchId = Date.now().toString()
-  const newBranch = { id: branchId, name, description: description || '' }
+  return mutateDraft(root, wfName, (flow) => {
+    const node = flow.nodes.find((n: any) => n.id === nodeId)
+    if (!node) throw new Error(`节点不存在: ${nodeId}`)
+    if (node.type !== 'decision') throw new Error(`节点不是 decision 类型: ${nodeId}`)
 
-  if (node.data.branches.length === 0) {
-    // first branch: auto-append "其他" sibling (与 GUI PropertiesPanel.tsx:75-84 一致)
-    node.data.branches.push(newBranch)
-    node.data.branches.push({
-      id: `${branchId}-other`,
-      name: '其他',
-      description: '均不符合上述分类的进入本分支',
-    })
-  } else {
-    // insert before "其他" (与 GUI PropertiesPanel.tsx:103-117 一致)
-    const otherIdx = node.data.branches.findIndex((b: any) => b.name === '其他')
-    if (otherIdx >= 0) {
-      node.data.branches.splice(otherIdx, 0, newBranch)
-    } else {
+    if (!node.data.branches) node.data.branches = []
+    const newBranch = { id: branchId, name, description: description || '' }
+
+    if (node.data.branches.length === 0) {
+      // first branch: auto-append "其他" sibling (与 GUI PropertiesPanel.tsx:75-84 一致)
       node.data.branches.push(newBranch)
+      node.data.branches.push({
+        id: `${branchId}-other`,
+        name: '其他',
+        description: '均不符合上述分类的进入本分支',
+      })
+    } else {
+      // insert before "其他" (与 GUI PropertiesPanel.tsx:103-117 一致)
+      const otherIdx = node.data.branches.findIndex((b: any) => b.name === '其他')
+      if (otherIdx >= 0) {
+        node.data.branches.splice(otherIdx, 0, newBranch)
+      } else {
+        node.data.branches.push(newBranch)
+      }
     }
-  }
 
-  writeFlowJson(root, wfName, flow)
-  return branchId
+    return branchId
+  })
 }
 
 export function removeNode(root: string, wfName: string, nodeId: string): void {
-  const flow = readFlowJson(root, wfName)
-  flow.nodes = flow.nodes.filter((n: any) => n.id !== nodeId)
-  // delete associated edges (与 GUI flowEditorStore.ts:124-128 一致)
-  flow.edges = flow.edges.filter((e: any) => e.source !== nodeId && e.target !== nodeId)
-  writeFlowJson(root, wfName, flow)
+  mutateDraft(root, wfName, (flow) => {
+    flow.nodes = flow.nodes.filter((n: any) => n.id !== nodeId)
+    // delete associated edges (与 GUI flowEditorStore.ts:124-128 一致)
+    flow.edges = flow.edges.filter((e: any) => e.source !== nodeId && e.target !== nodeId)
+  })
 }
 
 export function disconnect(root: string, wfName: string, fromId: string, toId: string, branchName?: string): void {
-  const flow = readFlowJson(root, wfName)
-  flow.edges = flow.edges.filter((e: any) => {
-    if (e.source !== fromId || e.target !== toId) return true
-    if (branchName) {
-      // match by branch name via sourceHandle -> branch lookup
-      const fromNode = flow.nodes.find((n: any) => n.id === fromId)
-      if (fromNode?.type === 'decision' && fromNode.data?.branches) {
-        const branch = fromNode.data.branches.find((b: any) => b.name === branchName)
-        if (!branch) return true // branch not found, keep edge
-        return e.sourceHandle !== branch.id
+  mutateDraft(root, wfName, (flow) => {
+    flow.edges = flow.edges.filter((e: any) => {
+      if (e.source !== fromId || e.target !== toId) return true
+      if (branchName) {
+        // match by branch name via sourceHandle -> branch lookup
+        const fromNode = flow.nodes.find((n: any) => n.id === fromId)
+        if (fromNode?.type === 'decision' && fromNode.data?.branches) {
+          const branch = fromNode.data.branches.find((b: any) => b.name === branchName)
+          if (!branch) return true // branch not found, keep edge
+          return e.sourceHandle !== branch.id
+        }
       }
-    }
-    return false // delete matching edge
+      return false // delete matching edge
+    })
   })
-  writeFlowJson(root, wfName, flow)
 }
 
 // --- list operations ---
 
 export function listNodes(root: string, wfName: string): string {
-  const flow = readFlowJson(root, wfName)
+  const flow = readFlowGraph(root, wfName)
   const rows = flow.nodes.map((n: any) => {
     const refPath = n.data?.nodeRefPath || n.data?.content || ''
     return `| ${n.id} | ${n.type} | ${n.data?.label || ''} | ${refPath} |`
@@ -246,7 +334,7 @@ export function listNodes(root: string, wfName: string): string {
 }
 
 export function listEdges(root: string, wfName: string): string {
-  const flow = readFlowJson(root, wfName)
+  const flow = readFlowGraph(root, wfName)
   const rows = flow.edges.map((e: any) => {
     const branch = e.branchId || ''
     return `| ${e.source} | ${e.target} | ${branch} |`
@@ -254,13 +342,10 @@ export function listEdges(root: string, wfName: string): string {
   return ['| source | target | branch |', '|--------|--------|--------|', ...rows].join('\n')
 }
 
-// --- generate WORKFLOW.md ---
+// --- generate（只作用于草稿）---
 
-export function generate(root: string, wfName: string): SaveAssetResult {
-  ensureBaseline(root)
-  const flow = readFlowJson(root, wfName)
-
-  // dagre auto-layout (dagre bundled by esbuild, see build:electron)
+// dagre auto-layout (dagre bundled by esbuild, see build:electron)
+function applyAutoLayout(flow: any): void {
   const g = new dagre.graphlib.Graph()
   g.setGraph({ rankdir: 'LR', ranksep: 260, nodesep: 120, ranker: 'tight-tree' })
   g.setDefaultEdgeLabel(() => ({}))
@@ -277,37 +362,127 @@ export function generate(root: string, wfName: string): SaveAssetResult {
       y: (d?.y || 0) - (node.type === 'decision' ? 100 : NH) / 2,
     }}
   })
+}
 
-  // clean flow: regenerate nodeRefPath for business nodes (与 GUI storage.ts:1051-1056 一致)
-  for (const node of flow.nodes) {
-    if (node.type === 'business' && node.data?.nodeDefName) {
-      node.data.nodeRefPath = `nodes/${node.data.nodeDefName}.md`
+// 清洗 flow：business 节点重算 nodeRefPath（与 GUI storage.ts:1051-1056 一致），补齐 name
+function normalizeFlowForWrite(flow: any, wfName: string): any {
+  const next = { ...flow }
+  if (!next.name) next.name = wfName
+  next.nodes = (Array.isArray(flow.nodes) ? flow.nodes : []).map((node: any) => {
+    if (node?.type === 'business' && node.data?.nodeDefName) {
+      return { ...node, data: { ...node.data, nodeRefPath: `nodes/${node.data.nodeDefName}.md` } }
     }
-  }
+    return node
+  })
+  next.edges = Array.isArray(flow.edges) ? flow.edges : []
+  return next
+}
 
-  // save local nodes (与 GUI 保存一致)：局部节点属运行期数据，直写不入队
+// 局部节点属运行期数据，直写不入队（与 GUI 保存一致）
+function writeLocalNodeFiles(root: string, wfName: string, flow: any): void {
   const lnd = localNodesDir(root, wfName)
-  for (const node of flow.nodes) {
-    if (node.type === 'local' && node.data?.localNodeName && node.data?.content) {
+  for (const node of flow.nodes || []) {
+    if (node?.type === 'local' && node.data?.localNodeName && node.data?.content) {
       fs.mkdirSync(lnd, { recursive: true })
       fs.writeFileSync(path.join(lnd, `${node.data.localNodeName}.md`), node.data.content, 'utf-8')
     }
   }
+}
 
-  // generate WORKFLOW.md
-  if (!flow.name) flow.name = wfName
-  const md = generateWorkflowMd(flow, flow.nodes, flow.edges)
+// 布局只改草稿：不再写盘、不入队
+export function generate(root: string, wfName: string): WorkflowDraftResult {
+  const wf = requireWorkflowName(wfName)
+  return mutateDraft(root, wf, (flow) => {
+    applyAutoLayout(flow)
+    return {
+      name: wf,
+      draftPath: workflowDraftPath(root, wf),
+      nodes: (flow.nodes || []).length,
+      edges: (flow.edges || []).length,
+    }
+  })
+}
 
-  // WORKFLOW.md 与清洗后的 flow.json 一起落盘/入队（一次生成 = 一条待审）
+// --- save / import：唯一提交入口（一次 saveAsset = 恰好一条待审）---
+
+function commitFlow(root: string, wfName: string, flow: any): SaveAssetResult {
+  const normalized = normalizeFlowForWrite(flow, wfName)
+  // 局部节点先落盘（运行期数据），再提交主文件；saveAsset 会以线上已通过版本补齐快照
+  writeLocalNodeFiles(root, wfName, normalized)
+  const md = generateWorkflowMd(normalized, normalized.nodes, normalized.edges)
   return assertSaved(saveAsset(root, {
     kind: 'workflows',
     name: wfName,
     files: [
       { relPath: 'WORKFLOW.md', content: md },
-      { relPath: 'meta-data/flow.json', content: JSON.stringify(flow, null, 2) },
+      { relPath: 'meta-data/flow.json', content: JSON.stringify(normalized, null, 2) },
     ],
-    source: 'update',
   }))
+}
+
+// 草稿 → 校验 → WORKFLOW.md + meta-data/flow.json → 一次提交 → 删除草稿
+export function save(root: string, name: string): SaveAssetResult {
+  const wfName = requireWorkflowName(name)
+  const draft = readDraft(root, wfName)
+  if (!draft) {
+    throw new Error(`没有草稿: ${wfName}；编辑命令会产生草稿，自动化可直接用 ocean workflow import ${wfName} --graph-file <path>`)
+  }
+
+  const invalid = validateFlow(draft.flow)
+  if (invalid) {
+    // 校验失败保留草稿，已通过的线上版本不受影响
+    throw new Error(`工作流校验未通过: ${invalid}\n草稿已保留: ${workflowDraftPath(root, wfName)}`)
+  }
+
+  const res = commitFlow(root, wfName, draft.flow)
+  deleteDraft(root, wfName)
+  return res
+}
+
+// 自动化一次性入口：整张图 → 校验 → md + json → 一次提交，不产生草稿
+export function importWorkflow(
+  root: string,
+  name: string,
+  graphFile: string,
+  opts?: { description?: string },
+): SaveAssetResult {
+  const wfName = requireWorkflowName(name)
+  const file = String(graphFile || '')
+  if (!file) throw new Error('import 需要 --graph-file <path>')
+  // 有未提交草稿时直接导入会把两边的版本分叉，先让用户决定 save 还是 discard
+  if (readDraft(root, wfName)) {
+    throw new Error(`存在未提交的草稿: ${wfName}；请先 ocean workflow save ${wfName} 或 ocean workflow discard ${wfName}`)
+  }
+  if (!fs.existsSync(file)) throw new Error(`--graph-file 文件不存在: ${file}`)
+
+  let text: string
+  try {
+    text = fs.readFileSync(file, 'utf-8')
+  } catch (e: any) {
+    throw new Error(`读取 --graph-file 失败: ${file}（${e?.message ?? String(e)}）`)
+  }
+  let raw: any
+  try {
+    raw = JSON.parse(text)
+  } catch (e: any) {
+    throw new Error(`--graph-file 不是合法 JSON: ${file}（${e?.message ?? String(e)}）`)
+  }
+
+  // 支持裸图 { nodes, edges } 与草稿/flow 包装 { flow: { nodes, edges } }
+  const graph = raw && Array.isArray(raw.flow?.nodes) ? raw.flow : raw
+  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+    throw new Error('--graph-file 必须是 { nodes, edges } 形式的图，或 { flow: { nodes, edges } } 的草稿文件')
+  }
+
+  const flow = {
+    ...graph,
+    name: wfName,
+    description: opts?.description ?? (typeof graph.description === 'string' ? graph.description : ''),
+  }
+  const invalid = validateFlow(flow)
+  if (invalid) throw new Error(`工作流校验未通过: ${invalid}`)
+
+  return commitFlow(root, wfName, flow)
 }
 
 // --- doctor (11 checks, ported from GUI validateWorkflow + CLI extensions) ---
@@ -319,7 +494,8 @@ interface CheckResult {
 }
 
 export function doctor(root: string, wfName: string, json: boolean = false): string {
-  const flow = readFlowJson(root, wfName)
+  // 草稿存在时检查草稿（与 save 校验同一份图）
+  const flow = readFlowGraph(root, wfName)
   const nodes: any[] = flow.nodes || []
   const edges: any[] = flow.edges || []
   const results: CheckResult[] = []

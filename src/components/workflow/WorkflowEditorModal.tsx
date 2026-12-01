@@ -14,6 +14,7 @@ import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
 import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { isElectron } from '../../utils/storage'
+import { validateFlow } from '../../../electron/core/workflow-validate'
 import { loadWorkflowPackageModule } from '../../utils/workflowPackageBridge'
 import { getLayout, setLayout } from '../ui/Modal'
 import { ConfirmModal } from '../ui/ConfirmModal'
@@ -129,89 +130,10 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     setShowConfirm(false)
   }, [])
 
+  // 校验规则与 CLI 的 workflow save/import 共用 electron/core/workflow-validate（单一实现）
   const validateWorkflow = (): string | null => {
     const state = useFlowEditorStore.getState()
-    const wfNodes = state.nodes
-    const wfEdges = state.edges
-
-    if (wfNodes.length === 0) {
-      return '工作流不能为空，请添加节点'
-    }
-
-    const startNodes = wfNodes.filter(n => n.type === 'start')
-    const endNodes = wfNodes.filter(n => n.type === 'end')
-
-    if (startNodes.length === 0) {
-      return '缺少起始节点，请添加一个起始节点'
-    }
-    if (endNodes.length === 0) {
-      return '缺少结束节点，请添加一个结束节点'
-    }
-
-    for (const startNode of startNodes) {
-      if (!wfEdges.some(e => e.source === startNode.id)) {
-        return '起始节点没有连接到其他节点'
-      }
-    }
-
-    for (const endNode of endNodes) {
-      if (!wfEdges.some(e => e.target === endNode.id)) {
-        return '结束节点没有连接到其他节点'
-      }
-    }
-
-    for (const node of wfNodes) {
-      if (node.type === 'start' || node.type === 'end') continue
-      const hasOut = wfEdges.some(e => e.source === node.id)
-      const hasIn = wfEdges.some(e => e.target === node.id)
-      if (!hasOut && !hasIn) {
-        return '存在没有连接到任何其他节点的孤立节点'
-      }
-    }
-
-    // Check decision node branches are all connected
-    for (const node of wfNodes) {
-      if (node.type !== 'decision') continue
-      const branches = (node.data?.branches || []) as { id: string }[]
-      if (branches.length === 0) continue
-
-      for (const branch of branches) {
-        if (!wfEdges.some(e => e.source === node.id && e.sourceHandle === branch.id)) {
-          return '存在分支节点的分支未连接，请检查分支连线'
-        }
-      }
-    }
-
-    const adjacency = new Map<string, string[]>()
-    for (const node of wfNodes) {
-      adjacency.set(node.id, [])
-    }
-    for (const edge of wfEdges) {
-      if (adjacency.has(edge.source)) {
-        adjacency.get(edge.source)!.push(edge.target)
-      }
-    }
-
-    const visited = new Set<string>()
-    const queue = [...startNodes.map(n => n.id)]
-    while (queue.length > 0) {
-      const current = queue.shift()!
-      if (visited.has(current)) continue
-      visited.add(current)
-      for (const neighbor of adjacency.get(current) || []) {
-        if (!visited.has(neighbor)) queue.push(neighbor)
-      }
-    }
-
-    // All non-start nodes must be reachable from start (supports cycles via visited set)
-    for (const node of wfNodes) {
-      if (node.type === 'start') continue
-      if (!visited.has(node.id)) {
-        return '存在无法从起始节点到达的节点，请检查节点连线'
-      }
-    }
-
-    return null
+    return validateFlow({ nodes: state.nodes, edges: state.edges })
   }
   // 初始化工作流
   const initializeWorkflow = useCallback(() => {

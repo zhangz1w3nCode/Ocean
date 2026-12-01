@@ -40,25 +40,29 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean workflow artifact list/view/search/timeline/diff\` | 产物操作 | 是 |
 | \`ocean workflow context set/get\` | 上下文操作 | 是 |
 
-### 工作流设计/绘制相关命令
+### 工作流设计/绘制相关命令（草稿 → save 两段式，编辑期不入队）
+
+图编辑命令只改草稿（\`.ocean/reviewDraft/workflows/<name>.json\`，不入 git），只有 \`save\` 才提交：托管态恰好 1 条待审，未托管直接落盘。
 
 | 命令 | 作用 |
 |------|------|
-| \`ocean workflow create <name>\` | 创建工作流（初始化 start + end） |
-| \`ocean workflow add-node <name> --type/--label/--node-ref/--content/--condition\` | 添加节点，返回 node ID |
-| \`ocean workflow connect <name> --from <id> --to <id> [--branch <name>]\` | 连接节点 |
-| \`ocean workflow add-branch <name> --node <id> --name <name>\` | 添加分支（自动追加"其他"兜底） |
-| \`ocean workflow remove-node <name> --node <id>\` | 删除节点 + 关联边 |
-| \`ocean workflow disconnect <name> --from <id> --to <id> [--branch <name>]\` | 删除边 |
-| \`ocean workflow list-nodes <name>\` | 列出节点表格 |
-| \`ocean workflow list-edges <name>\` | 列出边表格 |
-| \`ocean workflow read <name>\` | 读 WORKFLOW.md |
-| \`ocean workflow read-flow <name>\` | 读 flow.json |
-| \`ocean workflow generate <name>\` | dagre 自动布局 + 生成 WORKFLOW.md |
-| \`ocean workflow doctor <name> [--json]\` | 检查工作流完整性（11 项检查） |
-| \`ocean workflow delete <name>\` | 删除工作流 |
-| \`ocean workflow rename <old> <new>\` | 重命名工作流 |
+| \`ocean workflow create <name> [--description <text>]\` | 新建草稿（start + end + 一条边），不落盘 |
+| \`ocean workflow add-node <name> --type/--label/--node-ref/--content/--condition\` | 往草稿加节点，返回 node ID（无草稿时先从线上已通过版本派生） |
+| \`ocean workflow connect <name> --from <id> --to <id> [--branch <name>]\` | 连边（改草稿） |
+| \`ocean workflow add-branch <name> --node <id> --name <name>\` | 添加分支（自动追加"其他"兜底，改草稿） |
+| \`ocean workflow remove-node <name> --node <id>\` | 删节点 + 关联边（改草稿） |
+| \`ocean workflow disconnect <name> --from <id> --to <id> [--branch <name>]\` | 删边（改草稿） |
+| \`ocean workflow generate <name>\` | dagre 自动布局（只作用于草稿） |
+| \`ocean workflow draft <name>\` | 查看草稿状态（节点/边数量、baseCommit） |
+| \`ocean workflow discard <name>\` | 丢弃草稿（不影响线上） |
+| \`ocean workflow save <name>\` | **唯一提交入口**：校验 → 生成 WORKFLOW.md + meta-data/flow.json → 一次提交 → 删草稿 |
+| \`ocean workflow import <name> --graph-file <path> [--description <text>]\` | 一次性导入整张图并直接提交（不产生草稿，自动化用） |
+| \`ocean workflow list-nodes <name>\` / \`list-edges <name>\` / \`read-flow <name>\` / \`doctor <name>\` | 草稿存在时读草稿，否则读线上已通过版本 |
+| \`ocean workflow read <name>\` | 读线上 WORKFLOW.md |
+| \`ocean workflow delete <name>\` / \`rename <old> <new>\` | 删除/重命名工作流（草稿跟着删/改名） |
 | \`ocean workflow local-node list/read/create/delete <wf> [name]\` | 局部节点 CRUD |
+
+**破坏性变更**：旧的 create → add-node → generate 流程必须在末尾补 \`ocean workflow save <name>\`，否则不会落盘/入队。
 
 
 ### 节点管理
@@ -158,10 +162,10 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 ## Agent 自循环
 
 1. 创建资产: \`ocean skill/agent/resource/knowledge/node create\`
-2. 编排工作流: \`ocean workflow create\` -> \`add-node\` -> \`connect\` -> \`add-branch\` -> \`doctor\` -> \`generate\`
+2. 编排工作流: \`ocean workflow create\` -> \`add-node\` -> \`connect\` -> \`add-branch\` -> \`doctor\` -> \`generate\` -> **\`save\`**（不 save 不落盘）
 3. 实例化执行: \`ocean workflow instance <name>\` -> \`next\` -> \`complete\`/\`choose\`/\`fail\` 循环
 4. 查看详情: \`ocean workflow status\` + \`artifact list/view/diff/timeline\`
-5. 优化迭代: \`ocean node/knowledge update\` + \`workflow remove-node/disconnect/add-node/connect\` -> \`doctor\` -> \`generate\` -> 重新实例化
+5. 优化迭代: \`ocean node/knowledge update\` + \`workflow remove-node/disconnect/add-node/connect\`（改草稿） -> \`doctor\` -> \`generate\` -> **\`save\`** -> 重新实例化
 
 ## 关键约定
 

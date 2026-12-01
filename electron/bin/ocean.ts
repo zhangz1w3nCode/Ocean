@@ -16,6 +16,7 @@ import * as agentCrud from '../core/agent'
 import * as skillCrud from '../core/skill'
 import { handleTask } from '../source/cli/task'
 import * as wfGraph from '../core/workflow'
+import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { isReviewManaged } from '../core/asset-write'
@@ -117,7 +118,7 @@ function printWriteResult(
   kind: string,
   name: string,
   res: { queued?: boolean; timestamp?: string },
-  action: 'created' | 'updated' | 'generated',
+  action: 'created' | 'updated' | 'generated' | 'saved' | 'imported',
   label?: string,
 ): void {
   if (res.queued) {
@@ -385,6 +386,55 @@ flag:
   --json                       JSON 格式输出（get 专用）
   --root <path>               覆盖项目根目录`)
             break
+          case 'save':
+            out(`ocean workflow save — 提交草稿（唯一提交入口）
+
+用法: ocean workflow save <name>
+
+先校验草稿图（空图 / 缺 start / 缺 end / start 未连出 / end 未连入 / 孤立节点 /
+decision 分支未连全 / 不可达），通过后由草稿生成 WORKFLOW.md 与 meta-data/flow.json，
+一次写入（托管态 = 恰好 1 条待审快照），成功后删除草稿。
+校验失败会报错并保留草稿。
+
+flag:
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
+          case 'import':
+            out(`ocean workflow import — 一次性导入整张图并提交（不产生草稿）
+
+用法: ocean workflow import <name> --graph-file <path> [--description <text>]
+
+--graph-file 是整张图的 JSON：{ nodes, edges }（也接受 { flow: { nodes, edges } } 的草稿文件）。
+校验通过后一次写入（托管态 = 恰好 1 条待审快照）。若该工作流已存在未提交草稿，
+会拒绝导入（先 save 或 discard），避免与草稿分叉。
+
+flag:
+  --graph-file <path>         图 JSON 文件（必填）
+  --description <text>        覆盖图里的 description
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
+          case 'draft':
+            out(`ocean workflow draft — 查看草稿状态
+
+用法: ocean workflow draft <name>
+
+输出：是否有草稿、节点/边数量、baseCommit（派生时的托管分支 HEAD）、是否已前移、草稿文件路径。
+
+flag:
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
+          case 'discard':
+            out(`ocean workflow discard — 丢弃草稿（不影响线上）
+
+用法: ocean workflow discard <name>
+
+flag:
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
           default:
             out(`未知的 workflow 子命令: ${subcommand}
 运行 'ocean workflow --help' 查看可用子命令。`)
@@ -396,7 +446,7 @@ flag:
 用法: ocean workflow <subcommand> [positional...] [--flags...]
 
 执行子命令:
-  list                          列出可用工作流
+  list                          列出可用工作流（有草稿的名字后加 *；--json 为 { name, draft }）
   instance <name>              创建工作流实例，返回 instance-id
   instance list                 列出实例（--workflow 按工作流名过滤，--keyword 支持逗号分隔多关键词 AND 搜索）
   next                          拉取下一个节点内容
@@ -407,21 +457,34 @@ flag:
   artifact list/view/search/timeline/diff    产物操作
   context set/get               上下文操作
 
-图编辑子命令:
-  create <name>                创建工作流（初始化 start + end）
-  add-node <name>              添加节点，返回 node ID
-  connect <name>               连接节点
-  add-branch <name>             添加分支（自动追加"其他"兜底）
-  remove-node <name>           删除节点 + 关联边
-  disconnect <name>            删除边
-  list-nodes <name>            列出节点表格
-  list-edges <name>            列出边表格
-  read <name>                  读 WORKFLOW.md
-  read-flow <name>             读 flow.json
-  generate <name>              dagre 自动布局 + 生成 WORKFLOW.md
-  doctor <name>                检查工作流完整性（11 项检查）
-  delete <name>                删除工作流
-  rename <old> <new>           重命名工作流
+图编辑（草稿 → 保存 两段式，与桌面端一致）：
+  草稿期（只改 .ocean/reviewDraft/workflows/<name>.json，不写盘、不入队）：
+    create <name> [--description <text>]   新建草稿（start + end + 一条边）
+    add-node <name> --type/--label/--node-ref/--content/--condition
+                                 加节点；无草稿时先从线上已通过版本派生
+    connect <name> --from <id> --to <id> [--branch <name>]      连线
+    add-branch <name> --node <id> --name <name>                  加分支（自动追加"其他"兜底）
+    remove-node <name> --node <id>                               删节点 + 关联边
+    disconnect <name> --from <id> --to <id> [--branch <name>]    删边
+    generate <name>              dagre 自动布局（只作用于草稿）
+    draft <name>                 查看草稿状态（节点/边数量、baseCommit）
+    discard <name>               丢弃草稿（不影响线上）
+  提交：
+    save <name>                  校验草稿 → 生成 WORKFLOW.md + meta-data/flow.json → 一次提交并删草稿
+    import <name> --graph-file <path> [--description <text>]
+                                 一次性导入整张图并直接提交（不产生草稿，自动化用）
+  读取（草稿存在时读草稿，否则读线上已通过版本）：
+    list-nodes <name> / list-edges <name> / read-flow <name> / doctor <name>
+    read <name>                  读线上 WORKFLOW.md
+
+  这是破坏性变更：旧的 create → add-node → generate 流程必须在末尾补
+  『ocean workflow save <name>』，否则不会落盘/入队。
+  （旧流程在托管态下每一步立即入队，后续命令仍读未变动的线上图：
+    add-node 后 connect 找不到新节点、generate 会覆盖并丢掉先前节点。编辑期只改草稿后该问题不再存在。）
+
+其它子命令:
+  delete <name>                删除工作流（连带删除草稿）
+  rename <old> <new>           重命名工作流（草稿跟着改名）
   local-node list/read/create/delete <wf> [name]   局部节点 CRUD
 
 常用 flag:
@@ -885,10 +948,15 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
   switch (cmd) {
     // --- execution commands (ported from workflow.ts) ---
-    case 'list':
-      if (args.flags.json) printJson(listWorkflows(root).split('\n').filter(Boolean))
-      else printList(listWorkflows(root).split('\n').filter(Boolean), '工作流')
+    case 'list': {
+      // 草稿也是一条真实存在的工作流（create 后尚未 save）：线上列表 + 草稿的并集
+      const live = listWorkflows(root).split('\n').filter(Boolean)
+      const drafts = new Set(listDraftNames(root))
+      const names = [...new Set([...live, ...drafts])].sort()
+      if (args.flags.json) printJson(names.map((name) => ({ name, draft: drafts.has(name) })))
+      else printList(names.map((name) => (drafts.has(name) ? `${name} *` : name)), '工作流')
       break
+    }
 
     case 'instance': {
       if (args.positional[0] === 'list') {
@@ -1049,10 +1117,13 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
       break
     }
 
-    // --- design commands ---
+    // --- design commands（草稿 → save 两段式） ---
     case 'create': {
       const name = args.positional[0]
-      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.create(root, name), 'created')
+      const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
+      const res = wfGraph.create(root, name, { description })
+      if (args.flags.json) printJson({ action: 'created', name: res.name, draft: res.draftPath, nodes: res.nodes, edges: res.edges })
+      else printAction('created', { name: res.name, draft: res.draftPath })
       break
     }
 
@@ -1138,7 +1209,55 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
     case 'generate': {
       const name = args.positional[0]
-      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.generate(root, name), 'generated')
+      const res = wfGraph.generate(root, name)
+      if (args.flags.json) printJson({ action: 'generated', name: res.name, draft: res.draftPath, nodes: res.nodes, edges: res.edges })
+      else printAction('generated', { name: res.name, draft: res.draftPath })
+      break
+    }
+
+    case 'save': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('save 需要指定工作流名称：ocean workflow save <name>')
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.save(root, name), 'saved')
+      break
+    }
+
+    case 'import': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('import 需要指定工作流名称：ocean workflow import <name> --graph-file <path>')
+      const graphFile = args.flags['graph-file']
+      if (typeof graphFile !== 'string') throw new UsageError('import 需要 --graph-file <path>（整张图的 JSON：{ nodes, edges }）')
+      const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.importWorkflow(root, name, graphFile, { description }), 'imported')
+      break
+    }
+
+    case 'discard': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('discard 需要指定工作流名称：ocean workflow discard <name>')
+      wfGraph.discard(root, name)
+      args.flags.json ? printJson({ action: 'discarded', name }) : printAction('discarded', { name })
+      break
+    }
+
+    case 'draft': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('draft 需要指定工作流名称：ocean workflow draft <name>')
+      const status = wfGraph.draftStatus(root, name)
+      if (args.flags.json) {
+        printJson(status)
+        break
+      }
+      printDataTable(['项', '值'], [
+        ['工作流', status.name],
+        ['草稿', status.hasDraft ? '是' : '否'],
+        ['节点数', status.hasDraft ? String(status.nodes) : '-'],
+        ['边数', status.hasDraft ? String(status.edges) : '-'],
+        ['baseCommit', status.baseCommit || '-'],
+        ['基线已前移', status.hasDraft ? (status.stale ? '是（草稿基于较早的通过版本）' : '否') : '-'],
+        ['更新时间', status.updatedAt || '-'],
+        ['草稿文件', status.draftPath],
+      ])
       break
     }
     case 'doctor': {
