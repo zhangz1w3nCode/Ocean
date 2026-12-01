@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import { saveAppConfig } from '../utils/storage'
+import { applyWorkflowEditorTarget, isSameWorkflowEditorTarget, type WorkflowEditorTarget } from '../utils/workflowSession'
+import { useFlowEditorStore } from './flowEditorStore'
+import { useWorkflowStore } from './workflowStore'
 import type { AppConfig } from '../types'
 
 export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
@@ -51,6 +54,8 @@ interface AppState {
   editingWorkflowId: string | null
   // 新建工作流的编辑会话（无磁盘文件）；与 editingWorkflowId 二选一
   editingNewWorkflow: NewWorkflowSession | null
+  // 编辑会话标识：每次「开始会话 / 切换目标」自增，编辑器以它为 key 整体重建
+  editorSessionKey: number
   startEditing: (workflowId?: string | null, newWorkflow?: NewWorkflowSession | null) => void
   stopEditing: () => void
   // 项目切换状态
@@ -89,11 +94,32 @@ export const useAppStore = create<AppState>((set, get) => ({
   isEditing: false,
   editingWorkflowId: null,
   editingNewWorkflow: null,
-  startEditing: (workflowId, newWorkflow) => set({
-    isEditing: true,
-    editingWorkflowId: workflowId || null,
-    editingNewWorkflow: workflowId ? null : (newWorkflow || null),
-  }),
+  editorSessionKey: 0,
+  startEditing: (workflowId, newWorkflow) => {
+    // 工作流 ID 优先：切到已有工作流时不能带着上一条新建会话的名称/描述
+    const target: WorkflowEditorTarget = {
+      workflowId: workflowId || null,
+      newWorkflow: workflowId ? null : (newWorkflow || null),
+    }
+    const state = get()
+    const previous: WorkflowEditorTarget = {
+      workflowId: state.editingWorkflowId,
+      newWorkflow: state.editingNewWorkflow,
+    }
+    // 请求编辑另一条工作流（或会话尚未开始）时，立即按新目标重建画布会话：
+    // 只替换 id、指望已挂载的编辑器自己重新初始化并不可靠，还会留下上一条会话的
+    // initialSnapshot / history / selection。editorSessionKey 让编辑器整体重挂载。
+    const startsNewSession = !state.isEditing || !isSameWorkflowEditorTarget(previous, target)
+    if (startsNewSession) {
+      applyWorkflowEditorTarget(useFlowEditorStore.getState(), useWorkflowStore.getState(), target)
+    }
+    set({
+      isEditing: true,
+      editingWorkflowId: target.workflowId,
+      editingNewWorkflow: target.newWorkflow,
+      editorSessionKey: state.editorSessionKey + (startsNewSession ? 1 : 0),
+    })
+  },
   stopEditing: () => set({ isEditing: false, editingWorkflowId: null, editingNewWorkflow: null }),
   isSwitchingProject: false,
   startSwitchingProject: () => set({ isSwitchingProject: true }),

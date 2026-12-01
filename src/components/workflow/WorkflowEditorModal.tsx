@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ReactFlowProvider } from '@xyflow/react'
 import { FlowCanvas } from '../flow/FlowCanvas'
 import { FlowToolbar } from '../flow/FlowToolbar'
-import { isNewWorkflowSession } from '../../utils/workflowSession'
+import { isNewWorkflowSession, applyWorkflowEditorTarget } from '../../utils/workflowSession'
 import { PropertiesPanel } from '../flow/PropertiesPanel'
 import { NodePanel } from '../flow/NodePanel'
 import { useFlowEditorStore } from '../../stores/flowEditorStore'
@@ -91,10 +91,6 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   const initialSnapshot = useRef<string>('')
 
   const {
-    initNewWorkflow,
-    reset,
-    loadWorkflow,
-    workflowId: currentId,
     canUndo,
     canRedo,
     undo,
@@ -104,9 +100,6 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   } = useFlowEditorStore()
   const { getWorkflowById, saveWorkflowData } = useWorkflowStore()
   const { addToast } = useToastStore()
-
-  const workflow = workflowId ? getWorkflowById(workflowId) : null
-  const workflowName = workflow?.name || '未命名工作流'
 
   const handleClose = useCallback((skipConfirm = false) => {
     if (!skipConfirm) {
@@ -135,29 +128,16 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     const state = useFlowEditorStore.getState()
     return validateFlow({ nodes: state.nodes, edges: state.edges })
   }
-  // 初始化工作流
+  // 初始化工作流：每次会话开始都按「目标」重建画布。
+  // reset 后再从 workflowStore 取目标工作流的图加载，不保留上一条会话的
+  // nodes/edges/history/selection（新建会话则重新生成开始/结束）。
   const initializeWorkflow = useCallback(() => {
-    // 新建会话：画布从内存初始化（开始/结束），不读磁盘、不落文件
-    if (!workflowId && newWorkflow) {
-      reset()
-      initNewWorkflow(newWorkflow.name, null)
-      return
-    }
-    if (!workflowId) return
-
-    // 每次打开都必须从 store 的最新数据重建画布：审核通过 / 切换托管分支会刷新 workflowStore，
-    // 若沿用上一次 editor 会话的 currentId 短路，重新打开编辑器会看到旧 graph（缓存问题）。
-    const wf = getWorkflowById(workflowId)
-    // 判断是否为新工作流：检查是否有已保存的节点数据，而不是依赖 ID 格式
-    if (wf && wf.nodes && wf.nodes.length > 0) {
-      // 有已保存的节点数据，加载它们
-      loadWorkflow(wf.nodes, wf.edges, wf.name, workflowId)
-    } else {
-      // 没有节点数据，初始化新工作流
-      reset()
-      initNewWorkflow(workflowName, workflowId)
-    }
-  }, [workflowId, newWorkflow, workflowName, initNewWorkflow, reset, loadWorkflow, getWorkflowById])
+    applyWorkflowEditorTarget(
+      useFlowEditorStore.getState(),
+      useWorkflowStore.getState(),
+      { workflowId: workflowId || null, newWorkflow: newWorkflow || null },
+    )
+  }, [workflowId, newWorkflow])
 
   useEffect(() => {
     if (isOpen && (workflowId || newWorkflow)) {

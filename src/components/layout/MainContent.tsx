@@ -31,7 +31,7 @@ const pageComponents: Record<PageType, FC> = {
 }
 
 export const MainContent: FC = () => {
-  const { currentPage, isEditing, editingWorkflowId, editingNewWorkflow, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
+  const { currentPage, isEditing, editingWorkflowId, editingNewWorkflow, editorSessionKey, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
   const CurrentPageComponent = pageComponents[currentPage]
   const dragStartXRef = useRef(0)
 
@@ -74,8 +74,11 @@ export const MainContent: FC = () => {
         </motion.div>
       </AnimatePresence>
 
-      {/* 工作流编辑器弹窗 */}
+      {/* 工作流编辑器弹窗
+          key = 编辑会话标识：请求编辑另一条工作流时整体重挂载，
+          连带清掉 initialSnapshot/弹窗局部状态，不靠「只换 prop + effect 重初始化」 */}
       <WorkflowEditorModal
+        key={editorSessionKey}
         isOpen={isEditing}
         workflowId={editingWorkflowId}
         newWorkflow={editingNewWorkflow}
