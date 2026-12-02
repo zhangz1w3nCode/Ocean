@@ -1,11 +1,12 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
 import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
+import { isSnapshotTextPath } from '../../electron/core/review-paths'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 
@@ -33,6 +34,7 @@ declare global {
       saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadAllWorkflowFolders: () => Promise<{ success: boolean; folders?: string[]; error?: string }>
+      loadLegacyWorkflows: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteWorkflowFolder: (name: string) => Promise<{ success: boolean; error?: string }>
       renameWorkflowFolder: (oldName: string, newName: string) => Promise<{ success: boolean; error?: string }>
       // 工作流导入/导出：仅选路径（打包/解压由渲染进程直连 dist 模块完成）
@@ -84,7 +86,7 @@ declare global {
       reviewGitBranchSet: (branch: string) => Promise<{ success: boolean; error?: string }>
       reviewGitLegacyRemove: () => Promise<{ success: boolean; error?: string }>
       reviewList: () => Promise<{ success: boolean; pending?: ReviewEntry[]; rejected?: ReviewEntry[]; approved?: ReviewCommitEntry[]; error?: string }>
-      reviewDetail: (kind: AssetKind, name: string, timestamp: string) => Promise<{ success: boolean; entry?: ReviewEntry | null; files?: ReviewFileDiff[]; error?: string }>
+      reviewDetail: (kind: AssetKind, name: string, timestamp: string) => Promise<{ success: boolean; entry?: ReviewEntry | null; files?: ReviewFileDiff[]; binaryFiles?: string[]; error?: string }>
       reviewApprove: (kind: AssetKind, name: string, timestamp: string, message?: string) => Promise<{ success: boolean; hash?: string; message?: string; error?: string }>
       reviewReject: (kind: AssetKind, name: string, timestamp: string, reason: string) => Promise<{ success: boolean; error?: string }>
       reviewLlmOptions: () => Promise<{ success: boolean; piProviders?: ReviewLlmProvider[]; error?: string }>
@@ -1009,11 +1011,14 @@ export const buildNodesAndEdgesFromWorkflow = (workflow: any): { nodes: any[]; e
 
 /**
  * 生成工作流 flow.json 内容
- * 仅包含节点、边位置等可视化数据，给编辑器渲染使用
+ * 包含流程图数据 + 工作流元信息（id/name/description/inputs/outputs/customFields）
+ *
+ * 为什么写元信息：flow.json 是 CLI 编辑会话的基线，旧版只写 nodes/edges 时
+ * CLI ensureDraft 拿不到 id，generateWorkflowMd 会现场 newWorkflowId()，导致 id 漂移（P2-13）。
  *
  * 优化：业务节点(business)只存储引用路径，不存储完整内容，加载时动态读取
  */
-export const generateFlowJson = (nodes: any[], edges: any[]): string => {
+export const generateFlowJson = (workflow: any, nodes: any[], edges: any[]): string => {
   // 清理 edges 中可能存在的循环引用
   const cleanEdges = edges.map(edge => ({
     id: edge.id,
@@ -1050,6 +1055,13 @@ export const generateFlowJson = (nodes: any[], edges: any[]): string => {
   })
 
   const flowData = {
+    // 与 WORKFLOW.md frontmatter 同一份元信息（id 稳定：有就沿用，没有就现场生成并回写）
+    id: ensureWorkflowId(workflow),
+    name: workflow?.name || '',
+    description: typeof workflow?.description === 'string' ? workflow.description : '',
+    inputs: Array.isArray(workflow?.inputs) ? workflow.inputs : [],
+    outputs: Array.isArray(workflow?.outputs) ? workflow.outputs : [],
+    customFields: Array.isArray(workflow?.customFields) ? workflow.customFields : [],
     nodes: cleanNodes,
     edges: cleanEdges,
   }
@@ -1071,7 +1083,7 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
     // 浏览器环境：使用 localStorage 模拟文件夹结构
     try {
       const mdContent = generateWorkflowMdContent(workflow, nodes, validEdges)
-      const flowJsonContent = generateFlowJson(nodes, validEdges)
+      const flowJsonContent = generateFlowJson(workflow, nodes, validEdges)
 
       localStorage.setItem(`workflow-folder-${workflow.name}-workflow-md`, mdContent)
       localStorage.setItem(`workflow-folder-${workflow.name}-flow-json`, flowJsonContent)
@@ -1100,7 +1112,7 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
     // 实时读取资产来源并刷新缓存（不依赖缓存），保证局部节点引用路径与主进程实际目录一致
     await loadAssetRootFromProject()
     const mdContent = generateWorkflowMdContent(workflow, nodes, validEdges)
-    const flowJsonContent = generateFlowJson(nodes, validEdges)
+    const flowJsonContent = generateFlowJson(workflow, nodes, validEdges)
 
     // 一次保存 = 一次写入入口调用：WORKFLOW.md 与 meta-data/flow.json 进同一条待审快照
     // （历史上分两次 IPC 会拆成两条不完整快照：md 有节点、flow.json 没变更）
@@ -1241,6 +1253,21 @@ export const loadWorkflowFromFolder = async (name: string): Promise<any | null> 
   } catch (error) {
     console.error('从文件夹加载工作流失败:', error)
     return null
+  }
+}
+
+/**
+ * 旧单文件工作流（.ocean/workflows/<name>.md）名称列表：列表页据此显示可关闭的迁移提示（P2-24）
+ * 网页端不读盘，直接返回空数组。
+ */
+export const loadLegacyWorkflows = async (): Promise<string[]> => {
+  if (!isElectron()) return []
+  try {
+    const result = await window.electronAPI!.loadLegacyWorkflows()
+    return result.success && result.files ? result.files : []
+  } catch (error) {
+    console.error('检测旧单文件工作流失败:', error)
+    return []
   }
 }
 
@@ -2188,6 +2215,7 @@ export const loadReviewGitStatus = async (): Promise<ReviewGitStatus> => {
       pendingCommits: result.pendingCommits ?? 0,
       pendingReviews: result.pendingReviews ?? 0,
       legacyKnowledgeRepo: !!result.legacyKnowledgeRepo,
+      ...(typeof result.error === 'string' && result.error ? { error: result.error } : {}),
     }
   } catch (error) {
     console.error('查询资产托管状态失败:', error)
@@ -2247,19 +2275,22 @@ export const loadReviewList = async (): Promise<ReviewLists> => {
   }
 }
 
-// 审核详情：快照与线上内容的逐文件配对
+// 审核详情：快照与线上内容的逐文件配对 + 线上被排除在 diff 外的二进制文件
 export const loadReviewDetail = async (
   kind: AssetKind,
   name: string,
   timestamp: string,
-): Promise<ReviewFileDiff[]> => {
-  if (!isElectron()) return []
+): Promise<ReviewDetail> => {
+  if (!isElectron()) return { files: [], binaryFiles: [] }
   try {
     const result = await window.electronAPI!.reviewDetail(kind, name, timestamp)
-    return result.success && result.files ? result.files : []
+    return {
+      files: result.success && result.files ? result.files : [],
+      binaryFiles: result.success && result.binaryFiles ? result.binaryFiles : [],
+    }
   } catch (error) {
     console.error('读取审核详情失败:', error)
-    return []
+    return { files: [], binaryFiles: [] }
   }
 }
 
@@ -3796,6 +3827,9 @@ export const loadSkillResources = async (
 
     const resources: any[] = []
     for (const fileName of listResult.files) {
+      // 二进制资源（图片/PDF/字体…）不是文本，读成字符串会损坏内容；
+      // 编辑草稿只收文本文件，这里直接不展示（磁盘原文件保持不变，也不会被删，见 P1-1）
+      if (!isSnapshotTextPath(`${resourceType}/${fileName}`)) continue
       const contentResult = await window.electronAPI!.loadSkillResource(skillName, resourceType, fileName)
       if (contentResult.success && contentResult.content) {
         resources.push({

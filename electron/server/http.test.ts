@@ -20,10 +20,12 @@ writeFileSync(join(distDir, 'index.html'), '<!DOCTYPE html><html><body>ocean-web
 
 let server: any
 let invoke: (ch: string, ...a: unknown[]) => Promise<any>
+let token = ''
 let base = ''
 
 beforeAll(async () => {
-  ;({ server, invoke } = createServer({ handlers, pushEmitter, distDir }))
+  // 固定 token：测试里直接带 header；生产由 createServer 随机生成并注入首页
+  ;({ server, invoke, token } = createServer({ handlers, pushEmitter, distDir, token: 'test-token' }))
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${server.address().port}`
 })
@@ -33,7 +35,14 @@ afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
-const post = (ch: string, args: unknown[]) =>
+const post = (ch: string, args: unknown[], headers: Record<string, string> = {}) =>
+  fetch(`${base}/api/ipc/${ch}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-ocean-token': token, ...headers },
+    body: JSON.stringify({ args }),
+  }).then(async (r) => ({ status: r.status, body: await r.json(), headers: r.headers }))
+
+const postNoToken = (ch: string, args: unknown[]) =>
   fetch(`${base}/api/ipc/${ch}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -70,7 +79,7 @@ describe('HTTP API 层', () => {
   it('非法 JSON body 返回 400', async () => {
     const r = await fetch(`${base}/api/ipc/save-node-file`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-ocean-token': token },
       body: '{not-json',
     })
     expect(r.status).toBe(400)
@@ -84,12 +93,15 @@ describe('HTTP API 层', () => {
   it('托管 dist/index.html', async () => {
     const r = await fetch(`${base}/`)
     expect(r.status).toBe(200)
-    expect(await r.text()).toContain('ocean-web-dist')
+    const html = await r.text()
+    expect(html).toContain('ocean-web-dist')
+    // token 注入首页（网页端从这里取）
+    expect(html).toContain(`window.__OCEAN_WEB_TOKEN__="${token}"`)
   })
 
   it('pushEmitter 推送经 SSE 原样到达客户端', async () => {
     const ac = new AbortController()
-    const res = await fetch(`${base}/api/events`, { signal: ac.signal })
+    const res = await fetch(`${base}/api/events?token=${token}`, { signal: ac.signal })
     expect(res.headers.get('content-type')).toContain('text/event-stream')
 
     const reader = (res.body as any).getReader()
@@ -146,5 +158,53 @@ describe('HTTP API 层', () => {
     mkdirSync(project2, { recursive: true })
     const r = await invoke('set-project-path', project2)
     expect((r as any).success).toBe(true)
+  })
+
+  it('P2-23 无 token 的 API 请求一律 401（SSE 同样需要 token）', async () => {
+    const r = await postNoToken('get-app-version', [])
+    expect(r.status).toBe(401)
+    expect(r.body.success).toBe(false)
+    expect(r.body.error).toContain('token')
+
+    const sse = await fetch(`${base}/api/events`)
+    expect(sse.status).toBe(401)
+    await sse.body?.cancel()
+  })
+
+  it('P2-23 破坏性 channel 不在白名单：审核通过/删仓库/写配置经 HTTP 一律 403', async () => {
+    const project = join(tmp, 'proj-sec')
+    mkdirSync(project, { recursive: true })
+    await post('set-project-path', [project])
+    for (const ch of ['review-approve', 'review-reject', 'review-git-legacy-remove', 'save-review-config', 'review-git-init']) {
+      const r = await post(ch, [])
+      expect(r.status, ch).toBe(403)
+      expect(r.body.error, ch).toContain('not allowed over http')
+    }
+  })
+
+  it('P2-23 CORS 只回本机 origin，不再回 *', async () => {
+    const local = await fetch(`${base}/api/ipc/get-app-version`, {
+      method: 'OPTIONS',
+      headers: { origin: 'http://localhost:5273' },
+    })
+    expect(local.headers.get('access-control-allow-origin')).toBe('http://localhost:5273')
+
+    const evil = await fetch(`${base}/api/ipc/get-app-version`, {
+      method: 'OPTIONS',
+      headers: { origin: 'https://evil.example' },
+    })
+    expect(evil.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('P2-23 白名单与 webApiShim 的 INVOKE_METHODS 一致（两侧不漂移）', async () => {
+    const { HTTP_ALLOWED_CHANNELS } = req('./http.cjs')
+    const shim = await import('../../src/webApiShim')
+    for (const method of shim.INVOKE_METHODS) {
+      expect(HTTP_ALLOWED_CHANNELS.has(shim.methodToChannel(method)), method).toBe(true)
+    }
+    // 反向：白名单里不应有 web 客户端不用的 channel（review-* / web-server-* / 配置写入等）
+    const webChannels = new Set(shim.INVOKE_METHODS.map((m: string) => shim.methodToChannel(m)))
+    const extra = [...HTTP_ALLOWED_CHANNELS].filter((ch: string) => !webChannels.has(ch))
+    expect(extra).toEqual([])
   })
 })

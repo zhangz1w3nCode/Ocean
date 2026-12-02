@@ -24,12 +24,18 @@ const CHANNEL_OVERRIDES: Record<string, string> = {
 export const methodToChannel = (method: string): string =>
   CHANNEL_OVERRIDES[method] ?? method.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 
+// 服务端注入到首页的 token（桌面端没有该全局变量）
+function webToken(): string {
+  const g = globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }
+  return typeof g.__OCEAN_WEB_TOKEN__ === 'string' ? g.__OCEAN_WEB_TOKEN__ : ''
+}
+
 // preload.dev.cjs 的 invoke 方法全集（顺序与 preload 保持一致，便于比对）
-// 注意：webServer×3 与 llmReviewConfig×2 不在此列（网页端故意排除，原因见 webApiShim.test）
-const INVOKE_METHODS = [
+// 导出供 electron/server/http 的 channel 白名单做交叉校验（两侧不能漂移）
+export const INVOKE_METHODS = [
   'getAppVersion',
   'createWorkflowFolder', 'loadWorkflowMd', 'saveWorkflowMd', 'loadWorkflowFlowJson',
-  'saveWorkflowFlowJson', 'saveWorkflowAsset', 'loadAllWorkflowFolders', 'deleteWorkflowFolder', 'renameWorkflowFolder',
+  'saveWorkflowFlowJson', 'saveWorkflowAsset', 'loadAllWorkflowFolders', 'loadLegacyWorkflows', 'deleteWorkflowFolder', 'renameWorkflowFolder',
   'pickWorkflowPackageExportPath', 'pickWorkflowPackageImportPath',
   'listWorkflowInstances', 'readInstanceFile', 'readInstanceDetail',
   'subscribeInstanceDetail', 'unsubscribeInstanceDetail',
@@ -60,9 +66,13 @@ const EVENT_METHODS: Record<string, string> = {
 }
 
 async function invoke(method: string, ...args: unknown[]): Promise<unknown> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  // 服务端启动时随机生成 token 并注入首页 HTML；没有 token 的跨站请求一律 401
+  const token = webToken()
+  if (token) headers['x-ocean-token'] = token
   const res = await fetch(`${apiBase()}/api/ipc/${methodToChannel(method)}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ args }),
   })
   return res.json()
@@ -90,7 +100,10 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
 
 function ensureEventSource(): void {
   if (evtSource) return
-  evtSource = new EventSource(`${apiBase()}/api/events`)
+  // EventSource 不能自定义 header：token 走查询参数
+  const token = webToken()
+  const url = `${apiBase()}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`
+  evtSource = new EventSource(url)
   evtSource.onmessage = (ev: MessageEvent<string>) => {
     let channel: string | undefined
     let payload: unknown

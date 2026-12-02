@@ -4,6 +4,7 @@ import {
   type AssetKind,
   isAssetKind,
   normalizeAssetName,
+  normalizeAssetNameForKind,
   reviewQueueEntryDir,
   reviewQueueRoot,
   nextTimestamp,
@@ -34,6 +35,8 @@ export interface QueueEntry {
 
 // 队列元数据文件：记录来源，并在快照没有主 Markdown 时代为记录审核状态。
 // 它只存在于 reviewQueue 内，永不参与落盘与入库。
+// 同时充当「这个目录是不是一条快照」的唯一标识：不能靠目录名像不像时间戳来认
+// （资产名本身可以全是数字，P2-5）。
 const QUEUE_META_FILE = '.review.json'
 
 interface QueueMeta {
@@ -114,7 +117,7 @@ export interface EnqueueResult {
 export function enqueue(root: string, input: EnqueueInput): EnqueueResult {
   const { kind, files } = input
   if (!isAssetKind(String(kind))) return { queued: false, error: `未知资产类型: ${kind}` }
-  const name = normalizeAssetName(input.name)
+  const name = normalizeAssetNameForKind(kind, input.name)
   if (!name) return { queued: false, error: `非法资产名: ${input.name}` }
 
   const usable = (files || []).filter((f) => isUsableRelPath(f.relPath))
@@ -189,6 +192,31 @@ export function readEntry(root: string, kind: AssetKind, name: string, ts: strin
   }
 }
 
+// 该资产的快照目录是否已存在（目录内含 .review.json），不靠目录名形状判断
+export function isQueueEntryDir(dir: string): boolean {
+  return fs.existsSync(path.join(dir, QUEUE_META_FILE))
+}
+
+// 比 ts 更新的待审快照（同资产）。用于阻止「先通过新快照、再通过旧快照」造成的静默回退（P2-6）
+export function newerPendingTimestamp(root: string, kind: AssetKind, name: string, ts: string): string | null {
+  if (!isAssetKind(String(kind))) return null
+  const norm = normalizeAssetName(name)
+  const current = Number(ts)
+  if (!norm || !Number.isFinite(current)) return null
+  const assetDir = path.join(reviewQueueRoot(root), kind, norm)
+  if (!fs.existsSync(assetDir)) return null
+  const newer = fs.readdirSync(assetDir, { withFileTypes: true })
+    .filter((item) => item.isDirectory() && isQueueEntryDir(path.join(assetDir, item.name)))
+    .map((item) => item.name)
+    .filter((t) => Number(t) > current)
+    .sort((a, b) => Number(a) - Number(b))
+  for (const t of newer) {
+    const entry = readEntry(root, kind, norm, t)
+    if (entry && entry.status === 'pending') return t
+  }
+  return null
+}
+
 // 列举队列：默认只看待审，按时间戳升序（先入先审）
 export function listQueue(root: string, status: ReviewStatus = 'pending'): QueueEntry[] {
   const base = reviewQueueRoot(root)
@@ -200,7 +228,7 @@ export function listQueue(root: string, status: ReviewStatus = 'pending'): Queue
     for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!item.isDirectory()) continue
       const full = path.join(dir, item.name)
-      if (TS_DIR_RE.test(item.name)) {
+      if (isQueueEntryDir(full)) {
         const name = path.relative(path.join(base, kind), path.dirname(full)).split(path.sep).join('/')
         const entry = readEntry(root, kind, name, item.name)
         if (entry && entry.status === status) entries.push(entry)

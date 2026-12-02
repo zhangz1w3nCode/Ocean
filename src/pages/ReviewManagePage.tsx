@@ -87,12 +87,12 @@ export const ReviewManagePage: FC = () => {
       try {
         const resolved = await resolveReviewProvider(config.llmProviderId, config.llmModel)
         if (resolved) {
-          const files = await loadReviewDetail(detailEntry.kind, detailEntry.name, detailEntry.timestamp)
+          const loaded = await loadReviewDetail(detailEntry.kind, detailEntry.name, detailEntry.timestamp)
           const generated = await generateReviewCommitMessage(
             resolved.provider,
             resolved.model,
             config.llmCommitMessagePrompt,
-            files,
+            loaded.files,
             detailEntry.kind,
           )
           if (generated) message = generated

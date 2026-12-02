@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { normalizeAssetName } from './review-paths'
+import { normalizeAssetNameForKind } from './review-paths'
 import { isManaged, runGit } from './review-git'
 
 /**
@@ -25,10 +25,10 @@ export interface WorkflowDraft {
 export const workflowDraftRoot = (root: string): string =>
   path.join(root, '.ocean', 'reviewDraft', 'workflows')
 
-// 非法工作流名直接抛错（草稿路径接受与线上资产相同的命名规则）
+// 非法工作流名直接抛错（草稿路径接受与线上资产相同的命名规则：工作流不支持子目录）
 export function requireWorkflowName(name: string): string {
-  const normalized = normalizeAssetName(name)
-  if (!normalized) throw new Error(`非法工作流名: ${name}`)
+  const normalized = normalizeAssetNameForKind('workflows', name)
+  if (!normalized) throw new Error(`非法工作流名: ${name}（工作流名不能包含 /）`)
   return normalized
 }
 

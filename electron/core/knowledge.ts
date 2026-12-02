@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { alignToBranchHead, isManaged } from './review-git'
+import { type FrontmatterPatchValue, patchFrontmatter } from './frontmatter-patch'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
 
@@ -77,32 +78,22 @@ export function update(root: string, relPath: string, content: string, opts?: {
   const filePath = path.join(dir(root), relPath.endsWith('.md') ? relPath : `${relPath}.md`)
   if (!fs.existsSync(filePath)) throw new Error(`知识不存在: ${relPath}`)
   const raw = fs.readFileSync(filePath, 'utf-8')
-  const { fields } = parseFrontmatter(raw)
+  // 字段级补丁：只改传入的字段，嵌套映射、块标量、注释、键序都按原文保留
+  const patch: Record<string, FrontmatterPatchValue> = {}
   if (opts?.summary !== undefined) {
-    if (opts.summary) {
-      fields.summary = opts.summary
-    } else {
-      delete fields.summary
-    }
+    patch.summary = opts.summary || undefined
     // 历史 description 字段统一迁移为 summary
-    delete fields.description
+    patch.description = undefined
   }
   if (opts?.tags !== undefined) {
-    if (opts.tags.length > 0) {
-      fields.tags = `[${opts.tags.join(', ')}]`
-    } else {
-      delete fields.tags
-    }
+    patch.tags = opts.tags.length > 0 ? { raw: `[${opts.tags.join(', ')}]` } : undefined
   }
   // 更新不再改任何审核字段：审核状态只由队列的 reviewStatus 承担（与其它五类资产一致）
-  // domain 字段与文件实际位置保持一致（兼容无 domain 字段的历史知识）
+  // domain 字段与文件实际位置保持一致（兼容无 domain 字段的历史知识）；status 已废弃，回写时清掉旧值
   const fileDomain = path.dirname(path.relative(dir(root), filePath))
-  if (fileDomain !== '.') {
-    fields.domain = fileDomain
-  } else {
-    delete fields.domain
-  }
-  const updated = buildFrontmatter(fields, content)
+  patch.domain = fileDomain !== '.' ? fileDomain : undefined
+  patch.status = undefined
+  const updated = patchFrontmatter(raw, patch, { body: content })
   const d = dir(root)
   return assertSaved(saveAsset(root, {
     kind: 'knowledges',
@@ -242,10 +233,10 @@ function refreshDomainFields(baseDir: string, targetDir: string, oldName: string
       // 仅改写带合法 frontmatter 的知识文件，非知识 .md 保持原样
       if (!/^---\n[\s\S]*?\n---\n?/.test(raw)) continue
       const fileDomain = path.dirname(path.relative(baseDir, fullPath))
-      const { fields, body } = parseFrontmatter(raw)
-      fields.domain = fileDomain
+      const { body } = parseFrontmatter(raw)
       const newBody = rewriteDomainLinks(body, oldName, newName)
-      fs.writeFileSync(fullPath, buildFrontmatter(fields, newBody), 'utf-8')
+      // 字段级补丁：只改 domain，其余字段/注释/键序原样保留
+      fs.writeFileSync(fullPath, patchFrontmatter(raw, { domain: fileDomain }, { body: newBody }), 'utf-8')
     }
   }
 }
@@ -276,10 +267,10 @@ function rewriteExternalLinks(root: string, baseDir: string, movedDir: string, o
       continue
     }
     if (!/^---\n[\s\S]*?\n---\n?/.test(raw)) continue
-    const { fields, body } = parseFrontmatter(raw)
+    const { body } = parseFrontmatter(raw)
     const newBody = rewriteDomainLinks(body, oldName, newName)
     if (newBody === body) continue
-    fs.writeFileSync(filePath, buildFrontmatter(fields, newBody), 'utf-8')
+    fs.writeFileSync(filePath, patchFrontmatter(raw, {}, { body: newBody }), 'utf-8')
   }
 }
 
@@ -300,18 +291,9 @@ function parseFrontmatter(raw: string): { fields: Record<string, string>, body: 
     }
   }
   // status 字段已废弃（线上即已通过，审核状态只走 reviewStatus）：
-  // 解析即丢弃，检索元数据不再暴露；所有经 buildFrontmatter 回写的保存（update / domain 重命名）也随之清掉旧值
+  // 解析即丢弃，检索元数据不再暴露
   delete fields.status
   return { fields, body }
-}
-
-function buildFrontmatter(fields: Record<string, string>, body: string): string {
-  let fm = '---\n'
-  for (const [key, val] of Object.entries(fields)) {
-    fm += `${key}: ${val}\n`
-  }
-  fm += `---\n\n${body}\n`
-  return fm
 }
 
 // --- 知识检索 ---

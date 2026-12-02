@@ -45,19 +45,31 @@ describe('asset-write', () => {
     expect(saveAsset(r, { kind: 'nodes', name: '../x', files: [], source: 'create' }).success).toBe(false)
   })
 
-  it('已托管时入队前把工作区对齐到托管分支 HEAD', () => {
+  it('已托管时脏工作区拒绝入队：不静默还原、不丢内容（P1-3）', () => {
     const r = root()
     fs.mkdirSync(path.join(r, '.ocean', 'nodes'), { recursive: true })
     fs.writeFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), '# a\n')
     initReviewGit(r)
     fs.writeFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), '# 脏改动\n')
     const res = saveAsset(r, { kind: 'nodes', name: 'a', files: [{ relPath: 'a.md', content: '# 新内容\n' }], source: 'update' })
-    expect(res.queued).toBe(true)
-    // 线上文件回到分支 HEAD，新内容只在队列里
-    expect(fs.readFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
-    const queued = listQueue(r, 'pending')
-    expect(queued).toHaveLength(1)
-    expect(queued[0].files[0].content).toContain('新内容')
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('nodes/a.md')
+    // 不静默还原：线上保持用户写入的内容，队列也不产生半成品
+    expect(fs.readFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# 脏改动\n')
+    expect(listQueue(r, 'pending')).toHaveLength(0)
+  })
+
+  it('已托管时资产目录存在未跟踪文件 → 入队被拒且文件仍在（P1-3）', () => {
+    const r = root()
+    fs.mkdirSync(path.join(r, '.ocean', 'nodes'), { recursive: true })
+    fs.writeFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), '# a\n')
+    initReviewGit(r)
+    fs.writeFileSync(path.join(r, '.ocean', 'nodes', 'draft.md'), '# 手写草稿\n')
+    const res = saveAsset(r, { kind: 'nodes', name: 'a', files: [{ relPath: 'a.md', content: '# 新\n' }] })
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('draft.md')
+    expect(fs.readFileSync(path.join(r, '.ocean', 'nodes', 'draft.md'), 'utf-8')).toBe('# 手写草稿\n')
+    expect(listQueue(r, 'pending')).toHaveLength(0)
   })
 
   it('单文件资产只接受 <name>.md', () => {

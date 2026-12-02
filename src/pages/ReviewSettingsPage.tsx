@@ -211,6 +211,11 @@ export const ReviewSettingsPage: FC = () => {
                   <span className="text-macos-text-tertiary">（暂无提交，首次审核通过后生成）</span>
                 )}
               </>
+            ) : status.error ? (
+              <>
+                <AlertTriangle size={14} className="text-red-500" />
+                <span className="text-red-600">托管仓库不可用（已阻止直写线上）</span>
+              </>
             ) : (
               <>
                 <AlertCircle size={14} className="text-macos-text-tertiary" />
@@ -218,6 +223,23 @@ export const ReviewSettingsPage: FC = () => {
               </>
             )}
           </div>
+
+          {/* 仓库存在但 git 不可用/损坏：显示 git 的原始错误，避免误判为「未托管」 */}
+          {status.error && (
+            <div className="mt-3 p-3 rounded-lg bg-red-50 border border-red-100">
+              <div className="flex items-start gap-1.5 text-xs text-red-700">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                <div className="break-all">
+                  <div className="font-medium mb-0.5">资产托管仓库不可用，写入/审核已被阻止（不会直写线上）</div>
+                  <code className="bg-white/60 px-1 rounded">{status.error}</code>
+                  <div className="mt-1 text-red-600">
+                    请确认本机 git 可用（<code className="bg-white/60 px-1 rounded">git --version</code>）且
+                    <code className="mx-1 bg-white/60 px-1 rounded">.ocean/.git</code> 未损坏后重试。
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* 旧知识仓库迁移提示：不卡住，提供一键删除并初始化 */}
           {!status.managed && status.legacyKnowledgeRepo && (
@@ -244,7 +266,7 @@ export const ReviewSettingsPage: FC = () => {
           )}
 
           <div className="mt-3 flex items-center gap-2">
-            {!status.managed && !initializing && !loading && !status.legacyKnowledgeRepo && (
+            {!status.managed && !status.error && !initializing && !loading && !status.legacyKnowledgeRepo && (
               <Button
                 variant="outline"
                 size="sm"

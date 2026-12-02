@@ -2,7 +2,9 @@ import type { FC } from 'react'
 import { Plus, Search, FolderOpen } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { WorkflowCard, CreateWorkflowModal, WorkflowDetailModal } from '../components/workflow'
+import { LegacyWorkflowNotice } from '../components/workflow/LegacyWorkflowNotice'
 import { useWorkflowStore } from '../stores/workflowStore'
+import { loadLegacyWorkflows } from '../utils/storage'
 import { useAppStore } from '../stores/appStore'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
@@ -19,6 +21,13 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
+  // 旧单文件工作流（.ocean/workflows/*.md）迁移提示：可关闭（P2-24）
+  const LEGACY_NOTICE_KEY = 'ocean.legacyWorkflowNotice.dismissed'
+  const [legacyWorkflows, setLegacyWorkflows] = useState<string[]>([])
+  const [legacyDismissed, setLegacyDismissed] = useState(() => {
+    try { return localStorage.getItem(LEGACY_NOTICE_KEY) === '1' } catch { return false }
+  })
+
   // 详情弹窗状态
   const [isDetailOpen, setIsDetailOpen] = useState(false)
   const [viewingWorkflow, setViewingWorkflow] = useState<Workflow | null>(null)
@@ -34,6 +43,20 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       loadWorkflows()
     }
   }, [isLoaded, loadWorkflows])
+
+  // 旧单文件工作流只检测一次（只读 IPC，网页端返回空数组）
+  useEffect(() => {
+    let cancelled = false
+    loadLegacyWorkflows()
+      .then((files) => { if (!cancelled) setLegacyWorkflows(files) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  const dismissLegacyNotice = () => {
+    setLegacyDismissed(true)
+    try { localStorage.setItem(LEGACY_NOTICE_KEY, '1') } catch {}
+  }
 
   // 过滤工作流
   const filteredWorkflows = workflows.filter(
@@ -143,6 +166,9 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
 
       {/* 页面内容 */}
       <div className="flex-1 p-6 overflow-y-auto">
+        {!legacyDismissed && (
+          <LegacyWorkflowNotice files={legacyWorkflows} onDismiss={dismissLegacyNotice} />
+        )}
         {filteredWorkflows.length > 0 ? (
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

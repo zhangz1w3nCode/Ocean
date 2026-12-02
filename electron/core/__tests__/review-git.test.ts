@@ -146,14 +146,54 @@ describe('review-git', () => {
       .toContain('knowledges/entities/foo.md')
   })
 
-  it('alignToBranchHead 也能清掉失败提交留下的 staged 改动', () => {
+  it('alignToBranchHead 不静默丢弃工作区改动：报错并列出脏文件（P1-3）', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# dirty\n')
+    const res = alignToBranchHead(root)
+    expect(res.success).toBe(false)
+    expect(res.files).toEqual(['nodes/a.md'])
+    expect(res.error).toContain('nodes/a.md')
+    // 数据保留：既不还原成 HEAD，也不删除
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# dirty\n')
+  })
+
+  it('alignToBranchHead 不静默删除未跟踪文件与未跟踪目录（P1-3）', () => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'manual-untracked.md'), '# 手写\n')
+    fs.mkdirSync(path.join(root, '.ocean', 'nodes', 'draft-dir'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'draft-dir', 'x.md'), '# x\n')
+
+    const res = alignToBranchHead(root)
+    expect(res.success).toBe(false)
+    expect(res.files).toContain('nodes/manual-untracked.md')
+    expect(res.files).toContain('nodes/draft-dir/x.md')
+    expect(res.error).toContain('处理建议')
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'manual-untracked.md'), 'utf-8')).toBe('# 手写\n')
+    expect(fs.existsSync(path.join(root, '.ocean', 'nodes', 'draft-dir', 'x.md'))).toBe(true)
+  })
+
+  it('alignToBranchHead 也拒绝失败提交留下的 staged 改动（不静默清空）', () => {
     const root = tmpRoot()
     initReviewGit(root)
     fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# staged-dirty\n')
     execFileSync('git', ['-C', path.join(root, '.ocean'), 'add', '--', 'nodes/a.md'])
+    const res = alignToBranchHead(root)
+    expect(res.success).toBe(false)
+    expect(res.files).toEqual(['nodes/a.md'])
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# staged-dirty\n')
+  })
+
+  it('alignToBranchHead 放行工作流局部节点（运行期数据直写，不入队）', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'WORKFLOW.md'), '---\nname: w1\n---\n')
+    initReviewGit(root)
+    // 局部节点由编辑会话直写，不属于审核快照：不应阻塞后续入队
+    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1', 'nodes'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'nodes', 'local.md'), '# local\n')
     expect(alignToBranchHead(root).success).toBe(true)
-    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
-    expect(gitStatus(root).uncommitted).toBe(0)
   })
 
   it('assetHistory 只返回触及该资产的提交（含目录型资产多文件只算一次）', () => {
@@ -202,16 +242,19 @@ describe('review-git', () => {
     const root = tmpRoot()
     fs.mkdirSync(path.join(root, '.ocean', 'skills'), { recursive: true })
     initReviewGit(root)
-    // skills 是空目录（无跟踪文件）：checkout 不能拿它当 pathspec
+    // skills 是空目录：git 不会把它算成改动
     expect(alignToBranchHead(root).success).toBe(true)
     expect(gitStatus(root).uncommitted).toBe(0)
   })
 
-  it('alignToBranchHead 丢弃工作区改动', () => {
+  it('对齐失败的文件列表带上 git 的真实路径（含目录型资产）', () => {
     const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '# s1\n')
     initReviewGit(root)
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# dirty\n')
-    expect(alignToBranchHead(root).success).toBe(true)
-    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '# dirty\n')
+    const res = alignToBranchHead(root)
+    expect(res.success).toBe(false)
+    expect(res.files).toEqual(['skills/s1/SKILL.md'])
   })
 })

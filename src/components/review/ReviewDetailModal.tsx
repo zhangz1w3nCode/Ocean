@@ -24,6 +24,23 @@ const kindTone: Record<AssetKind, string> = {
   workflows: 'bg-indigo-50 text-indigo-600',
 }
 
+/** 二进制文件提示：不进快照、不参与 diff，通过时也不会被改写或删除 */
+export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
+  if (files.length === 0) return null
+  return (
+    <div className="mb-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
+      <div className="text-xs font-medium text-macos-text-secondary mb-1">
+        二进制文件（不参与 diff）
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {files.map((p) => (
+          <span key={p} className="text-xs text-macos-text-tertiary font-mono">{p}</span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /** 审核详情：逐文件 diff（与旧知识审核弹窗一致的 react-diff-viewer-continued） */
 export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   isOpen,
@@ -33,6 +50,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   onReject,
 }) => {
   const [files, setFiles] = useState<ReviewFileDiff[]>([])
+  const [binaryFiles, setBinaryFiles] = useState<string[]>([])
   const [activePath, setActivePath] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [approving, setApproving] = useState(false)
@@ -42,11 +60,13 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
     let cancelled = false
     setLoading(true)
     setFiles([])
+    setBinaryFiles([])
     loadReviewDetail(entry.kind, entry.name, entry.timestamp)
       .then((loaded) => {
         if (cancelled) return
-        setFiles(loaded)
-        setActivePath(loaded[0]?.path || '')
+        setFiles(loaded.files)
+        setBinaryFiles(loaded.binaryFiles)
+        setActivePath(loaded.files[0]?.path || '')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -151,6 +171,9 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
           ))}
         </div>
       )}
+
+      {/* 二进制文件：不进快照、不参与 diff，通过时也不会被改写或删除 */}
+      <BinaryFilesNote files={binaryFiles} />
 
       {/* diff 区域 */}
       <div className="flex flex-col">

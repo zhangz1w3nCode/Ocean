@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { ReviewSidebar } from './ReviewSidebar'
 import { ReviewCard, ReviewCommitCard } from './ReviewCard'
-import { ReviewDetailModal } from './ReviewDetailModal'
+import { BinaryFilesNote, ReviewDetailModal } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
@@ -58,5 +58,14 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       isOpen: true, onClose: () => {}, onConfirm: () => {},
     }))
     expect(reject).toContain('拒绝原因')
+  })
+
+  it('二进制文件提示：标出「不参与 diff」并列出路径（P1-1）', () => {
+    const note = renderToString(createElement(BinaryFilesNote, { files: ['logo.png', 'docs/manual.pdf'] }))
+    expect(note).toContain('二进制文件（不参与 diff）')
+    expect(note).toContain('logo.png')
+    expect(note).toContain('docs/manual.pdf')
+    // 没有二进制文件时不渲染占位
+    expect(renderToString(createElement(BinaryFilesNote, { files: [] }))).toBe('')
   })
 })

@@ -587,6 +587,15 @@ export interface ReviewFileDiff {
   path: string
   liveContent: string | null
   snapshotContent: string
+  // 快照内容不是合法 UTF-8 时置 true（正常链路不会出现：二进制不进快照）
+  binary?: boolean
+}
+
+// 审核详情：逐文件 diff + 线上被排除在 diff 之外的二进制文件
+export interface ReviewDetail {
+  files: ReviewFileDiff[]
+  // 二进制文件（不参与 diff）：进不了快照，通过时也不会被改写/删除
+  binaryFiles: string[]
 }
 
 export interface ReviewGitStatus {
@@ -599,6 +608,8 @@ export interface ReviewGitStatus {
   pendingReviews: number
   // 是否存在待迁移的旧知识库仓库 .ocean/knowledges/.git
   legacyKnowledgeRepo: boolean
+  // 有 .ocean/.git 但 git 不可用/仓库损坏时的错误（此时 managed=false 但不能当「未托管」处理）
+  error?: string
 }
 
 export interface ReviewConfig {

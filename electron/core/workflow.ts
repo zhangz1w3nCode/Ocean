@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import dagre from '@dagrejs/dagre'
 import { assetDir, resolveAssetRef } from './paths'
 import { normalizeAssetName } from './review-paths'
+import { parse as parseYaml } from 'yaml'
 import { generateWorkflowMd, newWorkflowId } from './workflow-md-generator'
 import { readFrontmatterField } from './review-frontmatter'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
@@ -65,7 +66,9 @@ function newDraft(root: string, name: string, flow: any): WorkflowDraft {
   return { name, baseCommit: workflowHeadCommit(root), flow, updatedAt: new Date().toISOString() }
 }
 
-// 编辑入口的草稿：不存在时从线上已通过版本派生（没有可派生版本时提示先 create）
+// 编辑入口的草稿：不存在时从线上已通过版本派生（没有可派生版本时提示先 create）。
+// flow.json 可能由桌面端旧版本生成（只有 nodes/edges），缺 id/name 时用 WORKFLOW.md 的 id 回填，
+// 否则 generateWorkflowMd 会现场 newWorkflowId()，造成 id 漂移（P2-13）。
 function ensureDraft(root: string, name: string): WorkflowDraft {
   const wfName = requireWorkflowName(name)
   const existing = readDraft(root, wfName)
@@ -73,7 +76,16 @@ function ensureDraft(root: string, name: string): WorkflowDraft {
   if (!fs.existsSync(flowJsonPath(root, wfName))) {
     throw new Error(`工作流不存在: ${wfName}（没有可派生的已通过版本），请先执行 ocean workflow create ${wfName}`)
   }
-  const draft = newDraft(root, wfName, readFlowJson(root, wfName))
+  const flow = readFlowJson(root, wfName)
+  if (!flow || typeof flow !== 'object' || Array.isArray(flow)) {
+    throw new Error(`工作流 flow.json 格式非法: ${wfName}`)
+  }
+  if (typeof flow.id !== 'string' || !flow.id.trim()) {
+    const seeded = workflowId(root, wfName)
+    if (seeded) flow.id = seeded
+  }
+  if (typeof flow.name !== 'string' || !flow.name.trim()) flow.name = wfName
+  const draft = newDraft(root, wfName, flow)
   writeDraft(root, draft)
   return draft
 }
@@ -503,6 +515,103 @@ export function importWorkflow(
   return commitFlow(root, wfName, flow)
 }
 
+// --- 旧单文件工作流（.ocean/workflows/<name>.md）迁移 ---
+
+// 旧版（单文件）工作流：工作流目录下直接放一个 <name>.md
+export function legacyWorkflowNames(root: string): string[] {
+  const dir = assetDir(root, 'workflows')
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter((item) => item.isFile() && item.name.toLowerCase().endsWith('.md'))
+    .map((item) => item.name.replace(/\.md$/i, ''))
+    .sort()
+}
+
+export interface LegacyWorkflowMigration {
+  migrated: Array<{ name: string; flowJsonPath: string }>
+  failed: Array<{ name: string; reason: string }>
+}
+
+// 旧文件的 flowData 是 frontmatter 里的一段 JSON 字符串；解析失败就报错，不猜图
+function readLegacyFlow(raw: string): { meta: Record<string, any>; graph: { nodes: any[]; edges: any[] } } | { error: string } {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
+  if (!match) return { error: '没有 frontmatter（不是旧版工作流文件）' }
+  let meta: any
+  try {
+    meta = parseYaml(match[1]) ?? {}
+  } catch (e: any) {
+    return { error: `frontmatter 无法解析: ${e?.message ?? String(e)}` }
+  }
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return { error: 'frontmatter 不是映射结构' }
+  const rawFlow = meta.flowData
+  if (rawFlow === undefined || rawFlow === null || rawFlow === '') {
+    return { error: '缺少 flowData（无法还原流程图）' }
+  }
+  let graph: any
+  try {
+    graph = typeof rawFlow === 'string' ? JSON.parse(rawFlow) : rawFlow
+  } catch (e: any) {
+    return { error: `flowData 不是合法 JSON: ${e?.message ?? String(e)}` }
+  }
+  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+    return { error: 'flowData 缺少 nodes/edges 数组' }
+  }
+  return { meta, graph: { nodes: graph.nodes, edges: graph.edges } }
+}
+
+/**
+ * 旧单文件工作流 → 文件夹结构：<name>.md → <name>/WORKFLOW.md + <name>/meta-data/flow.json。
+ * flow.json 用旧文件 frontmatter 里的 flowData 还原（并补 id/name，避免 CLI 派发草稿时 id 漂移）。
+ * 目标目录已存在时跳过该条（不覆盖已有文件夹）；任何一条失败都不影响其它条。
+ * 注意：这是结构性写盘，托管开启时调用方必须先守门（CLI 已守）。
+ */
+export function migrateLegacyWorkflows(root: string): LegacyWorkflowMigration {
+  const dir = assetDir(root, 'workflows')
+  const result: LegacyWorkflowMigration = { migrated: [], failed: [] }
+  for (const name of legacyWorkflowNames(root)) {
+    const legacyPath = path.join(dir, `${name}.md`)
+    const targetDir = path.join(dir, name)
+    if (fs.existsSync(targetDir)) {
+      result.failed.push({ name, reason: `目标文件夹已存在: .ocean/workflows/${name}/` })
+      continue
+    }
+    let raw: string
+    try {
+      raw = fs.readFileSync(legacyPath, 'utf-8')
+    } catch (e: any) {
+      result.failed.push({ name, reason: `读取失败: ${e?.message ?? String(e)}` })
+      continue
+    }
+    const parsed = readLegacyFlow(raw)
+    if ('error' in parsed) {
+      result.failed.push({ name, reason: parsed.error })
+      continue
+    }
+    const flow = {
+      id: typeof parsed.meta.id === 'string' && parsed.meta.id.trim() ? parsed.meta.id.trim() : name,
+      name: typeof parsed.meta.name === 'string' && parsed.meta.name.trim() ? parsed.meta.name.trim() : name,
+      description: typeof parsed.meta.description === 'string' ? parsed.meta.description : '',
+      inputs: Array.isArray(parsed.meta.inputs) ? parsed.meta.inputs : [],
+      outputs: Array.isArray(parsed.meta.outputs) ? parsed.meta.outputs : [],
+      customFields: Array.isArray(parsed.meta.customFields) ? parsed.meta.customFields : [],
+      nodes: parsed.graph.nodes,
+      edges: parsed.graph.edges,
+    }
+    const flowJsonPath = path.join(targetDir, 'meta-data', 'flow.json')
+    try {
+      fs.mkdirSync(path.dirname(flowJsonPath), { recursive: true })
+      // 先写新结构，成功后再删旧文件：中断时最多留两份，不会丢内容
+      fs.writeFileSync(path.join(targetDir, 'WORKFLOW.md'), raw, 'utf-8')
+      fs.writeFileSync(flowJsonPath, JSON.stringify(flow, null, 2) + '\n', 'utf-8')
+      fs.unlinkSync(legacyPath)
+      result.migrated.push({ name, flowJsonPath })
+    } catch (e: any) {
+      result.failed.push({ name, reason: `写入失败: ${e?.message ?? String(e)}` })
+    }
+  }
+  return result
+}
+
 // --- doctor (11 checks, ported from GUI validateWorkflow + CLI extensions) ---
 
 interface CheckResult {
@@ -655,6 +764,16 @@ export function doctor(root: string, wfName: string, json: boolean = false): str
     message: emptyConditions.length === 0
       ? `通过 — ${decisionNodesForCheck.length} 个 decision，判断内容完整`
       : `失败 — 判断内容为空: ${emptyConditions.join(', ')}`,
+  })
+
+  // 12. 旧单文件工作流（p2-24）：目录级提示，不影响当前工作流的图检查
+  const legacy = legacyWorkflowNames(root)
+  results.push({
+    check: '旧单文件工作流',
+    passed: legacy.length === 0,
+    message: legacy.length === 0
+      ? '通过 — 无 .ocean/workflows/*.md'
+      : `提示 — 检测到旧单文件工作流: ${legacy.join(', ')}（运行 ocean workflow migrate-legacy 迁移）`,
   })
 
   if (json) {

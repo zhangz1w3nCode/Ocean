@@ -61,16 +61,49 @@ export function runGit(root: string, args: string[]): child_process.SpawnSyncRet
   return child_process.spawnSync('git', ['-C', repoDir(root), ...args], { encoding: 'utf-8' })
 }
 
-// 仓库自己是否为 git 根（而不是父仓库的子目录）
-export function isManaged(root: string): boolean {
+// 托管状态：none = 没有 .ocean/.git；managed = 可用；error = 有 .git 但 git 不可用/仓库损坏。
+// 区分 error 与 none 是关键：两者都当成「未托管」会让写入静默直落线上（P1-2）。
+export type ManagedState = 'none' | 'managed' | 'error'
+
+export interface ManagedStateDetail {
+  state: ManagedState
+  error?: string
+}
+
+export function managedStateDetail(root: string): ManagedStateDetail {
+  if (!fs.existsSync(path.join(repoDir(root), '.git'))) return { state: 'none' }
+  let res: child_process.SpawnSyncReturns<string>
   try {
-    if (!fs.existsSync(path.join(repoDir(root), '.git'))) return false
-    const res = runGit(root, ['rev-parse', '--show-toplevel'])
-    if (res.status !== 0 || typeof res.stdout !== 'string') return false
-    return realPath(res.stdout.trim()) === realPath(repoDir(root))
-  } catch {
-    return false
+    res = runGit(root, ['rev-parse', '--show-toplevel'])
+  } catch (e: any) {
+    return { state: 'error', error: `git 调用失败: ${e?.message ?? String(e)}` }
   }
+  if (res.error || res.status !== 0 || typeof res.stdout !== 'string') {
+    const detail = errText(res) || String((res.error as any)?.message || '')
+    return { state: 'error', error: detail || 'git 不可用或仓库损坏（rev-parse 失败）' }
+  }
+  const top = String(res.stdout).trim()
+  if (realPath(top) !== realPath(repoDir(root))) {
+    return { state: 'error', error: `.ocean/.git 不是独立仓库根（rev-parse 返回 ${top}）` }
+  }
+  return { state: 'managed' }
+}
+
+// 仓库自己是否为 git 根（而不是父仓库的子目录）
+export function managedState(root: string): ManagedState {
+  return managedStateDetail(root).state
+}
+
+export function isManaged(root: string): boolean {
+  return managedState(root) === 'managed'
+}
+
+// 写路径的统一前置检查：未托管（可直接落盘）返回 null；托管可用返回 null；异常返回错误文案
+function managedBlockReason(root: string, action: string): string | null {
+  const detail = managedStateDetail(root)
+  if (detail.state === 'managed') return null
+  if (detail.state === 'none') return '尚未开启资产托管'
+  return `资产托管仓库不可用（${action}已中止，不会直写线上）: ${detail.error}`
 }
 
 // 提交身份：优先用 git 全局配置，缺失时回退内置身份（与知识库旧实现一致）
@@ -130,17 +163,27 @@ export function readReviewConfig(root: string): ReviewGitConfig {
   return migrated
 }
 
-export function writeReviewConfig(root: string, config: ReviewGitConfig): boolean {
+export function writeReviewConfig(root: string, config: ReviewGitConfig): { success: boolean; error?: string } {
+  const branch = String(config?.branch ?? '').trim() || DEFAULT_BRANCH
+  // 分支名在这里统一校验：init（git init -b）/ ensureBranch（checkout -b）/ IPC 都走这一个入口
+  if (!isValidBranchName(branch)) return { success: false, error: `非法的分支名: ${config?.branch}` }
+  const normalized: ReviewGitConfig = {
+    branch,
+    llmCommitMessageEnabled: !!config?.llmCommitMessageEnabled,
+    llmCommitMessagePrompt: typeof config?.llmCommitMessagePrompt === 'string' ? config.llmCommitMessagePrompt : '',
+    llmProviderId: typeof config?.llmProviderId === 'string' ? config.llmProviderId : '',
+    llmModel: typeof config?.llmModel === 'string' ? config.llmModel : '',
+  }
   try {
     fs.mkdirSync(repoDir(root), { recursive: true })
     fs.writeFileSync(
       path.join(repoDir(root), CONFIG_FILE),
-      JSON.stringify({ ...DEFAULT_REVIEW_CONFIG, ...config }, null, 2) + '\n',
+      JSON.stringify({ ...DEFAULT_REVIEW_CONFIG, ...normalized }, null, 2) + '\n',
       'utf-8',
     )
-    return true
-  } catch {
-    return false
+    return { success: true }
+  } catch (e: any) {
+    return { success: false, error: `写入 ${CONFIG_FILE} 失败: ${e?.message ?? String(e)}` }
   }
 }
 
@@ -157,8 +200,12 @@ export function gitStatus(root: string): {
   branch: string | null
   hasCommits: boolean
   uncommitted: number
+  // 仓库存在但 git 不可用/损坏时的错误（此时 managed=false 但不能当「未托管」处理）
+  error?: string
 } {
-  if (!isManaged(root)) return { managed: false, branch: null, hasCommits: false, uncommitted: 0 }
+  const detail = managedStateDetail(root)
+  if (detail.state === 'none') return { managed: false, branch: null, hasCommits: false, uncommitted: 0 }
+  if (detail.state === 'error') return { managed: false, branch: null, hasCommits: false, uncommitted: 0, error: detail.error }
   const porcelain = runGit(root, ['status', '--porcelain'])
   const uncommitted = porcelain.status === 0
     ? String(porcelain.stdout || '').split('\n').filter((l) => l.trim()).length
@@ -171,10 +218,25 @@ export function gitStatus(root: string): {
   }
 }
 
-// 资产目录内嵌套的 .git（历史遗留：.ocean/knowledges/.git）。存在时 git 会把该目录记成 gitlink，
-// 基线里拿不到文件内容，后续通过审核也无法提交，因此开启托管前必须让用户先处理掉。
+// 资产目录内嵌套的 .git（历史遗留：.ocean/knowledges/.git，或 vendored 依赖自带的仓库）。
+// 存在时 git 会把该目录记成 gitlink，基线里拿不到文件内容，后续通过审核也无法提交，
+// 因此开启托管前必须让用户先处理掉。递归扫描六类目录（跳过 workflows/*/instance 与 node_modules）。
 function findNestedRepos(root: string): string[] {
   const found: string[] = []
+  const walk = (dir: string, rel: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      // instance 是运行期目录（不入库），node_modules 是依赖目录（不应被当作嵌套仓库扫描）
+      if (item.name === 'instance' || item.name === 'node_modules') continue
+      if (!item.isDirectory()) continue
+      const full = path.join(dir, item.name)
+      const nextRel = `${rel}/${item.name}`
+      if (fs.existsSync(path.join(full, '.git'))) {
+        found.push(nextRel)
+        continue
+      }
+      walk(full, nextRel)
+    }
+  }
   for (const kind of ASSET_KINDS) {
     const assetRoot = path.join(repoDir(root), kind)
     if (!fs.existsSync(assetRoot)) continue
@@ -182,12 +244,7 @@ function findNestedRepos(root: string): string[] {
       found.push(kind)
       continue
     }
-    // 目录型资产：<kind>/<name>/.git
-    for (const item of fs.readdirSync(assetRoot, { withFileTypes: true })) {
-      if (item.isDirectory() && fs.existsSync(path.join(assetRoot, item.name, '.git'))) {
-        found.push(`${kind}/${item.name}`)
-      }
-    }
+    walk(assetRoot, kind)
   }
   return found
 }
@@ -227,6 +284,11 @@ export function initReviewGit(root: string): {
       hasCommits: hasCommits(root),
     }
   }
+  // 有 .git 但 git 不可用/仓库损坏：不能当「未托管」重新 init，否则会盖掉已有基线
+  const stateDetail = managedStateDetail(root)
+  if (stateDetail.state === 'error') {
+    return { success: false, error: `资产托管仓库不可用，无法初始化: ${stateDetail.error}` }
+  }
   const nested = findNestedRepos(root)
   if (nested.length > 0) {
     return {
@@ -234,11 +296,16 @@ export function initReviewGit(root: string): {
       error: `检测到资产目录内的旧 git 仓库: ${nested.map((n) => `.ocean/${n}/.git`).join(', ')}；请先删除这些 .git 再开启资产托管`,
     }
   }
+  // 分支名在这里就拒绝（发到 git init -b 前）
+  if (!isValidBranchName(config.branch)) {
+    return { success: false, error: `非法的分支名: ${config.branch}` }
+  }
   try {
     fs.mkdirSync(repoDir(root), { recursive: true })
     fs.writeFileSync(path.join(repoDir(root), '.gitignore'), GITIGNORE_CONTENT, 'utf-8')
     // 初始化时把配置（含旧 knowledge-git.json 的一次性迁移结果）落盘
-    writeReviewConfig(root, config)
+    const written = writeReviewConfig(root, config)
+    if (!written.success) return { success: false, error: written.error }
   } catch (e: any) {
     return { success: false, error: `写入 .gitignore 失败: ${e?.message ?? String(e)}` }
   }
@@ -267,7 +334,8 @@ export function initReviewGit(root: string): {
 export function setBranch(root: string, branch: string): { success: boolean; error?: string } {
   const target = String(branch || '').trim()
   if (!isValidBranchName(target)) return { success: false, error: `非法的分支名: ${branch}` }
-  if (!isManaged(root)) return { success: false, error: '尚未开启资产托管' }
+  const blocked = managedBlockReason(root, '切换分支')
+  if (blocked) return { success: false, error: blocked }
   const current = currentBranch(root)
   if (current !== target) {
     const res = branchExists(root, target)
@@ -276,14 +344,17 @@ export function setBranch(root: string, branch: string): { success: boolean; err
     if (res.status !== 0) return { success: false, error: errText(res) || `切换到 ${target} 失败` }
   }
   const config = readReviewConfig(root)
-  writeReviewConfig(root, { ...config, branch: target })
+  const written = writeReviewConfig(root, { ...config, branch: target })
+  if (!written.success) return { success: false, error: written.error }
   return { success: true }
 }
 
 // 保证 HEAD 落在配置的托管分支上（分支不存在则从当前 HEAD 切出，完整保留历史）
 export function ensureBranch(root: string): { success: boolean; changed?: boolean; error?: string } {
-  if (!isManaged(root)) return { success: false, error: '尚未开启资产托管' }
+  const blocked = managedBlockReason(root, '切换托管分支')
+  if (blocked) return { success: false, error: blocked }
   const config = readReviewConfig(root)
+  if (!isValidBranchName(config.branch)) return { success: false, error: `非法的分支名: ${config.branch}` }
   if (currentBranch(root) === config.branch) return { success: true, changed: false }
   const res = branchExists(root, config.branch)
     ? runGit(root, ['checkout', config.branch])
@@ -297,9 +368,34 @@ function assetPathspecs(root: string): string[] {
   return ASSET_KINDS.filter((kind) => fs.existsSync(path.join(repoDir(root), kind)))
 }
 
-// 工作区对齐托管分支 HEAD：恢复被改动的受跟踪文件、清理资产目录内未跟踪文件
-export function alignToBranchHead(root: string): { success: boolean; error?: string } {
-  if (!isManaged(root)) return { success: true }
+// 运行期目录：工作流局部节点（nodes/）与实例数据（instance/）由编辑会话直写，不属于审核快照，
+// 对齐检查时放行，否则一次局部节点保存会让后续所有入队永久失败。
+function isRuntimeAssetPath(repoRelPath: string): boolean {
+  const p = repoRelPath.replace(/^"|"$/g, '')
+  return /^workflows\/[^/]+\/(?:nodes|instance)\//.test(p)
+}
+
+// 解析 git status --porcelain 的一行：返回展示用路径（重命名取目标路径）
+function porcelainPath(line: string): string {
+  let p = line.slice(3).trim()
+  const arrow = p.indexOf(' -> ')
+  if (arrow >= 0) p = p.slice(arrow + 4)
+  return p
+}
+
+/**
+ * 入队前的工作区检查（D3：快照基线必须等于托管分支 HEAD）。
+ *
+ * 历史实现在这里跑 `checkout HEAD -- <paths>` + `clean -fd`：资产目录里的未跟踪文件会被
+ * 静默删除、已跟踪文件的脏改动会被静默还原。审核队列不允许丢用户数据，所以改成
+ * 「先扫描，有脏改动/未跟踪文件就中止并列出文件」，由用户决定保留还是丢弃（P1-3）。
+ */
+export function alignToBranchHead(root: string): { success: boolean; error?: string; files?: string[] } {
+  const stateDetail = managedStateDetail(root)
+  if (stateDetail.state === 'none') return { success: true }
+  if (stateDetail.state === 'error') {
+    return { success: false, error: `资产托管仓库不可用，无法对齐基线: ${stateDetail.error}` }
+  }
   const ensured = ensureBranch(root)
   if (!ensured.success) return { success: false, error: ensured.error }
   if (!hasCommits(root)) {
@@ -309,26 +405,25 @@ export function alignToBranchHead(root: string): { success: boolean; error?: str
   const paths = assetPathspecs(root)
   if (paths.length === 0) return { success: true }
 
-  // checkout 的 pathspec 必须至少匹配一个跟踪文件：空目录/未跟踪目录会让 git 直接报错
-  const trackedPaths = paths.filter((p) => {
-    const res = runGit(root, ['ls-files', '-z', '--', p])
-    return res.status === 0 && String(res.stdout || '').length > 0
-  })
-  if (trackedPaths.length > 0) {
-    // 必须显式以 HEAD 为源：git checkout -- <path> 是从索引恢复，提交失败留下的 staged 改动清不掉
-    const restore = runGit(root, ['checkout', 'HEAD', '--', ...trackedPaths])
-    if (restore.status !== 0) return { success: false, error: errText(restore) || '还原资产目录失败' }
-  }
-
-  const clean = runGit(root, ['clean', '-fd', '--', ...paths])
-  if (clean.status !== 0) return { success: false, error: errText(clean) || '清理资产目录失败' }
-
-  const dirty = runGit(root, ['status', '--porcelain', '--', ...paths])
+  // 只读检查：-uall 让未跟踪目录展开成具体文件（报错信息才能指导用户处理）
+  const dirty = runGit(root, ['status', '--porcelain', '-uall', '--', ...paths])
   if (dirty.status !== 0) return { success: false, error: errText(dirty) || '检查工作区失败' }
-  if (String(dirty.stdout || '').trim()) {
-    return { success: false, error: '资产目录存在无法自动对齐的改动，请先手动处理' }
+  const dirtyLines = String(dirty.stdout || '')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== '')
+    .filter((l) => !isRuntimeAssetPath(porcelainPath(l)))
+  if (dirtyLines.length === 0) return { success: true }
+
+  const files = [...new Set(dirtyLines.map((l) => porcelainPath(l)))].sort()
+  return {
+    success: false,
+    files,
+    error: [
+      `资产目录存在未提交的改动或未跟踪文件，已中止入队（不会静默删除/还原）：${files.slice(0, 10).join(', ')}${files.length > 10 ? ` 等 ${files.length} 个文件` : ''}`,
+      '处理建议：把这些改动提交或删除后重试；需要保留的内容请先移到 .ocean 之外或加入本地 .gitignore。',
+    ].join('\n'),
   }
-  return { success: true }
 }
 
 // 统一成仓库内相对路径（接受 .ocean/ 前缀与绝对路径）；越界返回 null
@@ -354,7 +449,8 @@ export function commitPaths(
   relPaths: string[],
   message: string,
 ): { success: boolean; hash?: string; error?: string; noChanges?: boolean } {
-  if (!isManaged(root)) return { success: false, error: '尚未开启资产托管' }
+  const blocked = managedBlockReason(root, '提交')
+  if (blocked) return { success: false, error: blocked }
   const paths = relPaths.map((p) => toRepoRelPath(root, p)).filter((p): p is string => !!p)
   if (paths.length === 0) return { success: false, error: '没有可提交的路径' }
 

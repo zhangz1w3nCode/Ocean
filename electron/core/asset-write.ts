@@ -1,7 +1,16 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { type AssetKind, isAssetKind, isDirKind, liveAssetBaseDir, liveAssetPath, normalizeAssetName } from './review-paths'
-import { alignToBranchHead, isManaged } from './review-git'
+import {
+  type AssetKind,
+  isAssetKind,
+  isDirKind,
+  isSnapshotTextPath,
+  liveAssetBaseDir,
+  liveAssetPath,
+  normalizeAssetNameForKind,
+  readTextFileStrict,
+} from './review-paths'
+import { alignToBranchHead, type ManagedState, managedStateDetail } from './review-git'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
 
 export interface SaveAssetInput {
@@ -22,15 +31,34 @@ export interface SaveAssetResult {
   queued?: boolean
   timestamp?: string
   error?: string
+  // 目录型资产里被丢弃的非文本文件（快照/审核 diff 只支持文本，二进制不参与写入但也不会被删除）
+  skippedBinaryFiles?: string[]
 }
 
-// 是否已开启审核托管（未托管时写入直落盘，保持现有可用性）
+// 是否已开启审核托管（未托管时写入直落盘，保持现有可用性）。
+// 仓库不可用（error）时按「托管」处理：宁可拦住写入，也不能当作未托管直写线上。
 export function isReviewManaged(root: string): boolean {
-  return isManaged(root)
+  return reviewManagedState(root).state !== 'none'
+}
+
+// 供写路径与结构性守卫使用：区分 none / managed / error（带 git stderr）
+export function reviewManagedState(root: string): { state: ManagedState; error?: string } {
+  return managedStateDetail(root)
+}
+
+// 结构性操作（删除/重命名/建目录）的守卫：托管中或仓库不可用都返回错误文案，null 表示可以执行
+export function structuralWriteBlock(root: string, action: string): string | null {
+  const detail = managedStateDetail(root)
+  if (detail.state === 'none') return null
+  if (detail.state === 'error') {
+    return `资产托管仓库不可用，已拒绝${action}（避免绕过审核直写线上）: ${detail.error}`
+  }
+  return `审核托管中暂不支持${action}`
 }
 
 // 线上写入：目录型资产按快照相对路径镜像，单文件资产落在 <name>.md
-// replaceScopes 存在时删掉这些目录下「线上有、files 里没有」的直接子文件（技能编辑器草稿的删除）
+// replaceScopes 存在时删掉这些目录下「线上有、files 里没有」的文本直接子文件（技能编辑器草稿的删除）。
+// 二进制/非文本文件永远不删（它们本来就不在快照里，删了就是丢用户数据）。
 function pruneLiveFiles(root: string, kind: AssetKind, name: string, files: QueueFile[], scopes: string[]): void {
   const base = liveAssetBaseDir(root, kind, name)
   if (!fs.existsSync(base)) return
@@ -43,11 +71,14 @@ function pruneLiveFiles(root: string, kind: AssetKind, name: string, files: Queu
       const relPath = `${scope}/${item.name}`
       if (keep.has(relPath)) continue
       if (item.name === '.review.json') continue
+      if (!isSnapshotTextPath(relPath)) continue
+      if (readTextFileStrict(path.join(dir, item.name)) === null) continue
       fs.unlinkSync(path.join(dir, item.name))
     }
   }
 }
 
+// 快照文件按文本写入（快照只收文本文件，见 collectLiveAssetFiles）
 export function writeLiveFiles(
   root: string,
   kind: AssetKind,
@@ -88,7 +119,8 @@ const PRIMARY_FILE: Partial<Record<AssetKind, string>> = {
   workflows: 'WORKFLOW.md',
 }
 
-// 读取线上资产目录下的现有文件（递归）；workflows 排除运行期 instance/，忽略队列元数据
+// 读取线上资产目录下的现有文件（递归）；workflows 排除运行期 instance/，忽略队列元数据。
+// 只收文本扩展名且真能按 UTF-8 无损读回的文件：二进制不进快照，通过时也不会被写坏/删除（P1-1）。
 export function collectLiveAssetFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
   if (!isDirKind(kind)) return []
   const base = liveAssetBaseDir(root, kind, name)
@@ -104,7 +136,10 @@ export function collectLiveAssetFiles(root: string, kind: AssetKind, name: strin
         continue
       }
       const relPath = path.relative(base, full).split(path.sep).join('/')
-      out.push({ relPath, content: fs.readFileSync(full, 'utf-8') })
+      if (!isSnapshotTextPath(relPath)) continue
+      const content = readTextFileStrict(full)
+      if (content === null) continue
+      out.push({ relPath, content })
     }
   }
   walk(base)
@@ -142,32 +177,55 @@ export function assetExistsLive(root: string, kind: AssetKind, name: string): bo
   return fs.existsSync(liveAssetPath(root, kind, name))
 }
 
-// 统一写入入口：未托管直写；已托管先对齐托管分支 HEAD，再进审核队列
+// 统一写入入口：未托管直写；已托管先检查基线未被改动，再进审核队列
+// 有 .ocean/.git 但 git 不可用/仓库损坏时返回失败（带 git stderr），绝不直写线上（P1-2）
 export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult {
   const { kind, files } = input
   if (!isAssetKind(String(kind))) return { success: false, error: `未知资产类型: ${kind}` }
-  const name = normalizeAssetName(input.name)
-  if (!name) return { success: false, error: `非法资产名: ${input.name}` }
+  const name = normalizeAssetNameForKind(kind, input.name)
+  if (!name) {
+    const hint = kind === 'knowledges' ? '' : '（除知识外的资产名不能包含 /）'
+    return { success: false, error: `非法资产名: ${input.name}${hint}` }
+  }
   const invalid = validateFiles(kind, name, files || [])
   if (invalid) return { success: false, error: invalid }
 
-  if (!isManaged(root)) {
+  // 目录型资产的调用方（技能编辑器草稿）会把目录里的文件当文本读回来再提交：
+  // 二进制文件在这里被换成替换字符，若照写就是不可逆的损坏（P1-1）。
+  // 快照只收文本文件：非文本项直接丢弃，线上原文件保持不变（collectLiveAssetFiles / prune 同样跳过）。
+  const skippedBinaryFiles = isDirKind(kind)
+    ? (files || []).map((f) => f.relPath).filter((relPath) => !isSnapshotTextPath(relPath))
+    : []
+  const writableFiles = skippedBinaryFiles.length > 0
+    ? (files || []).filter((f) => isSnapshotTextPath(f.relPath))
+    : (files || [])
+  const skipped = skippedBinaryFiles.length > 0 ? { skippedBinaryFiles } : {}
+
+  const managed = managedStateDetail(root)
+  if (managed.state === 'error') {
+    return {
+      success: false,
+      error: `资产托管仓库不可用，已拒绝写入（不会直写线上）: ${managed.error}`,
+    }
+  }
+
+  if (managed.state === 'none') {
     try {
-      writeLiveFiles(root, kind, name, files, { replaceScopes: input.replaceScopes })
-      return { success: true, queued: false }
+      writeLiveFiles(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
+      return { success: true, queued: false, ...skipped }
     } catch (e: any) {
       return { success: false, error: `写入失败: ${e?.message ?? String(e)}` }
     }
   }
 
-  // D3：入队基线必须等于托管分支 HEAD，先做工作区对齐
+  // D3：入队基线必须等于托管分支 HEAD，先做工作区检查（有脏改动/未跟踪文件则中止）
   const aligned = alignToBranchHead(root)
   if (!aligned.success) return { success: false, error: aligned.error || '无法对齐托管分支 HEAD' }
 
   // 目录型资产：默认把线上现有文件合并进快照，避免"只带一个文件"的不完整快照；
   // replaceScopes 里的目录按草稿为准（草稿删掉的文件不进快照，通过时从线上删掉）
   const snapshot = isDirKind(kind)
-    ? mergeDirSnapshot(root, kind, name, files, { replaceScopes: input.replaceScopes })
+    ? mergeDirSnapshot(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
     : { files }
   if (snapshot.error) return { success: false, error: snapshot.error }
 
@@ -178,7 +236,7 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     source: input.source || (assetExistsLive(root, kind, name) ? 'update' : 'create'),
   })
   if (!queued.queued) return { success: false, error: queued.error || '入队失败' }
-  return { success: true, queued: true, timestamp: queued.timestamp }
+  return { success: true, queued: true, timestamp: queued.timestamp, ...skipped }
 }
 // 域模块用：写入失败直接抛错（CLI 的错误出口是异常，IPC 直接返回结果对象）
 export function assertSaved(res: SaveAssetResult): SaveAssetResult {

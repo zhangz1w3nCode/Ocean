@@ -111,7 +111,9 @@ export function handleReview(root: string, args: Args): void {
       const name = requirePositional(args, 1, '<name>', 'ocean review approve <type> <name> <timestamp>')
       const timestamp = requirePositional(args, 2, '<timestamp>', 'ocean review approve <type> <name> <timestamp>')
       const message = strFlag('message', args)
-      const res = approveEntry(root, kind, name, timestamp, { message })
+      // --force：允许用旧快照覆盖同资产更新的 pending 快照（默认拒绝，避免静默回退）
+      const force = args.flags.force === true
+      const res = approveEntry(root, kind, name, timestamp, { message, force })
       if (!res.success) throw new Error(res.error || '审核通过失败')
       if (json) {
         printJson({ action: 'approved', kind, name, timestamp, hash: res.hash || null, message: res.message })
@@ -151,15 +153,17 @@ export function handleReview(root: string, args: Args): void {
           pendingCommits: st.uncommitted,
           pendingReviews,
           configBranch: config.branch,
+          ...(st.error ? { error: st.error } : {}),
         })
         break
       }
       printDataTable(['项', '值'], [
-        ['资产托管', st.managed ? '已托管' : '未托管'],
+        ['资产托管', st.managed ? '已托管' : (st.error ? '托管仓库不可用' : '未托管')],
         ['托管分支', st.branch || '-'],
         ['已有提交', st.hasCommits ? '是' : '否'],
         ['未提交变更', String(st.uncommitted)],
         ['待审条数', String(pendingReviews)],
+        ...(st.error ? [['错误', st.error] as string[]] : []),
       ])
       break
     }

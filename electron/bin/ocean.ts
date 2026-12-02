@@ -19,7 +19,7 @@ import * as wfGraph from '../core/workflow'
 import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
-import { isReviewManaged } from '../core/asset-write'
+import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
 
@@ -132,8 +132,10 @@ function printWriteResult(
 }
 
 // 托管开启时拒绝直接改线上目录的结构性操作（入队模型下没有直写逃生口，D6）
+// 仓库存在但 git 不可用（error）时同样拒绝，并带上 git stderr（P1-2）
 function assertStructuralWritable(root: string, action: string): void {
-  if (isReviewManaged(root)) throw new Error(`审核托管中暂不支持${action}`)
+  const blocked = structuralWriteBlock(root, action)
+  if (blocked) throw new Error(blocked)
 }
 
 const assertDeletable = (root: string): void => assertStructuralWritable(root, '删除')
@@ -485,6 +487,8 @@ flag:
 其它子命令:
   delete <name>                删除工作流（连带删除草稿）
   rename <old> <new>           重命名工作流（草稿跟着改名）
+  migrate-legacy               把旧的单文件工作流（.ocean/workflows/<name>.md）迁移成文件夹结构
+                               （md 原样保留 + 由 frontmatter 的 flowData 生成 meta-data/flow.json）
   local-node list/read/create/delete <wf> [name]   局部节点 CRUD
 
 常用 flag:
@@ -824,6 +828,7 @@ flag:
   --status pending|approved|rejected   list 的状态筛选（默认 pending）
   --type <kind>                        按资产类型筛选（nodes|resources|agents|knowledges|skills|workflows）
   --message <text>                     approve 的自定义提交信息
+  --force                              approve 时允许用旧快照覆盖更新的待审快照（默认拒绝）
   --reason <text>                      reject 的拒绝原因（必填）
   --json                               JSON 格式输出
   --root <path>                        覆盖项目根目录
@@ -953,9 +958,20 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
       const live = listWorkflows(root).split('\n').filter(Boolean)
       const drafts = new Set(listDraftNames(root))
       const names = [...new Set([...live, ...drafts])].sort()
+      // 旧单文件工作流不在列表里（只认文件夹结构），必须显式提示，否则用户以为资产丢了（P2-24）
+      const legacy = wfGraph.legacyWorkflowNames(root)
+      const legacyHint = legacy.length > 0
+        ? `检测到 ${legacy.length} 个旧单文件工作流（.ocean/workflows/*.md）: ${legacy.join(', ')}；运行 ocean workflow migrate-legacy 迁移`
+        : ''
       // id 是工作流的稳定标识（来自 WORKFLOW.md frontmatter，旧文件退化为名字；仅草稿用草稿 id）
-      if (args.flags.json) printJson(names.map((name) => ({ name, draft: drafts.has(name), id: wfGraph.workflowId(root, name) })))
-      else printList(names.map((name) => (drafts.has(name) ? `${name} *` : name)), '工作流')
+      if (args.flags.json) {
+        // JSON 输出保持数组结构（脚本依赖），提示走 stderr
+        if (legacyHint) process.stderr.write(`提示: ${legacyHint}\n`)
+        printJson(names.map((name) => ({ name, draft: drafts.has(name), id: wfGraph.workflowId(root, name) })))
+      } else {
+        printList(names.map((name) => (drafts.has(name) ? `${name} *` : name)), '工作流')
+        if (legacyHint) rawOut(`\n提示: ${legacyHint}`)
+      }
       break
     }
 
@@ -1261,6 +1277,28 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
       ])
       break
     }
+    case 'migrate-legacy': {
+      // 结构性写盘：托管态下没有直写入口（先退出托管或迁移完再 init）
+      assertStructuralWritable(root, '迁移旧单文件工作流')
+      const res = wfGraph.migrateLegacyWorkflows(root)
+      if (args.flags.json) {
+        printJson(res)
+      } else {
+        if (res.migrated.length === 0 && res.failed.length === 0) rawOut('没有需要迁移的旧单文件工作流')
+        if (res.migrated.length > 0) {
+          printDataTable(['已迁移', 'flow.json'], res.migrated.map((m) => [m.name, m.flowJsonPath]))
+        }
+        if (res.failed.length > 0) {
+          printDataTable(['未迁移', '原因'], res.failed.map((f) => [f.name, f.reason]))
+        }
+      }
+      // 部分失败也算失败退出（成功项已完成，失败项原文件保留，可修复后重跑）
+      if (res.failed.length > 0) {
+        throw new Error(`有 ${res.failed.length} 个旧工作流未迁移（其余已完成），请按上表修复后重跑`)
+      }
+      break
+    }
+
     case 'doctor': {
       const name = args.positional[0]
       // 不传工作流名时 doctor 内部会在 path.join 处抛裸 TypeError（"The \"path\" argument

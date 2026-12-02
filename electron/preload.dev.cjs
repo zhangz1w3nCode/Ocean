@@ -13,6 +13,7 @@ const electronAPI = {
   saveWorkflowFlowJson: (name, content) => ipcRenderer.invoke('save-workflow-flow-json', name, content),
   saveWorkflowAsset: (name, payload) => ipcRenderer.invoke('save-workflow-asset', name, payload),
   loadAllWorkflowFolders: () => ipcRenderer.invoke('load-all-workflow-folders'),
+  loadLegacyWorkflows: () => ipcRenderer.invoke('load-legacy-workflows'),
   deleteWorkflowFolder: (name) => ipcRenderer.invoke('delete-workflow-folder', name),
   renameWorkflowFolder: (oldName, newName) => ipcRenderer.invoke('rename-workflow-folder', oldName, newName),
 

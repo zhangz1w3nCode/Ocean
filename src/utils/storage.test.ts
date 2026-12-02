@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { generateKnowledgeMarkdown, generateWorkflowMd, loadKnowledgeFilesFromLocal, parseWorkflowMd } from './storage'
+import { generateFlowJson, generateKnowledgeMarkdown, generateWorkflowMd, loadKnowledgeFilesFromLocal, parseWorkflowMd } from './storage'
 
 describe('generateWorkflowMd（旧单文件格式）：稳定 id', () => {
   it('有 id：frontmatter 按 type → id → name 写入，parseWorkflowMd 读回同一个 id', () => {
@@ -243,5 +243,67 @@ describe('loadKnowledgeFilesFromLocal（线上即已通过）', () => {
     const fresh = files.find((f) => f.name === 'fresh')!
     expect(fresh.category).toBe('entities')
     expect(fresh.filepath).toBe('entities/fresh')
+  })
+})
+
+describe('generateFlowJson（P2-13）：flow.json 与 WORKFLOW.md 同一份元信息', () => {
+  it('写入 id/name/description/inputs/outputs/customFields，已有 id 原样沿用', () => {
+    const workflow = {
+      id: 'wf-1',
+      name: 'demo',
+      description: '旧流程',
+      inputs: ['输入A'],
+      outputs: ['输出B'],
+      customFields: [{ key: 'k', label: '自定义' }],
+    }
+    const flow = JSON.parse(generateFlowJson(workflow, [], []))
+    expect(flow).toMatchObject({
+      id: 'wf-1',
+      name: 'demo',
+      description: '旧流程',
+      inputs: ['输入A'],
+      outputs: ['输出B'],
+      customFields: [{ key: 'k', label: '自定义' }],
+    })
+    expect(flow.nodes).toEqual([])
+    expect(flow.edges).toEqual([])
+  })
+
+  it('缺 id 时现场生成并回写到 workflow 对象（md 与 json 用同一个 id）', () => {
+    const workflow: Record<string, any> = { name: 'demo' }
+    const flow = JSON.parse(generateFlowJson(workflow, [], []))
+    expect(flow.id).toMatch(/^wf-\d+$/)
+    expect(workflow.id).toBe(flow.id)
+  })
+
+  it('业务节点仍然只存引用路径，不存正文', () => {
+    const flow = JSON.parse(generateFlowJson(
+      { id: 'wf-2', name: 'demo' },
+      [{ id: 'n1', type: 'business', position: { x: 0, y: 0 }, data: { nodeDefName: 'node-a', content: '正文' } }],
+      [],
+    ))
+    expect(flow.nodes[0].data.content).toBeUndefined()
+    expect(flow.nodes[0].data.nodeRefPath).toBe('nodes/node-a.md')
+  })
+})
+
+describe('loadSkillResources（P1-1）：二进制资源不读成字符串', () => {
+  it('跳过 png/pdf，只加载文本文件（磁盘原文件不受影响）', async () => {
+    const loaded: string[] = []
+    ;(globalThis as unknown as { window: unknown }).window = {
+      electronAPI: {
+        listSkillResources: async () => ({ success: true, files: ['run.mjs', 'logo.png', 'manual.pdf', 'notes.md'] }),
+        loadSkillResource: async (_skill: string, _type: string, fileName: string) => {
+          loaded.push(fileName)
+          return { success: true, content: `# ${fileName}` }
+        },
+      },
+    }
+    // 延迟导入：模块加载时会读 window（isElectron 是运行时判断，这里其实直接可用）
+    const { loadSkillResources } = await import('./storage')
+    const resources = await loadSkillResources('s1', 'scripts')
+    expect(resources.map((r: any) => r.name)).toEqual(['run.mjs', 'notes.md'])
+    expect(loaded).toEqual(['run.mjs', 'notes.md'])
+    delete (globalThis as unknown as { window?: unknown }).window
   })
 })

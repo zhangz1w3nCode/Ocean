@@ -1,9 +1,5 @@
 // 只做字段级补丁，不做 YAML 序列化往返：资产 md 里有 store 不感知的字段与注释，往返会丢
-const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
-
-function escapeValue(value: string): string {
-  return /[:#"\n]/.test(value) ? JSON.stringify(value) : value
-}
+import { formatYamlScalar, patchFrontmatter, splitFrontmatter } from './frontmatter-patch'
 
 function stripQuotes(value: string): string {
   const v = value.trim()
@@ -17,28 +13,24 @@ function fieldRe(key: string): RegExp {
 
 // 读取 frontmatter 单字段；不存在或整篇无 frontmatter 时返回 null
 export function readFrontmatterField(raw: string, key: string): string | null {
-  const m = FM_RE.exec(raw)
-  if (!m) return null
+  const parts = splitFrontmatter(raw)
+  if (!parts.hasFrontmatter) return null
   const re = fieldRe(key)
-  const line = m[1].split(/\r?\n/).find((l) => re.test(l))
+  const line = parts.fields.split(/\r?\n/).find((l) => re.test(l))
   if (!line) return null
   return stripQuotes(line.slice(line.indexOf(':') + 1))
 }
 
-// 只改指定字段，保留注释、字段顺序与未知字段；值传 undefined 表示不设置
+// 只改指定字段，保留注释、字段顺序与未知字段；值传 undefined 表示删除该字段。
+// 替换多行字段（块标量 / 嵌套映射）时会把后续缩进残行一并吞掉（见 frontmatter-patch）。
 export function setFrontmatterFields(raw: string, fields: Record<string, string | undefined>): string {
-  const entries = Object.entries(fields).filter(([, v]) => v !== undefined) as [string, string][]
-  const m = FM_RE.exec(raw)
-  if (!m) {
-    const body = entries.map(([k, v]) => `${k}: ${escapeValue(v)}`).join('\n')
+  const parts = splitFrontmatter(raw)
+  if (!parts.hasFrontmatter) {
+    const entries = Object.entries(fields).filter(([, v]) => v !== undefined) as [string, string][]
+    const body = entries.map(([k, v]) => `${k}: ${formatYamlScalar(v)}`).join('\n')
     return `---\n${body}\n---\n\n${raw.replace(/^\n+/, '')}`
   }
-  const lines = m[1].split(/\r?\n/)
-  for (const [key, value] of entries) {
-    const re = fieldRe(key)
-    const idx = lines.findIndex((l) => re.test(l))
-    if (idx >= 0) lines[idx] = `${key}: ${escapeValue(value)}`
-    else lines.push(`${key}: ${escapeValue(value)}`)
-  }
-  return `---\n${lines.join('\n')}\n---\n${raw.slice(m[0].length)}`
+  const patch: Record<string, string | undefined> = {}
+  for (const [key, value] of Object.entries(fields)) patch[key] = value
+  return patchFrontmatter(raw, patch)
 }

@@ -1,8 +1,16 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { type AssetKind, isAssetKind, isDirKind, liveAssetBaseDir, normalizeAssetName } from './review-paths'
-import { commitPaths, isManaged, runGit } from './review-git'
-import { readEntry, removeEntry, setEntryStatus } from './review-queue'
+import {
+  type AssetKind,
+  isAssetKind,
+  isDirKind,
+  isSnapshotTextPath,
+  liveAssetBaseDir,
+  normalizeAssetName,
+  readTextFileStrict,
+} from './review-paths'
+import { commitPaths, managedStateDetail, runGit } from './review-git'
+import { newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { setFrontmatterFields } from './review-frontmatter'
 import { generateKnowledgeIndex } from './knowledge-index'
 
@@ -30,6 +38,8 @@ export interface ReviewDetailFile {
   path: string
   liveContent: string | null
   snapshotContent: string
+  // 快照内容不是合法 UTF-8 时置 true（正常链路不会出现：二进制不进快照）
+  binary?: boolean
 }
 
 function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string {
@@ -41,8 +51,9 @@ function approvedContent(content: string, at: string): string {
   return setFrontmatterFields(content, { reviewStatus: 'approved', reviewedAt: at })
 }
 
-// 目录型资产：通过 = 线上与该快照全量一致。快照里没有的文件从线上删掉（= 编辑器草稿里删掉的），
-// 但运行时目录（workflows 的 instance/）、队列元数据与 .git 永不删；目录只在变空时才清理。
+// 目录型资产：通过 = 线上与该快照全量一致。快照里没有的「文本文件」从线上删掉（= 编辑器草稿里删掉的），
+// 但运行期目录（workflows 的 instance/）、队列元数据、.git 与二进制文件永不删。
+// 二进制文件本来就不进快照（P1-1），这里删它等于直接丢用户数据。
 function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths: Set<string>): void {
   if (!fs.existsSync(liveBase)) return
   const walk = (dir: string): void => {
@@ -55,7 +66,11 @@ function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths
         continue
       }
       const relPath = path.relative(liveBase, full).split(path.sep).join('/')
-      if (!snapshotRelPaths.has(relPath)) fs.unlinkSync(full)
+      if (snapshotRelPaths.has(relPath)) continue
+      if (!isSnapshotTextPath(relPath)) continue
+      // 扩展名是文本但内容不是合法 UTF-8：同样按二进制处理（不删、也不进快照）
+      if (readTextFileStrict(full) === null) continue
+      fs.unlinkSync(full)
     }
     if (dir === liveBase) return
     // 空目录清理：只删空目录（有内容一律保留）
@@ -74,14 +89,29 @@ export function approveEntry(
   kind: AssetKind,
   name: string,
   ts: string,
-  opts?: { message?: string },
+  opts?: { message?: string; force?: boolean },
 ): ApproveResult {
-  if (!isManaged(root)) return { success: false, error: '尚未开启资产托管' }
+  const managed = managedStateDetail(root)
+  if (managed.state === 'none') return { success: false, error: '尚未开启资产托管' }
+  if (managed.state === 'error') {
+    return { success: false, error: `资产托管仓库不可用，审核通过已中止: ${managed.error}` }
+  }
   const norm = normalizeAssetName(name)
   if (!norm) return { success: false, error: `非法资产名: ${name}` }
   const entry = readEntry(root, kind, norm, ts)
   if (!entry) return { success: false, error: '待审条目不存在' }
   if (entry.status !== 'pending') return { success: false, error: '该条目已被处理' }
+
+  // 越序通过会让线上内容静默回退：同资产还有更新的待审快照时必须显式 --force（P2-6）
+  if (!opts?.force) {
+    const newer = newerPendingTimestamp(root, kind, norm, ts)
+    if (newer) {
+      return {
+        success: false,
+        error: `同资产存在更新的待审快照 ${newer}，现在通过 ${ts} 会把线上内容回退到旧版本。请先通过较新的快照；确认要以旧快照为准时可用 CLI 的 --force 强制通过`,
+      }
+    }
+  }
 
   const at = new Date().toISOString()
   const message = (opts?.message || '').trim() || defaultCommitMessage(kind, norm, ts)
@@ -158,13 +188,15 @@ function collectLiveKnowledgeEntries(root: string): Array<{ name: string; catego
   return out
 }
 
-// 审核详情：快照内容与线上当前内容逐文件配对，供审核页 diff
+// 审核详情：快照内容与线上当前内容逐文件配对，供审核页 diff。
+// 线上存在但不在快照内的二进制文件单独列出（标注「二进制文件（不参与 diff）」）：
+// 它们不进快照、不参与 diff，也不会在通过时被改写（P1-1）。
 export function getEntryDetail(
   root: string,
   kind: AssetKind,
   name: string,
   ts: string,
-): { success: boolean; error?: string; files?: ReviewDetailFile[] } {
+): { success: boolean; error?: string; files?: ReviewDetailFile[]; binaryFiles?: string[] } {
   const norm = normalizeAssetName(name)
   if (!norm) return { success: false, error: `非法资产名: ${name}` }
   const entry = readEntry(root, kind, norm, ts)
@@ -177,9 +209,35 @@ export function getEntryDetail(
       path: file.relPath,
       liveContent: fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf-8') : null,
       snapshotContent: file.content,
+      // 快照只收文本扩展名；保留字段供前端兜底标注（正常链路恒为 false）
+      binary: !isSnapshotTextPath(file.relPath),
     }
   })
-  return { success: true, files }
+
+  return { success: true, files, binaryFiles: listBinaryLiveFiles(kind, liveBase, new Set(entry.files.map((f) => f.relPath))) }
+}
+
+// 线上资产目录内被排除在 diff 之外的二进制文件（只对目录型资产有意义）
+function listBinaryLiveFiles(kind: AssetKind, liveBase: string, snapshotRelPaths: Set<string>): string[] {
+  if (!isDirKind(kind) || !fs.existsSync(liveBase)) return []
+  const out: string[] = []
+  const walk = (dir: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name === '.review.json' || item.name === '.git') continue
+      if (kind === 'workflows' && item.name === 'instance') continue
+      const full = path.join(dir, item.name)
+      if (item.isDirectory()) {
+        walk(full)
+        continue
+      }
+      const relPath = path.relative(liveBase, full).split(path.sep).join('/')
+      if (snapshotRelPaths.has(relPath)) continue
+      const textual = isSnapshotTextPath(relPath) && readTextFileStrict(full) !== null
+      if (!textual) out.push(relPath)
+    }
+  }
+  walk(liveBase)
+  return out.sort()
 }
 
 // 拒绝：原因必填，只改队列快照，不产生 git 动作
@@ -190,6 +248,10 @@ export function rejectEntry(
   ts: string,
   reason: string,
 ): RejectResult {
+  const managed = managedStateDetail(root)
+  if (managed.state === 'error') {
+    return { success: false, error: `资产托管仓库不可用，审核拒绝已中止: ${managed.error}` }
+  }
   const trimmed = String(reason ?? '').trim()
   if (!trimmed) return { success: false, error: '拒绝原因不能为空' }
   const norm = normalizeAssetName(name)
@@ -207,7 +269,7 @@ export function rejectEntry(
 
 // 已通过列表不单独存历史：读 git log，按六类路径过滤，每条 commit 一张卡
 export function listApproved(root: string, limit: number = 200): CommitEntry[] {
-  if (!isManaged(root)) return []
+  if (managedStateDetail(root).state !== 'managed') return []
   const res = runGit(root, [
     '-c', 'core.quotepath=false',
     'log',

@@ -13,11 +13,40 @@ export const isAssetKind = (v: string): v is AssetKind => (ASSET_KINDS as readon
 
 export const isDirKind = (k: AssetKind): boolean => (DIR_KINDS as readonly string[]).includes(k)
 
+// 目录型资产快照只镜像这些扩展名的文本文件。
+// 二进制/未知扩展名（png/pdf/字体/zip…）不进快照：审核 diff 是纯文本的，
+// 按 UTF-8 读写二进制会把文件内容不可逆地替换掉（P1-1）。
+export const SNAPSHOT_TEXT_EXTENSIONS: readonly string[] = [
+  'md', 'json', 'txt', 'yaml', 'yml', 'py', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'sh', 'html', 'css', 'csv',
+]
+
+export function isSnapshotTextPath(relPath: string): boolean {
+  const ext = path.extname(String(relPath ?? '')).replace(/^\./, '').toLowerCase()
+  return !!ext && SNAPSHOT_TEXT_EXTENSIONS.includes(ext)
+}
+
+// 读取文本文件；不是合法 UTF-8（含二进制 / 编码损坏）时返回 null，调用方按二进制处理
+export function readTextFileStrict(fullPath: string): string | null {
+  const buf = fs.readFileSync(fullPath)
+  const text = buf.toString('utf-8')
+  if (Buffer.byteLength(text, 'utf-8') !== buf.length) return null
+  if (!Buffer.from(text, 'utf-8').equals(buf)) return null
+  return text
+}
+
 // 归一化资产名：去 .md、去空白，拒绝绝对路径/反斜杠/空段/./..（与知识现有规则一致）
 export function normalizeAssetName(name: string): string | null {
   const n = String(name ?? '').replace(/\.md$/i, '').trim()
   if (!n || n.startsWith('/') || n.includes('\\')) return null
   if (n.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return null
+  return n
+}
+
+// 按资产类型校验名字：只有知识支持子目录（domain），其余类型的 `/` 会生成 list() 识别不到的资产
+export function normalizeAssetNameForKind(kind: AssetKind, name: string): string | null {
+  const n = normalizeAssetName(name)
+  if (!n) return null
+  if (kind !== 'knowledges' && n.includes('/')) return null
   return n
 }
 
@@ -33,11 +62,20 @@ export const liveAssetPath = (root: string, kind: AssetKind, name: string): stri
 export const liveAssetBaseDir = (root: string, kind: AssetKind, name: string): string =>
   isDirKind(kind) ? path.join(root, '.ocean', kind, name) : path.join(root, '.ocean', kind)
 
-// 毫秒时间戳目录：同毫秒内自增避让。函数同时把目录建好（占用该时间戳），
-// 否则两次连续调用会返回同一个值——队列靠目录存在性保证 timestamp 唯一。
+// 毫秒时间戳目录：同毫秒内自增避让。函数同时把目录建好（占用该时间戳）。
+// 用非递归 mkdirSync + EEXIST 判定，桌面端与 CLI 同毫秒并发时也不会拿到同一个目录（P2-4）。
 export function nextTimestamp(dir: string, now: number = Date.now()): string {
   let n = now
-  while (fs.existsSync(path.join(dir, String(n)))) n += 1
-  fs.mkdirSync(path.join(dir, String(n)), { recursive: true })
-  return String(n)
+  for (;;) {
+    try {
+      fs.mkdirSync(path.join(dir, String(n)))
+      return String(n)
+    } catch (e: any) {
+      if (e?.code === 'EEXIST') {
+        n += 1
+        continue
+      }
+      throw e
+    }
+  }
 }
