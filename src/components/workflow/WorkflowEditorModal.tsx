@@ -450,6 +450,13 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
       if (shouldShowAssetWriteSuccessToast(managed)) {
         addToast('保存成功', 'success')
       }
+      // 目录里被丢弃的非文本文件必须说出来（P1-A / P2-R2）：否则用户以为已保存
+      if (result.skippedBinaryFiles && result.skippedBinaryFiles.length > 0) {
+        addToast(
+          `${result.skippedBinaryFiles.length} 个非文本文件未纳入审核快照（原文件保持不变）：${result.skippedBinaryFiles.join(', ')}`,
+          'warning'
+        )
+      }
       if (isNewSession || managed) {
         // 提交即完成：新会话与托管态（内容已入队）都关闭编辑器，与其它资产的弹窗行为一致
         onClose()

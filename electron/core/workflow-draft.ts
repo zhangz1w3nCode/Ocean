@@ -35,6 +35,38 @@ export function requireWorkflowName(name: string): string {
 export const workflowDraftPath = (root: string, name: string): string =>
   path.join(workflowDraftRoot(root), `${requireWorkflowName(name)}.json`)
 
+// 草稿里的局部节点文件目录：.ocean/reviewDraft/workflows/<name>/nodes/*.md
+// 与 <name>.json 同目录树（reviewDraft 不在资产白名单，永不进 git）。
+// 局部节点也走审核（P1-B）：编辑期写这里，`workflow save` 时并入同一条快照。
+export const workflowDraftLocalNodesDir = (root: string, name: string): string =>
+  path.join(workflowDraftRoot(root), requireWorkflowName(name), 'nodes')
+
+// 清掉草稿里的局部节点文件（save/discard/del 之后不留孤儿目录）
+export function clearDraftLocalNodes(root: string, name: string): void {
+  const dir = workflowDraftLocalNodesDir(root, name)
+  fs.rmSync(dir, { recursive: true, force: true })
+  // nodes/ 删掉后 <name>/ 可能成为空目录，一并收拾（非空/不存在则忽略）
+  try {
+    fs.rmdirSync(path.dirname(dir))
+  } catch {
+    // 还有其它内容（或本来就不存在）：保留
+  }
+}
+
+// 工作流 rename 时草稿节点目录跟着改名（失败不阻断重命名本身）
+export function renameDraftLocalNodes(root: string, oldName: string, newName: string): void {
+  const from = workflowDraftLocalNodesDir(root, oldName)
+  if (!fs.existsSync(from)) return
+  const to = workflowDraftLocalNodesDir(root, newName)
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  fs.renameSync(from, to)
+  try {
+    fs.rmdirSync(path.dirname(from))
+  } catch {
+    // 旧目录里还有其它内容：保留
+  }
+}
+
 // 托管分支 HEAD（未托管 / 无提交时为空串）——草稿的基线标记
 export function workflowHeadCommit(root: string): string {
   if (!isManaged(root)) return ''

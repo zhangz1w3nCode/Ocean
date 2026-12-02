@@ -287,12 +287,18 @@ describe('generateFlowJson（P2-13）：flow.json 与 WORKFLOW.md 同一份元�
   })
 })
 
-describe('loadSkillResources（P1-1）：二进制资源不读成字符串', () => {
-  it('跳过 png/pdf，只加载文本文件（磁盘原文件不受影响）', async () => {
+describe('loadSkillResources（P1-A）：非文本资源不读成字符串，判定只由主进程做', () => {
+  it('只加载主进程判定为文本的文件，并回报被跳过的非文本文件', async () => {
     const loaded: string[] = []
     ;(globalThis as unknown as { window: unknown }).window = {
       electronAPI: {
-        listSkillResources: async () => ({ success: true, files: ['run.mjs', 'logo.png', 'manual.pdf', 'notes.md'] }),
+        // 文本判定在主进程（isSnapshotTextFile）完成：png/pdf 与 GBK 的 .md 都在 nonTextFiles 里
+        listSkillResources: async () => ({
+          success: true,
+          files: ['run.mjs', 'logo.png', 'manual.pdf', 'notes.md', 'gbk.md'],
+          textFiles: ['run.mjs', 'notes.md'],
+          nonTextFiles: ['logo.png', 'manual.pdf', 'gbk.md'],
+        }),
         loadSkillResource: async (_skill: string, _type: string, fileName: string) => {
           loaded.push(fileName)
           return { success: true, content: `# ${fileName}` }
@@ -300,10 +306,31 @@ describe('loadSkillResources（P1-1）：二进制资源不读成字符串', () 
       },
     }
     // 延迟导入：模块加载时会读 window（isElectron 是运行时判断，这里其实直接可用）
-    const { loadSkillResources } = await import('./storage')
-    const resources = await loadSkillResources('s1', 'scripts')
-    expect(resources.map((r: any) => r.name)).toEqual(['run.mjs', 'notes.md'])
+    const { loadSkillResourcesDetailed } = await import('./storage')
+    const result = await loadSkillResourcesDetailed('s1', 'scripts')
+    expect(result.files.map((r: any) => r.name)).toEqual(['run.mjs', 'notes.md'])
+    expect(result.skipped).toEqual(['logo.png', 'manual.pdf', 'gbk.md'])
     expect(loaded).toEqual(['run.mjs', 'notes.md'])
+    delete (globalThis as unknown as { window?: unknown }).window
+  })
+
+  it('主进程没给文本判定结果时一个都不加载（绝不让非文本文件进草稿）', async () => {
+    const loaded: string[] = []
+    ;(globalThis as unknown as { window: unknown }).window = {
+      // 旧版主进程只返回 files：渲染进程无法自己判内容，只能拒绝加载
+      electronAPI: {
+        listSkillResources: async () => ({ success: true, files: ['logo.png', 'notes.md'] }),
+        loadSkillResource: async (_skill: string, _type: string, fileName: string) => {
+          loaded.push(fileName)
+          return { success: true, content: `# ${fileName}` }
+        },
+      },
+    }
+    const { loadSkillResourcesDetailed } = await import('./storage')
+    const result = await loadSkillResourcesDetailed('s1', 'scripts')
+    expect(result.files).toEqual([])
+    expect(result.skipped).toEqual(['logo.png', 'notes.md'])
+    expect(loaded).toEqual([])
     delete (globalThis as unknown as { window?: unknown }).window
   })
 })

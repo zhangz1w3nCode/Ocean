@@ -368,8 +368,12 @@ function assetPathspecs(root: string): string[] {
   return ASSET_KINDS.filter((kind) => fs.existsSync(path.join(repoDir(root), kind)))
 }
 
-// 运行期目录：工作流局部节点（nodes/）与实例数据（instance/）由编辑会话直写，不属于审核快照，
-// 对齐检查时放行，否则一次局部节点保存会让后续所有入队永久失败。
+// 不参与基线脏检查的路径：
+// - workflows/<name>/nodes/：局部节点是 flow.json 的**派生文件**。它们确实属于审核快照（P1-B，
+//   随 save 一起进快照、通过时落盘 + 提交，删掉的节点随 prune 删除），但线上副本只由「通过」
+//   写入，编辑期不再直写；因此线上副本的未提交改动不可能进快照（快照内容来自 flow.json / 草稿），
+//   不应阻塞后续入队（否则一次历史遗留的局部节点写入会让该工作流永久无法保存）。
+// - workflows/<name>/instance/：运行期实例数据，永不进快照。
 function isRuntimeAssetPath(repoRelPath: string): boolean {
   const p = repoRelPath.replace(/^"|"$/g, '')
   return /^workflows\/[^/]+\/(?:nodes|instance)\//.test(p)

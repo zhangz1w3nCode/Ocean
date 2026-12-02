@@ -191,14 +191,21 @@ const reviewCore = () => ({
 // 统一写入：托管开启时入队，未开启时直落盘。返回值带上 queued 供前端提示
 // source 不传时由 saveAsset 按线上是否存在推断（新建 = create / 更新 = update）。
 // extra 透传给 saveAsset（如 replaceScopes 表示这些目录的直接子文件以调用方为准）
+// skippedBinaryFiles：目录型资产里被丢弃的非文本文件（P1-A/P2-R2），必须透传到 UI/CLI，
+// 否则用户会以为「编辑已保存」而实际被跳过。
+const toIpcSaveResult = (res) => {
+  if (!res.success) return { success: false, error: res.error }
+  const out = { success: true, queued: !!res.queued, timestamp: res.timestamp }
+  if (Array.isArray(res.skippedBinaryFiles) && res.skippedBinaryFiles.length > 0) {
+    out.skippedBinaryFiles = res.skippedBinaryFiles
+  }
+  return out
+}
+
 const saveAssetViaReview = (kind, name, files, source, extra) => {
   // 桌面端写入统一走这个函数（可单测）：避免 IPC 层自己硬编码 source，与 CLI 行为保持一致
   const { saveAssetFromDesktop } = require('./dist/source/desktop/assetSave.js')
-  const res = saveAssetFromDesktop(getProjectRoot(), { kind, name, files, source, ...(extra || {}) })
-  if (!res.success) return { success: false, error: res.error }
-  return res.queued
-    ? { success: true, queued: true, timestamp: res.timestamp }
-    : { success: true, queued: false }
+  return toIpcSaveResult(saveAssetFromDesktop(getProjectRoot(), { kind, name, files, source, ...(extra || {}) }))
 }
 
 // 托管状态（none/managed/error）：error 不能当「未托管」处理，否则会绕过审核直写线上
@@ -303,15 +310,12 @@ ipcMain.handle('load-workflow-flow-json', (_, name) => {
   }
 })
 
-// 一次保存整份工作流资产：WORKFLOW.md 与 meta-data/flow.json 进同一条快照（托管时一次待审）
+// 一次保存整份工作流资产：WORKFLOW.md + meta-data/flow.json + 局部节点 nodes/*.md 进同一条快照
+// （托管时一次待审）。载荷 → 文件集的映射在 dist/source/desktop/workflowAssetSave.js（可单测）。
 ipcMain.handle('save-workflow-asset', (_, name, payload) => {
   try {
-    const data = payload || {}
-    const files = []
-    if (typeof data.md === 'string') files.push({ relPath: 'WORKFLOW.md', content: data.md })
-    if (typeof data.flowJson === 'string') files.push({ relPath: 'meta-data/flow.json', content: data.flowJson })
-    if (files.length === 0) return { success: false, error: '没有可写入的工作流文件' }
-    return saveAssetViaReview('workflows', name, files)
+    const { saveWorkflowAssetFromDesktop } = require('./dist/source/desktop/workflowAssetSave.js')
+    return toIpcSaveResult(saveWorkflowAssetFromDesktop(getProjectRoot(), name, payload || {}))
   } catch (error) {
     console.error('保存工作流资产失败:', error)
     return { success: false, error: String(error) }
@@ -821,17 +825,12 @@ const getWorkflowLocalNodesPath = (workflowName) => {
 }
 
 // 保存局部节点文件
+// 审核托管中不直写线上（P1-B）：局部节点随「保存工作流」一起入队，一次保存 = 一条快照。
 ipcMain.handle('save-local-node', (_, workflowName, nodeName, content) => {
   try {
+    const { writeLocalNodeDirect } = require('./dist/source/desktop/workflowAssetSave.js')
     const nodesDir = getWorkflowLocalNodesPath(workflowName)
-    // 确保nodes目录存在
-    if (!fs.existsSync(nodesDir)) {
-      fs.mkdirSync(nodesDir, { recursive: true })
-    }
-    const fileName = `${nodeName}.md`
-    const filePath = path.join(nodesDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return writeLocalNodeDirect(getProjectRoot(), path.join(nodesDir, `${nodeName}.md`), content)
   } catch (error) {
     console.error('保存局部节点文件失败:', error)
     return { success: false, error: String(error) }
@@ -873,8 +872,12 @@ ipcMain.handle('load-all-local-nodes', (_, workflowName) => {
 })
 
 // 删除局部节点文件
+// 审核托管中删除同样随工作流保存生效（删掉节点后保存 → 快照里没有它 → 通过时 prune 删除）
 ipcMain.handle('delete-local-node', (_, workflowName, nodeName) => {
   try {
+    const { localNodeDirectWriteBlock } = require('./dist/source/desktop/workflowAssetSave.js')
+    const blocked = localNodeDirectWriteBlock(getProjectRoot(), '删除局部节点')
+    if (blocked) return { success: false, error: blocked }
     const nodesDir = getWorkflowLocalNodesPath(workflowName)
     const filePath = path.join(nodesDir, `${nodeName}.md`)
     if (fs.existsSync(filePath)) {
@@ -2915,18 +2918,17 @@ ipcMain.handle('delete-skill-resource', (_, skillName, resourceType, fileName) =
 })
 
 // 列出技能资源文件
+// textFiles/nonTextFiles 由主进程用 isSnapshotTextFile 判定（与写入门禁/快照收集同一份规则），
+// 渲染进程只消费结果、不自己判扩展名（否则就是第二套谓词，P1-A）。
 ipcMain.handle('list-skill-resources', (_, skillName, resourceType) => {
   try {
+    const { listSkillResourceFiles } = require('./dist/source/desktop/skillResources.js')
     const skillsDir = getSkillsDir()
-    const subDirPath = path.join(skillsDir, skillName, resourceType)
-    if (!fs.existsSync(subDirPath)) {
-      return { success: true, files: [] }
-    }
-    const files = fs.readdirSync(subDirPath)
-    return { success: true, files }
+    const listing = listSkillResourceFiles(path.join(skillsDir, skillName), resourceType)
+    return { success: true, ...listing }
   } catch (error) {
     console.error('列出技能资源文件失败:', error)
-    return { success: false, error: String(error), files: [] }
+    return { success: false, error: String(error), files: [], textFiles: [], nonTextFiles: [] }
   }
 })
 

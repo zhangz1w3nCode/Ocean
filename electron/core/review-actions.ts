@@ -4,10 +4,9 @@ import {
   type AssetKind,
   isAssetKind,
   isDirKind,
-  isSnapshotTextPath,
+  isSnapshotTextFile,
   liveAssetBaseDir,
   normalizeAssetName,
-  readTextFileStrict,
 } from './review-paths'
 import { commitPaths, managedStateDetail, runGit } from './review-git'
 import { newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
@@ -67,9 +66,9 @@ function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths
       }
       const relPath = path.relative(liveBase, full).split(path.sep).join('/')
       if (snapshotRelPaths.has(relPath)) continue
-      if (!isSnapshotTextPath(relPath)) continue
-      // 扩展名是文本但内容不是合法 UTF-8：同样按二进制处理（不删、也不进快照）
-      if (readTextFileStrict(full) === null) continue
+      // 唯一判定：扩展名不是已知二进制且内容合法 UTF-8 才删；
+      // 扩展名是文本但内容不是合法 UTF-8（GBK 的 .md）同样按二进制处理（不删、也不进快照）
+      if (!isSnapshotTextFile(relPath, full)) continue
       fs.unlinkSync(full)
     }
     if (dir === liveBase) return
@@ -209,8 +208,8 @@ export function getEntryDetail(
       path: file.relPath,
       liveContent: fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf-8') : null,
       snapshotContent: file.content,
-      // 快照只收文本扩展名；保留字段供前端兜底标注（正常链路恒为 false）
-      binary: !isSnapshotTextPath(file.relPath),
+      // 与写入门禁/快照收集同一判定（isSnapshotTextFile）；正常链路恒为 false
+      binary: !isSnapshotTextFile(file.relPath, livePath),
     }
   })
 
@@ -232,8 +231,8 @@ function listBinaryLiveFiles(kind: AssetKind, liveBase: string, snapshotRelPaths
       }
       const relPath = path.relative(liveBase, full).split(path.sep).join('/')
       if (snapshotRelPaths.has(relPath)) continue
-      const textual = isSnapshotTextPath(relPath) && readTextFileStrict(full) !== null
-      if (!textual) out.push(relPath)
+      // 快照内文件已由写入门禁保证是文本；这里只判「快照之外的文件是否文本」（同一份判定）
+      if (!isSnapshotTextFile(relPath, full)) out.push(relPath)
     }
   }
   walk(liveBase)

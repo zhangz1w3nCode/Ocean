@@ -10,14 +10,19 @@ import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { validateFlow } from './workflow-validate'
 import {
   type WorkflowDraft,
+  clearDraftLocalNodes,
   deleteDraft,
   readDraft,
   renameDraft,
+  renameDraftLocalNodes,
   requireWorkflowName,
+  workflowDraftLocalNodesDir,
   workflowDraftPath,
   workflowHeadCommit,
   writeDraft,
 } from './workflow-draft'
+import { isManaged } from './review-git'
+import type { QueueFile } from './review-queue'
 
 // --- path helpers ---
 
@@ -35,6 +40,30 @@ function workflowMdPath(root: string, name: string): string {
 
 function localNodesDir(root: string, name: string): string {
   return path.join(workflowDir(root, name), 'nodes')
+}
+
+// 草稿局部节点目录：编辑期写这里（reviewDraft 不在白名单，不进 git），save 时并入快照
+function draftLocalNodesDir(root: string, name: string): string {
+  return workflowDraftLocalNodesDir(root, name)
+}
+
+// 局部节点名：单个文件/路径段（与资产名一样拒绝越界）
+function normalizeLocalNodeName(name: string): string {
+  const n = String(name ?? '').trim().replace(/\.md$/i, '')
+  if (!n || n === '.' || n === '..' || n.includes('/') || n.includes('\\')) {
+    throw new Error(`非法局部节点名: ${name}（不能包含 / 或越界路径）`)
+  }
+  return n
+}
+
+// 目录下的 .md 文件名（去扩展名，排序）
+function listNodeDirFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return []
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((item) => item.isFile() && item.name.toLowerCase().endsWith('.md'))
+    .map((item) => item.name.replace(/\.md$/i, ''))
+    .sort()
 }
 
 // --- flow.json read/write ---
@@ -140,8 +169,9 @@ export function del(root: string, name: string): void {
   const wfName = requireWorkflowName(name)
   const dir = workflowDir(root, wfName)
   if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
-  // 线上删掉后草稿不能留成孤儿（不存在时静默）
+  // 线上删掉后草稿不能留成孤儿（不存在时静默；含草稿里的局部节点文件）
   deleteDraft(root, wfName)
+  clearDraftLocalNodes(root, wfName)
 }
 
 export function rename(root: string, oldName: string, newName: string): void {
@@ -156,8 +186,9 @@ export function rename(root: string, oldName: string, newName: string): void {
   const flow = readFlowJson(root, to)
   flow.name = to
   writeFlowJsonDirect(root, to, flow)
-  // 草稿跟着改名，避免留下旧名字的孤儿草稿
+  // 草稿跟着改名，避免留下旧名字的孤儿草稿（含草稿局部节点目录）
   renameDraft(root, from, to)
+  renameDraftLocalNodes(root, from, to)
 }
 
 export function readWorkflowMd(root: string, name: string): string {
@@ -230,6 +261,7 @@ export function draftStatus(root: string, name: string): WorkflowDraftStatus {
 export function discard(root: string, name: string): string {
   const wfName = requireWorkflowName(name)
   if (!deleteDraft(root, wfName)) throw new Error(`没有草稿: ${wfName}`)
+  clearDraftLocalNodes(root, wfName)
   return wfName
 }
 
@@ -408,15 +440,68 @@ function normalizeFlowForWrite(flow: any, wfName: string): any {
   return next
 }
 
-// 局部节点属运行期数据，直写不入队（与 GUI 保存一致）
-function writeLocalNodeFiles(root: string, wfName: string, flow: any): void {
-  const lnd = localNodesDir(root, wfName)
-  for (const node of flow.nodes || []) {
-    if (node?.type === 'local' && node.data?.localNodeName && node.data?.content) {
-      fs.mkdirSync(lnd, { recursive: true })
-      fs.writeFileSync(path.join(lnd, `${node.data.localNodeName}.md`), node.data.content, 'utf-8')
+// 局部节点也走审核（owner 明确要求，P1-B）：一次保存 = 一条快照，含 WORKFLOW.md +
+// meta-data/flow.json + nodes/*.md。内容来源优先级：
+//   ① 未托管：线上 nodes/*.md（此时 local-node create/update 直接落盘）；
+//   ② 草稿 nodes/*.md（托管下 create/update 只写草稿）；
+//   ③ 图里声明的局部节点：草稿文件没有时用 data.content，再退到线上文件（兼容历史数据）
+// → 图里没有、草稿也没有的节点文件不会进快照，通过时随 prune 一起从线上删除（= 用户删掉的节点）。
+function collectLocalNodeFiles(root: string, wfName: string, flow: any): QueueFile[] {
+  const contents = new Map<string, string>()
+  const readDirInto = (dir: string): void => {
+    for (const name of listNodeDirFiles(dir)) {
+      contents.set(name, fs.readFileSync(path.join(dir, `${name}.md`), 'utf-8'))
     }
   }
+  if (!isManaged(root)) readDirInto(localNodesDir(root, wfName))
+  readDirInto(draftLocalNodesDir(root, wfName))
+  for (const node of flow.nodes || []) {
+    if (node?.type !== 'local') continue
+    const raw = node.data?.localNodeName || node.data?.label
+    if (!raw) continue
+    const name = String(raw).trim().replace(/\.md$/i, '')
+    if (!name || contents.has(name)) continue
+    const embedded = typeof node.data?.content === 'string' ? node.data.content : ''
+    if (embedded.trim()) {
+      contents.set(name, embedded)
+      continue
+    }
+    // 图里声明了但没有内联内容：沿用线上已有文件（历史版本写入的节点），不凭空清空
+    const live = path.join(localNodesDir(root, wfName), `${name}.md`)
+    contents.set(name, fs.existsSync(live) ? fs.readFileSync(live, 'utf-8') : '')
+  }
+  return [...contents.entries()].map(([name, content]) => ({ relPath: `nodes/${name}.md`, content }))
+}
+
+// 仅草稿/线上图（不创建草稿）：用于删除前的存在性检查
+function readFlowForInspection(root: string, wfName: string): any | null {
+  const draft = readDraft(root, wfName)
+  if (draft) return draft.flow
+  if (fs.existsSync(flowJsonPath(root, wfName))) return readFlowJson(root, wfName)
+  return null
+}
+
+function localNodeIdsInFlow(flow: any, name: string): Set<string> {
+  const ids = new Set<string>()
+  for (const node of flow?.nodes || []) {
+    if (node?.type !== 'local') continue
+    const nodeName = String(node.data?.localNodeName || node.data?.label || '').replace(/\.md$/i, '')
+    if (nodeName === name && typeof node.id === 'string') ids.add(node.id)
+  }
+  return ids
+}
+
+// 从草稿图里摘掉局部节点（连同相连的边）：否则 save 会按 data.content 把它重建出来
+function removeLocalNodeFromFlow(root: string, wfName: string, name: string): boolean {
+  const flow = readFlowForInspection(root, wfName)
+  if (!flow) return false
+  const ids = localNodeIdsInFlow(flow, name)
+  if (ids.size === 0) return false
+  mutateDraft(root, wfName, (draftFlow: any) => {
+    draftFlow.nodes = (draftFlow.nodes || []).filter((n: any) => !ids.has(n?.id))
+    draftFlow.edges = (draftFlow.edges || []).filter((e: any) => !ids.has(e.source) && !ids.has(e.target))
+  })
+  return true
 }
 
 // 布局只改草稿：不再写盘、不入队
@@ -437,8 +522,8 @@ export function generate(root: string, wfName: string): WorkflowDraftResult {
 
 function commitFlow(root: string, wfName: string, flow: any): SaveAssetResult {
   const normalized = normalizeFlowForWrite(flow, wfName)
-  // 局部节点先落盘（运行期数据），再提交主文件；saveAsset 会以线上已通过版本补齐快照
-  writeLocalNodeFiles(root, wfName, normalized)
+  // 局部节点不再直写线上（P1-B）：与主文件进同一条快照，通过时才落盘。
+  // replaceScopes: ['nodes'] 表示 nodes/ 下「线上有、快照里没有」的文件就是已删除的局部节点
   const md = generateWorkflowMd(normalized, normalized.nodes, normalized.edges)
   return assertSaved(saveAsset(root, {
     kind: 'workflows',
@@ -446,7 +531,9 @@ function commitFlow(root: string, wfName: string, flow: any): SaveAssetResult {
     files: [
       { relPath: 'WORKFLOW.md', content: md },
       { relPath: 'meta-data/flow.json', content: JSON.stringify(normalized, null, 2) },
+      ...collectLocalNodeFiles(root, wfName, normalized),
     ],
+    replaceScopes: ['nodes'],
   }))
 }
 
@@ -466,6 +553,8 @@ export function save(root: string, name: string): SaveAssetResult {
 
   const res = commitFlow(root, wfName, draft.flow)
   deleteDraft(root, wfName)
+  // 草稿局部节点已进快照（托管）或已写入（未托管），草稿副本不再需要
+  clearDraftLocalNodes(root, wfName)
   return res
 }
 
@@ -787,31 +876,78 @@ export function doctor(root: string, wfName: string, json: boolean = false): str
 // --- local node CRUD ---
 
 export function listLocalNodes(root: string, wfName: string): string[] {
-  const d = localNodesDir(root, wfName)
-  if (!fs.existsSync(d)) return []
-  return fs.readdirSync(d)
-    .filter(f => f.endsWith('.md'))
-    .map(f => f.replace(/\.md$/, ''))
-    .sort()
+  const wf = requireWorkflowName(wfName)
+  // 草稿优先展示：草稿里的节点（含未通过审核的新节点）与线上节点取并集
+  const names = new Set([...listNodeDirFiles(draftLocalNodesDir(root, wf)), ...listNodeDirFiles(localNodesDir(root, wf))])
+  return [...names].sort()
 }
 
 export function readLocalNode(root: string, wfName: string, nodeName: string): string {
-  const p = path.join(localNodesDir(root, wfName), `${nodeName}.md`)
-  return fs.readFileSync(p, 'utf-8')
+  const wf = requireWorkflowName(wfName)
+  const name = normalizeLocalNodeName(nodeName)
+  // 草稿优先：审核通过前编辑器看到的是草稿内容
+  for (const dir of [draftLocalNodesDir(root, wf), localNodesDir(root, wf)]) {
+    const p = path.join(dir, `${name}.md`)
+    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf-8')
+  }
+  throw new Error(`局部节点不存在: ${name}`)
 }
 
+// 新建：托管时只写草稿（随 workflow save 一次入队，不直写线上）；未托管时仍直接落盘
 export function createLocalNode(root: string, wfName: string, nodeName: string, content: string): void {
-  const d = localNodesDir(root, wfName)
-  const p = path.join(d, `${nodeName}.md`)
-  if (fs.existsSync(p)) throw new Error(`局部节点已存在: ${nodeName}`)
-  // 局部节点属运行期数据，直写不入队（与 save-local-node 一致）
-  fs.mkdirSync(d, { recursive: true })
-  fs.writeFileSync(p, content, 'utf-8')
+  const wf = requireWorkflowName(wfName)
+  const name = normalizeLocalNodeName(nodeName)
+  const draftPath = path.join(draftLocalNodesDir(root, wf), `${name}.md`)
+  const livePath = path.join(localNodesDir(root, wf), `${name}.md`)
+  if (fs.existsSync(livePath) || fs.existsSync(draftPath)) throw new Error(`局部节点已存在: ${name}`)
+  if (isManaged(root)) {
+    // 草稿图必须存在，否则 workflow save 无草稿可提交
+    ensureDraft(root, wf)
+    fs.mkdirSync(path.dirname(draftPath), { recursive: true })
+    fs.writeFileSync(draftPath, content, 'utf-8')
+    return
+  }
+  fs.mkdirSync(path.dirname(livePath), { recursive: true })
+  fs.writeFileSync(livePath, content, 'utf-8')
 }
 
+// 更新：与新建同一套落点（托管 → 草稿，未托管 → 线上）
+export function updateLocalNode(root: string, wfName: string, nodeName: string, content: string): void {
+  const wf = requireWorkflowName(wfName)
+  const name = normalizeLocalNodeName(nodeName)
+  const draftPath = path.join(draftLocalNodesDir(root, wf), `${name}.md`)
+  const livePath = path.join(localNodesDir(root, wf), `${name}.md`)
+  if (!fs.existsSync(livePath) && !fs.existsSync(draftPath)) throw new Error(`局部节点不存在: ${name}`)
+  if (isManaged(root)) {
+    ensureDraft(root, wf)
+    fs.mkdirSync(path.dirname(draftPath), { recursive: true })
+    fs.writeFileSync(draftPath, content, 'utf-8')
+    return
+  }
+  fs.mkdirSync(path.dirname(livePath), { recursive: true })
+  fs.writeFileSync(livePath, content, 'utf-8')
+}
+
+// 删除：托管时只动草稿（草稿文件 + 草稿图里的同名节点）——快照里没有它，通过时 prune 就会删掉；
+// 未托管保持旧行为（立即删线上文件）。
 export function delLocalNode(root: string, wfName: string, nodeName: string): void {
-  const p = path.join(localNodesDir(root, wfName), `${nodeName}.md`)
-  if (fs.existsSync(p)) fs.unlinkSync(p)
+  const wf = requireWorkflowName(wfName)
+  const name = normalizeLocalNodeName(nodeName)
+  const draftPath = path.join(draftLocalNodesDir(root, wf), `${name}.md`)
+  const livePath = path.join(localNodesDir(root, wf), `${name}.md`)
+  const hadDraftFile = fs.existsSync(draftPath)
+  const hadLiveFile = fs.existsSync(livePath)
+  const flow = readFlowForInspection(root, wf)
+  const inFlow = !!flow && localNodeIdsInFlow(flow, name).size > 0
+  if (!hadDraftFile && !hadLiveFile && !inFlow) throw new Error(`局部节点不存在: ${name}`)
+  const managed = isManaged(root)
+  // 托管：删除必须能随 workflow save 生效，所以草稿图先就位（derive 自线上已通过版本）
+  if (managed) ensureDraft(root, wf)
+  if (hadDraftFile) fs.unlinkSync(draftPath)
+  if (inFlow) removeLocalNodeFromFlow(root, wf, name)
+  // 未托管：保持「立即生效」，直接删线上文件；
+  // 托管：不动线上（快照里少掉这个文件 → 通过时 pruneLiveToSnapshot 删除并提交 D）
+  if (!managed && hadLiveFile) fs.unlinkSync(livePath)
 }
 
 // --- auto layout (ported from GUI flowEditorStore.ts:431-625) ---

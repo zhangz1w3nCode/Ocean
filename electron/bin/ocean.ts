@@ -117,18 +117,33 @@ function printWriteResult(
   json: boolean,
   kind: string,
   name: string,
-  res: { queued?: boolean; timestamp?: string },
+  res: { queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[] },
   action: 'created' | 'updated' | 'generated' | 'saved' | 'imported',
   label?: string,
 ): void {
+  // 目录型资产里被丢掉的非文本文件必须说出来：否则用户以为编辑已保存（P1-A/P2-R2）
+  const skipped = Array.isArray(res.skippedBinaryFiles) ? res.skippedBinaryFiles : []
+  const skippedNote = skipped.length > 0
+    ? `${skipped.length} 个非文本文件未纳入审核快照（原文件保持不变）: ${skipped.join(', ')}`
+    : ''
   if (res.queued) {
-    if (json) printJson({ action: 'queued', kind, name, timestamp: res.timestamp })
-    else rawOut(`queued ${kind}/${name}/${res.timestamp}`)
+    if (json) {
+      if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
+      printJson({ action: 'queued', kind, name, timestamp: res.timestamp })
+    } else {
+      rawOut(`queued ${kind}/${name}/${res.timestamp}`)
+      if (skippedNote) rawOut(`提示: ${skippedNote}`)
+    }
     return
   }
   const fields: Record<string, string> = label === 'path' ? { path: name } : { name }
-  if (json) printJson({ action, ...fields })
-  else printAction(action, fields)
+  if (json) {
+    if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
+    printJson({ action, ...fields })
+  } else {
+    printAction(action, fields)
+    if (skippedNote) rawOut(`提示: ${skippedNote}`)
+  }
 }
 
 // 托管开启时拒绝直接改线上目录的结构性操作（入队模型下没有直写逃生口，D6）
@@ -489,7 +504,8 @@ flag:
   rename <old> <new>           重命名工作流（草稿跟着改名）
   migrate-legacy               把旧的单文件工作流（.ocean/workflows/<name>.md）迁移成文件夹结构
                                （md 原样保留 + 由 frontmatter 的 flowData 生成 meta-data/flow.json）
-  local-node list/read/create/delete <wf> [name]   局部节点 CRUD
+  local-node list/read/create/update/delete <wf> [name]   局部节点 CRUD
+                               （托管中只改草稿：create/update/delete 随 workflow save 一次入队）
 
 常用 flag:
   --instance <id>              实例 ID
@@ -1345,6 +1361,14 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
           const content = readContent(args.flags)
           wfGraph.createLocalNode(root, wfName, nodeName, content)
           args.flags.json ? printJson({ action: 'created', name: nodeName }) : printAction('created', { name: nodeName })
+          break
+        }
+        case 'update': {
+          const nodeName = args.positional[2] || ''
+          const content = readUpdateContent(args.flags, 'ocean workflow local-node update')
+          if (content === null) throw new UsageError('local-node update 需要正文：--content "..." 或 --content-file <path>')
+          wfGraph.updateLocalNode(root, wfName, nodeName, content)
+          args.flags.json ? printJson({ action: 'updated', name: nodeName }) : printAction('updated', { name: nodeName })
           break
         }
         case 'delete': {

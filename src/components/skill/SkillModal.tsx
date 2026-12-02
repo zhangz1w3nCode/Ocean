@@ -10,7 +10,7 @@ import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { generateWithLLM, parseLlmContent } from '../../services/llmService'
-import { getDefaultLLMProvider, isElectron, loadSkillTemplateFile, loadSkillResources } from '../../utils/storage'
+import { getDefaultLLMProvider, isElectron, loadSkillTemplateFile, loadSkillResourcesDetailed } from '../../utils/storage'
 import { useAgentLoop } from '../../hooks/useAgentLoop'
 import { AgentLoopLogger } from '../agent/AgentLoopLogger'
 import type { AssetSaveOutcome, SkillFile, SkillResource } from '../../types'
@@ -128,6 +128,8 @@ export const SkillModal: FC<SkillModalProps> = ({
 
   // 草稿里的资源文件（只在内存：新增/编辑/删除都不写盘、不入队）
   const [draftResources, setDraftResources] = useState<SkillDraftResources>(emptySkillDraftResources)
+  // 未纳入草稿的非文本文件（二进制 / 非 UTF-8 文本）：磁盘原文件保持不变，必须显式告知用户
+  const [skippedDraftFiles, setSkippedDraftFiles] = useState<string[]>([])
 
   // 资源详情弹窗状态
   const [isResourceDetailOpen, setIsResourceDetailOpen] = useState(false)
@@ -170,14 +172,22 @@ export const SkillModal: FC<SkillModalProps> = ({
     return getSnapshot() !== initialSnapshot.current
   }
 
-  // 打开弹窗时把该技能现有的 SKILL.md 与 scripts/·references/·examples/ 下所有文件读进草稿
+  // 打开弹窗时把该技能现有的 SKILL.md 与 scripts/·references/·examples/ 下的文本文件读进草稿。
+  // 非文本文件（二进制 / 非 UTF-8 文本，判定在主进程 isSnapshotTextFile）不进草稿：
+  // 读成字符串会得到替换字符，写回就是不可逆损坏（P1-A）。原文件不会被写、也不会被删。
   const loadAllResources = async (skillName: string) => {
     const [scripts, references, examples] = await Promise.all([
-      loadSkillResources(skillName, 'scripts'),
-      loadSkillResources(skillName, 'references'),
-      loadSkillResources(skillName, 'examples'),
+      loadSkillResourcesDetailed(skillName, 'scripts'),
+      loadSkillResourcesDetailed(skillName, 'references'),
+      loadSkillResourcesDetailed(skillName, 'examples'),
     ])
-    setDraftResources(toSkillDraftResources({ scripts, references, examples }))
+    setDraftResources(toSkillDraftResources({
+      scripts: scripts.files,
+      references: references.files,
+      examples: examples.files,
+    }))
+    const skipped = [...scripts.skipped, ...references.skipped, ...examples.skipped]
+    setSkippedDraftFiles(skipped)
   }
 
   // 当弹窗打开或 initialData 变化时，重置表单
@@ -201,6 +211,7 @@ export const SkillModal: FC<SkillModalProps> = ({
         setUserDescription('')
         setCreateMode('select')
         setDraftResources(emptySkillDraftResources())
+        setSkippedDraftFiles([])
       }
       setInvalidFields(new Set())
       setViewMode('edit')
@@ -429,6 +440,13 @@ export const SkillModal: FC<SkillModalProps> = ({
       // 托管开启时只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功
       if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
+      }
+      // 非文本文件没有写进快照：必须说出来，否则用户以为已经保存（P1-A / P2-R2）
+      if (outcome.skippedBinaryFiles && outcome.skippedBinaryFiles.length > 0) {
+        addToast(
+          `${outcome.skippedBinaryFiles.length} 个非文本文件未纳入审核快照（原文件保持不变）：${outcome.skippedBinaryFiles.join(', ')}`,
+          'warning'
+        )
       }
       handleClose(true)
     } else {
@@ -942,6 +960,13 @@ export const SkillModal: FC<SkillModalProps> = ({
               </span>
             </div>
           </div>
+
+          {/* 未纳入草稿的非文本文件：明确告知，避免用户以为文件丢了或编辑已生效 */}
+          {skippedDraftFiles.length > 0 && (
+            <div className="text-xs bg-amber-50 text-amber-700 rounded-lg p-3">
+              {skippedDraftFiles.length} 个非文本文件未纳入草稿（原文件保持不变）：{skippedDraftFiles.join(', ')}
+            </div>
+          )}
 
           {/* 文件列表 */}
           <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-[300px] overflow-y-auto">

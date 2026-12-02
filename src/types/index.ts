@@ -626,6 +626,9 @@ export interface AssetSaveOutcome {
   queued?: boolean
   timestamp?: string
   error?: string
+  // 目录型资产里被丢弃的非文本文件（二进制 / 非 UTF-8 文本）：不写入、不进快照，磁盘原文件保持不变。
+  // UI/CLI 必须提示，否则用户会以为编辑已保存（P1-A / P2-R2）
+  skippedBinaryFiles?: string[]
 }
 
 // 审核提交信息可用的 LLM 提供商（pi 来源与 app 自带 provider 同构）

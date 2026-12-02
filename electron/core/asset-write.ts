@@ -4,11 +4,11 @@ import {
   type AssetKind,
   isAssetKind,
   isDirKind,
-  isSnapshotTextPath,
+  isSnapshotTextFile,
   liveAssetBaseDir,
   liveAssetPath,
   normalizeAssetNameForKind,
-  readTextFileStrict,
+  readSnapshotTextFile,
 } from './review-paths'
 import { alignToBranchHead, type ManagedState, managedStateDetail } from './review-git'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
@@ -32,6 +32,7 @@ export interface SaveAssetResult {
   timestamp?: string
   error?: string
   // 目录型资产里被丢弃的非文本文件（快照/审核 diff 只支持文本，二进制不参与写入但也不会被删除）
+  // 包括：二进制扩展名（png/pdf…）与「扩展名是文本但内容不是合法 UTF-8」的文件（如 GBK 编码的 .md）
   skippedBinaryFiles?: string[]
 }
 
@@ -71,8 +72,8 @@ function pruneLiveFiles(root: string, kind: AssetKind, name: string, files: Queu
       const relPath = `${scope}/${item.name}`
       if (keep.has(relPath)) continue
       if (item.name === '.review.json') continue
-      if (!isSnapshotTextPath(relPath)) continue
-      if (readTextFileStrict(path.join(dir, item.name)) === null) continue
+      // 唯一判定：扩展名不是已知二进制且内容是合法 UTF-8 才删（非文本文件的编辑不会被覆盖/删除）
+      if (!isSnapshotTextFile(relPath, path.join(dir, item.name))) continue
       fs.unlinkSync(path.join(dir, item.name))
     }
   }
@@ -120,7 +121,8 @@ const PRIMARY_FILE: Partial<Record<AssetKind, string>> = {
 }
 
 // 读取线上资产目录下的现有文件（递归）；workflows 排除运行期 instance/，忽略队列元数据。
-// 只收文本扩展名且真能按 UTF-8 无损读回的文件：二进制不进快照，通过时也不会被写坏/删除（P1-1）。
+// 只收「文本文件」（唯一判定 isSnapshotTextFile：扩展名不是已知二进制 + 内容合法 UTF-8）：
+// 二进制不进快照，通过时也不会被写坏/删除（P1-1）；Makefile/.env/无扩展名脚本按内容收（P1-A）。
 export function collectLiveAssetFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
   if (!isDirKind(kind)) return []
   const base = liveAssetBaseDir(root, kind, name)
@@ -136,8 +138,7 @@ export function collectLiveAssetFiles(root: string, kind: AssetKind, name: strin
         continue
       }
       const relPath = path.relative(base, full).split(path.sep).join('/')
-      if (!isSnapshotTextPath(relPath)) continue
-      const content = readTextFileStrict(full)
+      const content = readSnapshotTextFile(relPath, full)
       if (content === null) continue
       out.push({ relPath, content })
     }
@@ -190,14 +191,33 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   const invalid = validateFiles(kind, name, files || [])
   if (invalid) return { success: false, error: invalid }
 
+  // 单文件资产（<name>.md）：线上文件不是合法 UTF-8 文本时拒绝覆盖。
+  // 编辑器把它读成字符串时已经是替换字符，写回去就是不可逆损坏（与目录型资产同一个判定）。
+  // 这里不静默跳过：单文件资产只有一个文件，跳过等于什么都没存，必须报错才能被发现。
+  if (!isDirKind(kind)) {
+    const livePath = liveAssetPath(root, kind, name)
+    if (fs.existsSync(livePath) && !isSnapshotTextFile(path.basename(livePath), livePath)) {
+      return {
+        success: false,
+        error: `${kind}/${name}.md 不是合法 UTF-8 文本（可能是其它编码或二进制），已拒绝覆盖，原文件保持不变`,
+      }
+    }
+  }
+
   // 目录型资产的调用方（技能编辑器草稿）会把目录里的文件当文本读回来再提交：
   // 二进制文件在这里被换成替换字符，若照写就是不可逆的损坏（P1-1）。
-  // 快照只收文本文件：非文本项直接丢弃，线上原文件保持不变（collectLiveAssetFiles / prune 同样跳过）。
+  // 判定用唯一的 isSnapshotTextFile（扩展名 + 线上同名文件的内容）：
+  // - 非文本项一律丢弃，线上原文件保持不变（collectLiveAssetFiles / prune 用同一判定）；
+  // - 扩展名是文本但线上内容是非法 UTF-8（GBK 的 .md）：同样丢弃并计入 skippedBinaryFiles（P1-A）。
+  const liveBase = liveAssetBaseDir(root, kind, name)
   const skippedBinaryFiles = isDirKind(kind)
-    ? (files || []).map((f) => f.relPath).filter((relPath) => !isSnapshotTextPath(relPath))
+    ? (files || [])
+        .map((f) => f.relPath)
+        .filter((relPath) => !isSnapshotTextFile(relPath, path.join(liveBase, ...relPath.split('/'))))
     : []
+  const skippedSet = new Set(skippedBinaryFiles)
   const writableFiles = skippedBinaryFiles.length > 0
-    ? (files || []).filter((f) => isSnapshotTextPath(f.relPath))
+    ? (files || []).filter((f) => !skippedSet.has(f.relPath))
     : (files || [])
   const skipped = skippedBinaryFiles.length > 0 ? { skippedBinaryFiles } : {}
 

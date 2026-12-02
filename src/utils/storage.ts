@@ -6,7 +6,6 @@ import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
 import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
-import { isSnapshotTextPath } from '../../electron/core/review-paths'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 
@@ -32,7 +31,7 @@ declare global {
       saveWorkflowMd: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadWorkflowFlowJson: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
-      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string; localNodes?: { name: string; content: string }[] }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
       loadAllWorkflowFolders: () => Promise<{ success: boolean; folders?: string[]; error?: string }>
       loadLegacyWorkflows: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteWorkflowFolder: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -55,7 +54,7 @@ declare global {
       updateTask: (payload: UpdateTaskPayload) => Promise<{ success: boolean; task?: TaskSummary; error?: string }>
       saveTaskContext: (payload: { taskName: string; contextName: string; content: string }) => Promise<{ success: boolean; isUpdate?: boolean; error?: string }>
       // 节点文件相关（Markdown 格式，以名称命名文件）
-      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
       loadNodeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteNodeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllNodeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -75,7 +74,7 @@ declare global {
       deleteAgentFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllAgentFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 知识库文件相关（Markdown 格式，存储在 knowledges 目录）
-      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
       loadKnowledgeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteKnowledgeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllKnowledgeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -96,16 +95,16 @@ declare global {
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; queued?: boolean; error?: string }>
-      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
       saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteSkillDirectory: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllSkillDirectories: () => Promise<{ success: boolean; directories?: string[]; error?: string }>
       // 技能资源文件操作
-      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
       loadSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; content: string | null; error?: string }>
       deleteSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; error?: string }>
-      listSkillResources: (skillName: string, resourceType: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
+      listSkillResources: (skillName: string, resourceType: string) => Promise<{ success: boolean; files?: string[]; textFiles?: string[]; nonTextFiles?: string[]; error?: string }>
       // 项目相关 API
       openFolderDialog: () => Promise<{ success: boolean; path: string | null; error?: string }>
       loadAppConfig: () => Promise<{ success: boolean; config: AppConfig; error?: string }>
@@ -1070,6 +1069,22 @@ export const generateFlowJson = (workflow: any, nodes: any[], edges: any[]): str
 }
 
 /**
+ * 本次保存要交给主进程的**全部**局部节点文件（一次保存 = 一条快照，含 nodes/*.md）。
+ *
+ * 为什么在工作流保存时一并交出：局部节点也是审核内容（P1-B）。
+ * 「本次保存里删掉的局部节点」必须不在这个列表里——主进程据此把它们从快照里排除，
+ * 通过审核时随 prune 一起从线上删除（期望行为：删节点 + 保存 + 通过 = 文件消失）。
+ */
+export const collectWorkflowLocalNodes = (nodes: any[]): { name: string; content: string }[] =>
+  (nodes || [])
+    .filter((node) => node?.type === 'local' && node?.data?.isLocal)
+    .map((node) => ({
+      name: String(node.data.localNodeName || node.data.label || '').trim(),
+      content: generateLocalNodeMd(node),
+    }))
+    .filter((item) => item.name.length > 0)
+
+/**
  * 保存工作流到文件夹结构
  */
 export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: any[]): Promise<AssetSaveOutcome> => {
@@ -1114,24 +1129,25 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
     const mdContent = generateWorkflowMdContent(workflow, nodes, validEdges)
     const flowJsonContent = generateFlowJson(workflow, nodes, validEdges)
 
-    // 一次保存 = 一次写入入口调用：WORKFLOW.md 与 meta-data/flow.json 进同一条待审快照
-    // （历史上分两次 IPC 会拆成两条不完整快照：md 有节点、flow.json 没变更）
+    // 一次保存 = 一次写入入口调用：WORKFLOW.md + meta-data/flow.json + 局部节点 nodes/*.md
+    // 进同一条待审快照（P1-B）。历史实现里局部节点在入队之后才单独直写线上，
+    // 后果是审核通过时把它们当「草稿里删掉的文件」回退/删除。
     const result = await window.electronAPI!.saveWorkflowAsset(workflow.name, {
       md: mdContent,
       flowJson: flowJsonContent,
+      localNodes: collectWorkflowLocalNodes(nodes),
     })
     if (!result.success) {
       console.error('保存工作流资产失败:', result.error)
       return { success: false, error: result.error }
     }
 
-    // 保存局部节点（运行期数据，不入队）
-    const localNodes = nodes.filter(n => n.type === 'local' && n.data.isLocal)
-    for (const localNode of localNodes) {
-      await saveLocalNodeToWorkflow(workflow.name, localNode)
+    return {
+      success: true,
+      queued: !!result.queued,
+      timestamp: result.timestamp,
+      skippedBinaryFiles: result.skippedBinaryFiles,
     }
-
-    return { success: true, queued: !!result.queued, timestamp: result.timestamp }
   } catch (error) {
     console.error('保存工作流文件夹失败:', error)
     return { success: false, error: String(error) }
@@ -1538,7 +1554,13 @@ export const saveSingleNodeFileToLocal = async (node: any): Promise<AssetSaveOut
   try {
     const mdContent = generateNodeMarkdown(node)
     const result = await window.electronAPI!.saveNodeFile(node.name, mdContent)
-    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
+    return {
+      success: result.success,
+      queued: result.queued,
+      timestamp: result.timestamp,
+      skippedBinaryFiles: result.skippedBinaryFiles,
+      error: result.error,
+    }
   } catch (error) {
     console.error('保存单个节点文件失败:', error)
     return { success: false, error: String(error) }
@@ -2158,7 +2180,13 @@ export const saveKnowledgeRawFile = async (
   if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
   try {
     const result = await window.electronAPI!.saveKnowledgeFile(filepath, rawContent)
-    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
+    return {
+      success: result.success,
+      queued: result.queued,
+      timestamp: result.timestamp,
+      skippedBinaryFiles: result.skippedBinaryFiles,
+      error: result.error,
+    }
   } catch (error) {
     console.error('写入知识文件原文失败:', error)
     return { success: false, error: String(error) }
@@ -3713,7 +3741,13 @@ export const saveSkillDraftToLocal = async (input: SkillDraftInput): Promise<Ass
   try {
     const files = buildSkillAssetFiles(input)
     const result = await window.electronAPI!.saveSkillDirectory(input.name, files)
-    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
+    return {
+      success: result.success,
+      queued: result.queued,
+      timestamp: result.timestamp,
+      skippedBinaryFiles: result.skippedBinaryFiles,
+      error: result.error,
+    }
   } catch (error) {
     console.error('保存技能目录失败:', error)
     return { success: false, error: String(error) }
@@ -3803,49 +3837,76 @@ export const deleteSkillFromLocal = async (name: string): Promise<boolean> => {
   }
 }
 
-// 加载技能资源文件
-export const loadSkillResources = async (
+export interface SkillResourceLoad {
+  // 纳入草稿的资源文件（可安全读成字符串的文本文件）
+  files: any[]
+  // 未纳入草稿的非文本文件（二进制 / 非 UTF-8 文本）：草稿读不了，磁盘原文件不会被写、也不会被删
+  skipped: string[]
+}
+
+// 加载技能资源文件（草稿用）：文本判定全部在主进程完成（isSnapshotTextFile），
+// 渲染进程不再自己判扩展名——否则就又是第二套谓词（P1-A）。
+export const loadSkillResourcesDetailed = async (
   skillName: string,
   resourceType: 'scripts' | 'references' | 'examples'
-): Promise<any[]> => {
+): Promise<SkillResourceLoad> => {
   if (!isElectron()) {
-    // 浏览器环境：从 localStorage 读取
+    // 浏览器环境：从 localStorage 读取（无磁盘文件，全部当作文本）
     try {
       const data = localStorage.getItem(`skill-${skillName}-${resourceType}`)
-      if (!data) return []
-      return JSON.parse(data)
+      if (!data) return { files: [], skipped: [] }
+      return { files: JSON.parse(data), skipped: [] }
     } catch (error) {
       console.error('加载技能资源文件失败:', error)
-      return []
+      return { files: [], skipped: [] }
     }
   }
 
   // Electron 环境
   try {
     const listResult = await window.electronAPI!.listSkillResources(skillName, resourceType)
-    if (!listResult.success || !listResult.files) return []
+    if (!listResult.success || !listResult.files) return { files: [], skipped: [] }
+
+    // 文本判定只能由主进程给（isSnapshotTextFile 要看磁盘内容）。
+    // 拿不到判定结果时宁可一个都不加载，也不能把非文本文件读成字符串后写回（P1-A）
+    if (!Array.isArray(listResult.textFiles)) {
+      console.warn('list-skill-resources 未返回文本判定结果，为避免损坏非文本文件，本次不加载草稿资源')
+      return { files: [], skipped: [...listResult.files] }
+    }
+    const textFiles = listResult.textFiles.filter((f) => listResult.files!.includes(f))
+    const nonText = Array.isArray(listResult.nonTextFiles)
+      ? listResult.nonTextFiles.filter((f) => listResult.files!.includes(f))
+      : listResult.files.filter((f) => !textFiles.includes(f))
 
     const resources: any[] = []
-    for (const fileName of listResult.files) {
-      // 二进制资源（图片/PDF/字体…）不是文本，读成字符串会损坏内容；
-      // 编辑草稿只收文本文件，这里直接不展示（磁盘原文件保持不变，也不会被删，见 P1-1）
-      if (!isSnapshotTextPath(`${resourceType}/${fileName}`)) continue
+    const skipped: string[] = []
+    for (const fileName of textFiles) {
       const contentResult = await window.electronAPI!.loadSkillResource(skillName, resourceType, fileName)
-      if (contentResult.success && contentResult.content) {
+      if (contentResult.success && typeof contentResult.content === 'string') {
         resources.push({
           name: fileName,
           path: `${resourceType}/${fileName}`,
           type: resourceType,
           content: contentResult.content,
         })
+      } else {
+        // 主进程说能读成文本，但读取失败：计入跳过，不静默丢
+        skipped.push(fileName)
       }
     }
-    return resources
+    skipped.push(...nonText)
+    return { files: resources, skipped: [...new Set(skipped)] }
   } catch (error) {
     console.error('加载技能资源文件失败:', error)
-    return []
+    return { files: [], skipped: [] }
   }
 }
+
+// 只读展示用（详情弹窗）：只要文件，不要跳过清单
+export const loadSkillResources = async (
+  skillName: string,
+  resourceType: 'scripts' | 'references' | 'examples'
+): Promise<any[]> => (await loadSkillResourcesDetailed(skillName, resourceType)).files
 
 // 保存技能资源文件
 export const saveSkillResource = async (
@@ -3877,7 +3938,13 @@ export const saveSkillResource = async (
   // Electron 环境
   try {
     const result = await window.electronAPI!.saveSkillResource(skillName, resourceType, fileName, content)
-    return { success: result.success, queued: result.queued, timestamp: result.timestamp, error: result.error }
+    return {
+      success: result.success,
+      queued: result.queued,
+      timestamp: result.timestamp,
+      skippedBinaryFiles: result.skippedBinaryFiles,
+      error: result.error,
+    }
   } catch (error) {
     console.error('保存技能资源文件失败:', error)
     return { success: false, error: String(error) }

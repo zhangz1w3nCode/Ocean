@@ -185,14 +185,17 @@ describe('review-git', () => {
     expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# staged-dirty\n')
   })
 
-  it('alignToBranchHead 放行工作流局部节点（运行期数据直写，不入队）', () => {
+  it('alignToBranchHead 放行工作流局部节点（flow.json 的派生文件）与 instance/', () => {
     const root = tmpRoot()
     fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1'), { recursive: true })
     fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'WORKFLOW.md'), '---\nname: w1\n---\n')
     initReviewGit(root)
-    // 局部节点由编辑会话直写，不属于审核快照：不应阻塞后续入队
+    // 局部节点属于快照（P1-B）但线上副本只由「通过」写入，编辑期不再直写：
+    // 历史遗留的未提交副本不应阻塞该工作流的后续入队
     fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1', 'nodes'), { recursive: true })
     fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'nodes', 'local.md'), '# local\n')
+    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1', 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'instance', 'run.json'), '{}')
     expect(alignToBranchHead(root).success).toBe(true)
   })
 

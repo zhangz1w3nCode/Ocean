@@ -68,4 +68,44 @@ describe('工作流新建会话（编辑器=唯一写入口）', () => {
     // 未通过审核：不进列表
     expect(useWorkflowStore.getState().workflows).toEqual([])
   })
-})
+
+  it('局部节点与主文件同一次提交（P1-B）：payload 带 localNodes，且不再单独调 save-local-node', async () => {
+    const nodes = [
+      { id: 'start-1', type: 'start', position: { x: 200, y: 250 }, data: { label: '开始' } },
+      { id: 'end-1', type: 'end', position: { x: 500, y: 250 }, data: { label: '结束' } },
+      {
+        id: 'local-1',
+        type: 'local',
+        position: { x: 800, y: 250 },
+        data: { label: '局部一', localNodeName: '局部一', isLocal: true, content: '局部节点正文', description: '说明' },
+      },
+    ] as never[]
+    const res = await useWorkflowStore.getState().saveWorkflowData(null, nodes, [], { name: '带局部节点', description: '' })
+    expect(res.success).toBe(true)
+    const saves = calls.filter((c) => c.channel === 'save-workflow-asset')
+    expect(saves).toHaveLength(1)
+    const payload = saves[0].args[1] as { localNodes?: { name: string; content: string }[] }
+    expect(payload.localNodes).toHaveLength(1)
+    expect(payload.localNodes![0].name).toBe('局部一')
+    expect(payload.localNodes![0].content).toContain('局部节点正文')
+    // 入队之后再单独写盘是历史缺陷（通过审核时会被当成「已删除」）：整条保存链路里不允许出现
+    expect(calls.filter((c) => c.channel === 'save-local-node')).toHaveLength(0)
+  })
+
+  it('删掉的局部节点不出现在 payload 里（collectWorkflowLocalNodes 只收当前图里的节点）', async () => {
+    const { collectWorkflowLocalNodes } = await import('../utils/storage')
+    const localNode = {
+      id: 'local-1',
+      type: 'local',
+      position: { x: 200, y: 0 },
+      data: { label: '局部一', localNodeName: '局部一', isLocal: true, content: '正文' },
+    }
+    const withLocal = [localNode] as never[]
+    expect(collectWorkflowLocalNodes(withLocal).map((f) => f.name)).toEqual(['局部一'])
+    // 从图里删掉后不再出现 → 主进程据此把它从快照里排除 → 通过审核时 prune 删除
+    expect(collectWorkflowLocalNodes(withLocal.filter((n: any) => n.id !== 'local-1'))).toEqual([])
+    // 非局部节点不会进 nodes/
+    expect(collectWorkflowLocalNodes([
+      { id: 'process-1', type: 'process', data: { label: '处理', isLocal: false } },
+    ] as never[])).toEqual([])
+  })})
