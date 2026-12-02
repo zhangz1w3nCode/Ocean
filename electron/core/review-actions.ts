@@ -18,6 +18,9 @@ export interface ApproveResult {
   hash?: string
   message?: string
   error?: string
+  // 快照之外「git 未跟踪」的线上文本文件：通过时一律保留（不删），在这里如实回报，
+  // 否则用户会以为它们随通过一起被清理掉了（与 skippedBinaryFiles 同一类提示）
+  skippedPruneFiles?: string[]
 }
 
 export interface RejectResult {
@@ -50,11 +53,15 @@ function approvedContent(content: string, at: string): string {
   return setFrontmatterFields(content, { reviewStatus: 'approved', reviewedAt: at })
 }
 
-// 目录型资产：通过 = 线上与该快照全量一致。快照里没有的「文本文件」从线上删掉（= 编辑器草稿里删掉的），
-// 但运行期目录（workflows 的 instance/）、队列元数据、.git 与二进制文件永不删。
-// 二进制文件本来就不进快照（P1-1），这里删它等于直接丢用户数据。
-function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths: Set<string>): void {
-  if (!fs.existsSync(liveBase)) return
+// 线上目录里「不在快照内」的文本文件（相对资产根的路径）：通过时这些就是删除候选。
+// 跳过运行期目录（workflows 的 instance/）、队列元数据与 .git；二进制/非文本文件永不进候选。
+function listLiveTextFilesOutsideSnapshot(
+  kind: AssetKind,
+  liveBase: string,
+  snapshotRelPaths: Set<string>,
+): string[] {
+  if (!fs.existsSync(liveBase)) return []
+  const out: string[] = []
   const walk = (dir: string): void => {
     for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
       if (item.name === '.review.json' || item.name === '.git') continue
@@ -66,13 +73,55 @@ function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths
       }
       const relPath = path.relative(liveBase, full).split(path.sep).join('/')
       if (snapshotRelPaths.has(relPath)) continue
-      // 唯一判定：扩展名不是已知二进制且内容合法 UTF-8 才删；
+      // 唯一判定：扩展名不是已知二进制且内容合法 UTF-8 才算文本；
       // 扩展名是文本但内容不是合法 UTF-8（GBK 的 .md）同样按二进制处理（不删、也不进快照）
       if (!isSnapshotTextFile(relPath, full)) continue
-      fs.unlinkSync(full)
+      out.push(relPath)
+    }
+  }
+  walk(liveBase)
+  return out.sort()
+}
+
+// 托管分支已跟踪的仓库内路径（git ls-files 命中）。
+// 读不到（仓库不可用）时返回空集：宁可不删也不误删 —— 删错不可逆，漏删可以在下一次通过时补上。
+function trackedRepoPaths(root: string, repoBase: string): Set<string> {
+  const res = runGit(root, ['ls-files', '-z', '--', repoBase])
+  if (res.status !== 0) return new Set()
+  return new Set(String(res.stdout || '').split('\0').filter(Boolean))
+}
+
+// 快照之外的线上文本文件按「git 是否已跟踪」分流：
+// - tracked：确实进过通过流程的资产内容，用户可以删（= 编辑器草稿里删掉了）；
+// - untracked：手写/遗留文件，从未进过任何快照 → 保留，由调用方提示，不静默删。
+function classifyLiveFilesOutsideSnapshot(
+  root: string,
+  kind: AssetKind,
+  liveBase: string,
+  snapshotRelPaths: Set<string>,
+  repoBase: string,
+): { tracked: string[]; untracked: string[] } {
+  const candidates = listLiveTextFilesOutsideSnapshot(kind, liveBase, snapshotRelPaths)
+  if (candidates.length === 0) return { tracked: [], untracked: [] }
+  const tracked = trackedRepoPaths(root, repoBase)
+  const deletable: string[] = []
+  const others: string[] = []
+  for (const relPath of candidates) {
+    if (tracked.has(`${repoBase}/${relPath}`)) deletable.push(relPath)
+    else others.push(relPath)
+  }
+  return { tracked: deletable, untracked: others }
+}
+
+// 空目录清理：只删空目录（有内容一律保留），资产根目录本身不删
+function removeEmptyLiveDirs(kind: AssetKind, liveBase: string): void {
+  const walk = (dir: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name === '.review.json' || item.name === '.git') continue
+      if (kind === 'workflows' && item.name === 'instance') continue
+      if (item.isDirectory()) walk(path.join(dir, item.name))
     }
     if (dir === liveBase) return
-    // 空目录清理：只删空目录（有内容一律保留）
     try {
       if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir)
     } catch {
@@ -80,6 +129,24 @@ function pruneLiveToSnapshot(kind: AssetKind, liveBase: string, snapshotRelPaths
     }
   }
   walk(liveBase)
+}
+
+// 目录型资产：通过 = 线上与该快照全量一致。快照里没有的「文本文件」从线上删掉（= 编辑器草稿里删掉的），
+// 但运行期目录（workflows 的 instance/）、队列元数据、.git 与二进制文件永不删。
+// 二进制文件本来就不进快照（P1-1），这里删它等于直接丢用户数据。
+// 只删「git 已跟踪」的文件：未跟踪的手写/遗留文件不是任何一次通过写进来的，删了就是丢数据，
+// 一律保留并作为 skipped 返回值回报。
+function pruneLiveToSnapshot(
+  root: string,
+  kind: AssetKind,
+  liveBase: string,
+  snapshotRelPaths: Set<string>,
+  repoBase: string,
+): { deleted: string[]; skipped: string[] } {
+  const { tracked, untracked } = classifyLiveFilesOutsideSnapshot(root, kind, liveBase, snapshotRelPaths, repoBase)
+  for (const relPath of tracked) fs.unlinkSync(path.join(liveBase, ...relPath.split('/')))
+  if (tracked.length > 0) removeEmptyLiveDirs(kind, liveBase)
+  return { deleted: tracked, skipped: untracked }
 }
 
 // 通过：快照写 approved → 按相对路径落盘（目录型资产与快照对齐）→ 该资产一条提交 → 删快照
@@ -117,9 +184,9 @@ export function approveEntry(
   const relPaths: string[] = []
   const liveBase = liveAssetBaseDir(root, kind, norm)
   const dirKind = isDirKind(kind)
-  // 目录型资产按资产目录整体提交：git add -A 才能把删除也放进暂存区
   const repoBase = dirKind ? `${kind}/${norm}` : kind
   const snapshotRelPaths = new Set(entry.files.map((file) => file.relPath))
+  const skippedPruneFiles: string[] = []
 
   try {
     for (const file of entry.files) {
@@ -129,12 +196,15 @@ export function approveEntry(
       const target = path.join(liveBase, ...file.relPath.split('/'))
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.writeFileSync(target, content, 'utf-8')
-      if (!dirKind) relPaths.push(`${repoBase}/${file.relPath}`)
+      // 提交范围精确到本次写入的文件：未跟踪的遗留文件不在这份名单里，
+      // 于是不会被 `git add -A <资产目录>` 顺手提交成「已审核内容」
+      relPaths.push(`${repoBase}/${file.relPath}`)
     }
-    // 目录型资产：快照是资产全量镜像，线上多出来的文件即已删除
+    // 目录型资产：快照是资产全量镜像，线上多出来的已跟踪文件即已删除（删除也进暂存区）
     if (dirKind) {
-      pruneLiveToSnapshot(kind, liveBase, snapshotRelPaths)
-      relPaths.push(repoBase)
+      const pruned = pruneLiveToSnapshot(root, kind, liveBase, snapshotRelPaths, repoBase)
+      relPaths.push(...pruned.deleted.map((relPath) => `${repoBase}/${relPath}`))
+      skippedPruneFiles.push(...pruned.skipped)
     }
     // 知识通过后按「线上全部知识」重算全局索引（设计：INDEX.md 的再生成放在审核通过时）。
     // 只在 INDEX.md 已存在时重算，避免凭空创建用户没启用的索引文件。
@@ -158,7 +228,12 @@ export function approveEntry(
   }
 
   removeEntry(root, kind, norm, ts)
-  return { success: true, hash: commit.hash, message }
+  return {
+    success: true,
+    hash: commit.hash,
+    message,
+    ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
+  }
 }
 
 // 线上全部知识（排除 INDEX.md），供 INDEX.md 重算使用；线上即已通过，不再看 status
@@ -190,18 +265,27 @@ function collectLiveKnowledgeEntries(root: string): Array<{ name: string; catego
 // 审核详情：快照内容与线上当前内容逐文件配对，供审核页 diff。
 // 线上存在但不在快照内的二进制文件单独列出（标注「二进制文件（不参与 diff）」）：
 // 它们不进快照、不参与 diff，也不会在通过时被改写（P1-1）。
+// skippedPruneFiles：快照之外的线上文本文件里「git 未跟踪」的部分——通过时会保留（不删），
+// 审核页用一行说明告知用户，避免用户以为它们会被一起清理。
 export function getEntryDetail(
   root: string,
   kind: AssetKind,
   name: string,
   ts: string,
-): { success: boolean; error?: string; files?: ReviewDetailFile[]; binaryFiles?: string[] } {
+): {
+  success: boolean
+  error?: string
+  files?: ReviewDetailFile[]
+  binaryFiles?: string[]
+  skippedPruneFiles?: string[]
+} {
   const norm = normalizeAssetName(name)
   if (!norm) return { success: false, error: `非法资产名: ${name}` }
   const entry = readEntry(root, kind, norm, ts)
   if (!entry) return { success: false, error: '待审条目不存在' }
 
   const liveBase = liveAssetBaseDir(root, kind, norm)
+  const snapshotRelPaths = new Set(entry.files.map((f) => f.relPath))
   const files = entry.files.map((file) => {
     const livePath = path.join(liveBase, ...file.relPath.split('/'))
     return {
@@ -213,7 +297,17 @@ export function getEntryDetail(
     }
   })
 
-  return { success: true, files, binaryFiles: listBinaryLiveFiles(kind, liveBase, new Set(entry.files.map((f) => f.relPath))) }
+  // 与通过时的 prune 同一份判定：未跟踪 → 保留，已跟踪 → 会被删除（不在这里报）
+  const skippedPruneFiles = isDirKind(kind)
+    ? classifyLiveFilesOutsideSnapshot(root, kind, liveBase, snapshotRelPaths, `${kind}/${norm}`).untracked
+    : []
+
+  return {
+    success: true,
+    files,
+    binaryFiles: listBinaryLiveFiles(kind, liveBase, snapshotRelPaths),
+    ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
+  }
 }
 
 // 线上资产目录内被排除在 diff 之外的二进制文件（只对目录型资产有意义）

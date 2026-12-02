@@ -596,6 +596,8 @@ export interface ReviewDetail {
   files: ReviewFileDiff[]
   // 二进制文件（不参与 diff）：进不了快照，通过时也不会被改写/删除
   binaryFiles: string[]
+  // 快照之外「git 未跟踪」的线上文本文件：通过时保留（不删），只给用户一行说明
+  skippedPruneFiles: string[]
 }
 
 export interface ReviewGitStatus {

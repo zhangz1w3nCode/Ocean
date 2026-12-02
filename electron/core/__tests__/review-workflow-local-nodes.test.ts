@@ -4,7 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { initReviewGit } from '../review-git'
-import { approveEntry } from '../review-actions'
+import { approveEntry, getEntryDetail } from '../review-actions'
 import { listQueue, readEntry } from '../review-queue'
 import { buildWorkflowAssetFiles, saveWorkflowAssetFromDesktop, writeLocalNodeDirect } from '../../source/desktop/workflowAssetSave'
 import * as wf from '../workflow'
@@ -302,6 +302,121 @@ describe('P1-B CLI：local-node CRUD 走草稿，save 时并入快照', () => {
   })
 })
 
+describe('第二轮编辑不丢上一轮已通过的局部节点（草稿播种线上 nodes/ + prune 只删已跟踪文件）', () => {
+  // 复现：第一轮通过 局部B；第二轮只新建 局部C。
+  // 旧行为：ensureDraft 只从线上 flow.json 派生草稿，不搬 nodes/*.md → 快照里没有 局部B →
+  // saveAsset 的 replaceScopes(['nodes']) 让 nodes/ 以本次载荷为权威 → prune 把 B 当「草稿里删掉了」删掉。
+  it('第一轮通过 局部B、第二轮只加 局部C：B 仍在线上，commit 里没有 D 局部B', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean'), { recursive: true })
+    expect(initReviewGit(root).success).toBe(true)
+    const nodesDir = path.join(root, '.ocean', 'workflows', 'w1', 'nodes')
+
+    wf.create(root, 'w1')
+    wf.createLocalNode(root, 'w1', '局部B', '# 局部B\n\nB v1\n')
+    const first = wf.save(root, 'w1')
+    expect(approveEntry(root, 'workflows', 'w1', first.timestamp!).success).toBe(true)
+    expect(fs.readFileSync(path.join(nodesDir, '局部B.md'), 'utf-8')).toBe('# 局部B\n\nB v1\n')
+
+    // 第二轮：只新建 局部C —— ensureDraft 从线上派生草稿时要把线上 nodes/ 播种进来
+    wf.createLocalNode(root, 'w1', '局部C', '# 局部C\n\nC v1\n')
+    expect(fs.readFileSync(path.join(workflowDraftLocalNodesDir(root, 'w1'), '局部B.md'), 'utf-8'))
+      .toBe('# 局部B\n\nB v1\n')
+
+    const second = wf.save(root, 'w1')
+    expect(readEntry(root, 'workflows', 'w1', second.timestamp!)!.files.map((f) => f.relPath).sort())
+      .toEqual(['WORKFLOW.md', 'meta-data/flow.json', 'nodes/局部B.md', 'nodes/局部C.md'].sort())
+
+    expect(approveEntry(root, 'workflows', 'w1', second.timestamp!).success).toBe(true)
+    expect(fs.readFileSync(path.join(nodesDir, '局部B.md'), 'utf-8')).toBe('# 局部B\n\nB v1\n')
+    expect(fs.readFileSync(path.join(nodesDir, '局部C.md'), 'utf-8')).toBe('# 局部C\n\nC v1\n')
+    const names = gitNames(root)
+    expect(names).not.toContain('D\tworkflows/w1/nodes/局部B.md')
+    expect(names).toContain('A\tworkflows/w1/nodes/局部C.md')
+  })
+
+  it('草稿里已有同名 nodes 文件时不覆盖草稿内容（草稿优先）', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean'), { recursive: true })
+    expect(initReviewGit(root).success).toBe(true)
+    const nodesDir = path.join(root, '.ocean', 'workflows', 'w1', 'nodes')
+
+    wf.create(root, 'w1')
+    wf.createLocalNode(root, 'w1', '局部B', '线上 v1\n')
+    const first = wf.save(root, 'w1')
+    expect(approveEntry(root, 'workflows', 'w1', first.timestamp!).success).toBe(true)
+
+    // 模拟编辑会话：草稿里已经有用户正在编辑的版本
+    const draftDir = workflowDraftLocalNodesDir(root, 'w1')
+    fs.mkdirSync(draftDir, { recursive: true })
+    fs.writeFileSync(path.join(draftDir, '局部B.md'), '草稿 v2\n', 'utf-8')
+
+    // 任一编辑动作都会 ensureDraft（派生草稿 + 播种）→ 不能覆盖草稿里的 局部B
+    wf.createLocalNode(root, 'w1', '局部C', 'c\n')
+    expect(fs.readFileSync(path.join(draftDir, '局部B.md'), 'utf-8')).toBe('草稿 v2\n')
+
+    const second = wf.save(root, 'w1')
+    const entry = readEntry(root, 'workflows', 'w1', second.timestamp!)!
+    expect(entry.files.find((f) => f.relPath === 'nodes/局部B.md')!.content).toBe('草稿 v2\n')
+    expect(approveEntry(root, 'workflows', 'w1', second.timestamp!).success).toBe(true)
+    expect(fs.readFileSync(path.join(nodesDir, '局部B.md'), 'utf-8')).toBe('草稿 v2\n')
+  })
+
+  it('已跟踪的局部节点在草稿里删掉：通过后仍从线上删除并留下 D（删除功能不回归）', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean'), { recursive: true })
+    expect(initReviewGit(root).success).toBe(true)
+    const nodesDir = path.join(root, '.ocean', 'workflows', 'w1', 'nodes')
+
+    wf.create(root, 'w1')
+    wf.createLocalNode(root, 'w1', '局部B', 'b\n')
+    wf.createLocalNode(root, 'w1', '局部C', 'c\n')
+    const first = wf.save(root, 'w1')
+    expect(approveEntry(root, 'workflows', 'w1', first.timestamp!).success).toBe(true)
+    expect(fs.existsSync(path.join(nodesDir, '局部B.md'))).toBe(true)
+
+    wf.delLocalNode(root, 'w1', '局部B')
+    const second = wf.save(root, 'w1')
+    expect(readEntry(root, 'workflows', 'w1', second.timestamp!)!.files.map((f) => f.relPath).sort())
+      .toEqual(['WORKFLOW.md', 'meta-data/flow.json', 'nodes/局部C.md'])
+    expect(approveEntry(root, 'workflows', 'w1', second.timestamp!).success).toBe(true)
+    expect(fs.existsSync(path.join(nodesDir, '局部B.md'))).toBe(false)
+    expect(fs.existsSync(path.join(nodesDir, '局部C.md'))).toBe(true)
+    expect(gitNames(root)).toContain('D\tworkflows/w1/nodes/局部B.md')
+  })
+
+  it('线上未跟踪的手写节点文件通过时保留，并作为 skippedPruneFiles 返回', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean'), { recursive: true })
+    expect(initReviewGit(root).success).toBe(true)
+    const nodesDir = path.join(root, '.ocean', 'workflows', 'w1', 'nodes')
+
+    wf.create(root, 'w1')
+    wf.createLocalNode(root, 'w1', '局部B', 'b\n')
+    const first = wf.save(root, 'w1')
+    expect(approveEntry(root, 'workflows', 'w1', first.timestamp!).success).toBe(true)
+
+    // 快照排队之后，用户往线上 nodes/ 手写了一个从未进过任何快照的文件（git 里未跟踪）
+    wf.createLocalNode(root, 'w1', '局部C', 'c\n')
+    const second = wf.save(root, 'w1')
+    const leftover = path.join(nodesDir, '遗留.md')
+    fs.writeFileSync(leftover, '# 手写遗留\n', 'utf-8')
+
+    // 审核详情先给出「这条不会被删」的说明（桌面审核页那一行）
+    const detail = getEntryDetail(root, 'workflows', 'w1', second.timestamp!)
+    expect(detail.skippedPruneFiles).toEqual(['nodes/遗留.md'])
+
+    const approved = approveEntry(root, 'workflows', 'w1', second.timestamp!)
+    expect(approved.success).toBe(true)
+    expect(approved.skippedPruneFiles).toEqual(['nodes/遗留.md'])
+    expect(fs.readFileSync(leftover, 'utf-8')).toBe('# 手写遗留\n')
+    // 未审核的内容不进这条提交（prune 不删它，也不替用户提交它）
+    expect(gitNames(root)).not.toContain('A\tworkflows/w1/nodes/遗留.md')
+    // 已跟踪的节点照旧在线上
+    expect(fs.readFileSync(path.join(nodesDir, '局部B.md'), 'utf-8')).toBe('b\n')
+  })
+})
+
 describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
   const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
   const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
@@ -360,5 +475,36 @@ describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
       'workflows/w1/meta-data/flow.json',
       'workflows/w1/nodes/局部一.md',
     ].sort())
+  })
+
+  it.skipIf(!CLI_EXISTS)('第二轮只加 局部C：第一轮的 局部B 仍在；未跟踪的遗留文件保留并在 approve 输出里提示', () => {
+    expect(run(['review', 'init']).code).toBe(0)
+    expect(run(['workflow', 'create', 'w1']).code).toBe(0)
+    expect(run(['workflow', 'local-node', 'create', 'w1', '局部B', '--content', 'B v1']).code).toBe(0)
+    const firstSaved = run(['workflow', 'save', 'w1'])
+    expect(firstSaved.code, firstSaved.stderr).toBe(0)
+    const firstPending = JSON.parse(run(['review', 'list', '--json']).stdout)
+    expect(run(['review', 'approve', 'workflows', 'w1', firstPending[0].timestamp]).code).toBe(0)
+
+    // 第二轮：只新建 局部C
+    expect(run(['workflow', 'local-node', 'create', 'w1', '局部C', '--content', 'C v1']).code).toBe(0)
+    const secondSaved = run(['workflow', 'save', 'w1'])
+    expect(secondSaved.code, secondSaved.stderr).toBe(0)
+    const pending = JSON.parse(run(['review', 'list', '--json']).stdout)
+    expect(pending).toHaveLength(1)
+    const shown = JSON.parse(run(['review', 'show', 'workflows', 'w1', pending[0].timestamp, '--json']).stdout)
+    expect(shown.files.map((f: any) => f.relPath).sort())
+      .toEqual(['WORKFLOW.md', 'meta-data/flow.json', 'nodes/局部B.md', 'nodes/局部C.md'].sort())
+
+    // 排队之后用户手写了一个未跟踪文件：通过时保留，并给出一行提示
+    const leftover = path.join(proj, '.ocean', 'workflows', 'w1', 'nodes', '遗留.md')
+    fs.writeFileSync(leftover, '# 手写遗留\n', 'utf-8')
+    const approved = run(['review', 'approve', 'workflows', 'w1', pending[0].timestamp])
+    expect(approved.code, approved.stderr).toBe(0)
+    expect(approved.stdout).toContain('提示:')
+    expect(approved.stdout).toContain('nodes/遗留.md')
+    expect(fs.readFileSync(leftover, 'utf-8')).toBe('# 手写遗留\n')
+    expect(fs.readFileSync(path.join(proj, '.ocean', 'workflows', 'w1', 'nodes', '局部B.md'), 'utf-8'))
+      .toBe('B v1')
   })
 })

@@ -85,7 +85,7 @@ declare global {
       reviewGitBranchSet: (branch: string) => Promise<{ success: boolean; error?: string }>
       reviewGitLegacyRemove: () => Promise<{ success: boolean; error?: string }>
       reviewList: () => Promise<{ success: boolean; pending?: ReviewEntry[]; rejected?: ReviewEntry[]; approved?: ReviewCommitEntry[]; error?: string }>
-      reviewDetail: (kind: AssetKind, name: string, timestamp: string) => Promise<{ success: boolean; entry?: ReviewEntry | null; files?: ReviewFileDiff[]; binaryFiles?: string[]; error?: string }>
+      reviewDetail: (kind: AssetKind, name: string, timestamp: string) => Promise<{ success: boolean; entry?: ReviewEntry | null; files?: ReviewFileDiff[]; binaryFiles?: string[]; skippedPruneFiles?: string[]; error?: string }>
       reviewApprove: (kind: AssetKind, name: string, timestamp: string, message?: string) => Promise<{ success: boolean; hash?: string; message?: string; error?: string }>
       reviewReject: (kind: AssetKind, name: string, timestamp: string, reason: string) => Promise<{ success: boolean; error?: string }>
       reviewLlmOptions: () => Promise<{ success: boolean; piProviders?: ReviewLlmProvider[]; error?: string }>
@@ -2304,21 +2304,23 @@ export const loadReviewList = async (): Promise<ReviewLists> => {
 }
 
 // 审核详情：快照与线上内容的逐文件配对 + 线上被排除在 diff 外的二进制文件
+// + 快照之外未跟踪的线上文件（通过时保留，只给一行说明）
 export const loadReviewDetail = async (
   kind: AssetKind,
   name: string,
   timestamp: string,
 ): Promise<ReviewDetail> => {
-  if (!isElectron()) return { files: [], binaryFiles: [] }
+  if (!isElectron()) return { files: [], binaryFiles: [], skippedPruneFiles: [] }
   try {
     const result = await window.electronAPI!.reviewDetail(kind, name, timestamp)
     return {
       files: result.success && result.files ? result.files : [],
       binaryFiles: result.success && result.binaryFiles ? result.binaryFiles : [],
+      skippedPruneFiles: result.success && result.skippedPruneFiles ? result.skippedPruneFiles : [],
     }
   } catch (error) {
     console.error('读取审核详情失败:', error)
-    return { files: [], binaryFiles: [] }
+    return { files: [], binaryFiles: [], skippedPruneFiles: [] }
   }
 }
 

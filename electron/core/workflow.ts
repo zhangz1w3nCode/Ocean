@@ -16,6 +16,7 @@ import {
   renameDraft,
   renameDraftLocalNodes,
   requireWorkflowName,
+  seedDraftLocalNodes,
   workflowDraftLocalNodesDir,
   workflowDraftPath,
   workflowHeadCommit,
@@ -115,6 +116,10 @@ function ensureDraft(root: string, name: string): WorkflowDraft {
   }
   if (typeof flow.name !== 'string' || !flow.name.trim()) flow.name = wfName
   const draft = newDraft(root, wfName, flow)
+  // 托管态：nodes/ 的唯一权威是草稿（saveAsset 的 replaceScopes），派生草稿时必须把线上
+  // 已通过的 nodes/*.md 播种进来；否则本轮没碰过的节点会被当成「草稿里删掉了」prune 掉。
+  // 未托管态不播种：save 时 collectLocalNodeFiles 直接读线上 nodes/，草稿副本只会变成陈旧数据。
+  if (isManaged(root)) seedDraftLocalNodes(root, wfName, localNodesDir(root, wfName))
   writeDraft(root, draft)
   return draft
 }
@@ -943,7 +948,9 @@ export function delLocalNode(root: string, wfName: string, nodeName: string): vo
   const managed = isManaged(root)
   // 托管：删除必须能随 workflow save 生效，所以草稿图先就位（derive 自线上已通过版本）
   if (managed) ensureDraft(root, wf)
-  if (hadDraftFile) fs.unlinkSync(draftPath)
+  // 顺序很关键：ensureDraft 会把线上 nodes/ 播种进草稿（草稿优先），所以这里总按
+  // 「删掉草稿里的这一份」处理——否则刚播种出来的节点文件会跟着进快照，删除就失效了。
+  fs.rmSync(draftPath, { force: true })
   if (inFlow) removeLocalNodeFromFlow(root, wf, name)
   // 未托管：保持「立即生效」，直接删线上文件；
   // 托管：不动线上（快照里少掉这个文件 → 通过时 pruneLiveToSnapshot 删除并提交 D）

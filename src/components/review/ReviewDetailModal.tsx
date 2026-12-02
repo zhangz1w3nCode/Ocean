@@ -41,6 +41,19 @@ export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
   )
 }
 
+/** 快照之外的未跟踪文件：通过时保留（不删），只给一行说明，不新建 UI */
+export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
+  if (files.length === 0) return null
+  return (
+    <div className="mb-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
+      <span className="text-xs text-macos-text-secondary">
+        {files.length} 个未跟踪文件不在快照内，通过时保留（不删除）：
+      </span>
+      <span className="text-xs text-macos-text-tertiary font-mono">{files.join('、')}</span>
+    </div>
+  )
+}
+
 /** 审核详情：逐文件 diff（与旧知识审核弹窗一致的 react-diff-viewer-continued） */
 export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   isOpen,
@@ -51,6 +64,8 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
 }) => {
   const [files, setFiles] = useState<ReviewFileDiff[]>([])
   const [binaryFiles, setBinaryFiles] = useState<string[]>([])
+  // 快照之外未跟踪的线上文件：通过时保留（不删），只给一行说明
+  const [keptFiles, setKeptFiles] = useState<string[]>([])
   const [activePath, setActivePath] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [approving, setApproving] = useState(false)
@@ -61,11 +76,13 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
     setLoading(true)
     setFiles([])
     setBinaryFiles([])
+    setKeptFiles([])
     loadReviewDetail(entry.kind, entry.name, entry.timestamp)
       .then((loaded) => {
         if (cancelled) return
         setFiles(loaded.files)
         setBinaryFiles(loaded.binaryFiles)
+        setKeptFiles(loaded.skippedPruneFiles)
         setActivePath(loaded.files[0]?.path || '')
       })
       .finally(() => {
@@ -174,6 +191,9 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
 
       {/* 二进制文件：不进快照、不参与 diff，通过时也不会被改写或删除 */}
       <BinaryFilesNote files={binaryFiles} />
+
+      {/* 未跟踪的线上文件：不在快照内，通过时保留（只删 git 里已跟踪的文件） */}
+      <KeptFilesNote files={keptFiles} />
 
       {/* diff 区域 */}
       <div className="flex flex-col">

@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { ReviewSidebar } from './ReviewSidebar'
 import { ReviewCard, ReviewCommitCard } from './ReviewCard'
-import { BinaryFilesNote, ReviewDetailModal } from './ReviewDetailModal'
+import { BinaryFilesNote, KeptFilesNote, ReviewDetailModal } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
@@ -67,5 +67,12 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(note).toContain('docs/manual.pdf')
     // 没有二进制文件时不渲染占位
     expect(renderToString(createElement(BinaryFilesNote, { files: [] }))).toBe('')
+  })
+
+  it('未跟踪文件提示：说明「通过时保留（不删除）」并列出路径', () => {
+    const note = renderToString(createElement(KeptFilesNote, { files: ['nodes/遗留.md'] }))
+    expect(note).toContain('通过时保留（不删除）')
+    expect(note).toContain('nodes/遗留.md')
+    expect(renderToString(createElement(KeptFilesNote, { files: [] }))).toBe('')
   })
 })

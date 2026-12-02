@@ -3018,6 +3018,8 @@ ipcMain.handle('review-detail', (_, kind, name, timestamp) => {
       files: detail.files,
       // 线上被排除在 diff 之外的二进制文件（审核页标注「不参与 diff」）
       binaryFiles: detail.binaryFiles || [],
+      // 快照之外未跟踪的线上文件：通过时保留（不删），审核页只给一行说明
+      skippedPruneFiles: detail.skippedPruneFiles || [],
     }
   } catch (error) {
     console.error('读取审核详情失败:', error)

@@ -115,11 +115,26 @@ export function handleReview(root: string, args: Args): void {
       const force = args.flags.force === true
       const res = approveEntry(root, kind, name, timestamp, { message, force })
       if (!res.success) throw new Error(res.error || '审核通过失败')
+      // 快照之外未跟踪的文件一律保留（不删）；不说出来用户会以为它们被一起清理掉了
+      const keptFiles = Array.isArray(res.skippedPruneFiles) ? res.skippedPruneFiles : []
+      const keptNote = keptFiles.length > 0
+        ? `${keptFiles.length} 个未跟踪文件不在快照内，已保留（未删除、未提交）: ${keptFiles.join(', ')}`
+        : ''
       if (json) {
-        printJson({ action: 'approved', kind, name, timestamp, hash: res.hash || null, message: res.message })
+        if (keptNote) process.stderr.write(`提示: ${keptNote}\n`)
+        printJson({
+          action: 'approved',
+          kind,
+          name,
+          timestamp,
+          hash: res.hash || null,
+          message: res.message,
+          ...(keptFiles.length > 0 ? { skippedPruneFiles: keptFiles } : {}),
+        })
         break
       }
       printAction('approved', { hash: res.hash || '-', message: res.message || '-' })
+      if (keptNote) rawOut(`提示: ${keptNote}`)
       break
     }
 
