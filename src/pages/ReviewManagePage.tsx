@@ -40,9 +40,9 @@ const STATUS_LABELS: Record<ReviewStatusFilter, string> = {
   approved: '已通过',
 }
 
-// 待审条数写进下拉项文本（不在控件上加额外角标）
-const buildStatusOptions = (pendingCount: number): { value: string; label: string }[] => [
-  { value: 'pending', label: pendingCount > 0 ? `${STATUS_LABELS.pending}（${pendingCount}）` : STATUS_LABELS.pending },
+// 状态筛选文案固定，不带数量：数量会随实时刷新跳动，筛选器只承担“选哪个状态”的职责
+const buildStatusOptions = (): { value: string; label: string }[] => [
+  { value: 'pending', label: STATUS_LABELS.pending },
   { value: 'rejected', label: STATUS_LABELS.rejected },
   { value: 'approved', label: STATUS_LABELS.approved },
 ]
@@ -167,7 +167,7 @@ export const ReviewManagePage: FC = () => {
         />
         <Dropdown
           value={statusFilter}
-          options={buildStatusOptions(pending.length)}
+          options={buildStatusOptions()}
           onChange={(v) => setStatusFilter(v as ReviewStatusFilter)}
           className="w-32"
         />
@@ -199,7 +199,7 @@ export const ReviewManagePage: FC = () => {
       </div>
 
       {/* 页面内容 */}
-      <div className="flex-1 p-6 pt-0 overflow-y-auto">
+      <div className="flex-1 px-6 pb-6 pt-4 overflow-y-auto">
         {statusFilter === 'pending' && status.pendingCommits > 0 && (
           <div className="max-w-6xl mx-auto mb-3 flex items-start gap-1.5 text-xs text-amber-600">
             <AlertCircle size={14} className="mt-0.5 shrink-0" />

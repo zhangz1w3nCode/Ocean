@@ -25,7 +25,7 @@ export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
     <Card className="p-4 h-full flex flex-col" hoverable={!!onClick} onClick={onClick}>
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${kindTone[entry.kind]}`}>
+          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${kindTone[entry.kind]}`}>
             {REVIEW_KIND_LABELS[entry.kind]}
           </span>
           <h3 className="text-sm font-medium text-macos-text truncate" title={entry.name}>
@@ -73,14 +73,14 @@ export const ReviewCommitCard: FC<ReviewCommitCardProps> = ({ commit }) => (
   <Card className="p-4 h-full flex flex-col" hoverable={false}>
     <div className="flex items-start justify-between gap-2 mb-2">
       <div className="flex items-center gap-2 min-w-0">
-        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ${kindTone[commit.kind]}`}>
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${kindTone[commit.kind]}`}>
           {REVIEW_KIND_LABELS[commit.kind]}
         </span>
         <h3 className="text-sm font-medium text-macos-text truncate" title={commit.name}>
           {commit.name}
         </h3>
       </div>
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs bg-gray-100 text-gray-600">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs whitespace-nowrap shrink-0 bg-gray-100 text-gray-600">
         <ShieldCheck size={12} />
         已通过
       </span>
