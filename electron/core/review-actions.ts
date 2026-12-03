@@ -11,6 +11,7 @@ import {
 import { commitPaths, managedStateDetail, runGit } from './review-git'
 import { newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { setFrontmatterFields } from './review-frontmatter'
+import { type DiffFileResult, diffReviewFiles } from './review-diff'
 import { generateKnowledgeIndex } from './knowledge-index'
 
 export interface ApproveResult {
@@ -308,6 +309,39 @@ export function getEntryDetail(
     binaryFiles: listBinaryLiveFiles(kind, liveBase, snapshotRelPaths),
     ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
   }
+}
+
+export type ReviewEntryDiffFile = DiffFileResult
+
+export interface ReviewEntryDiffResult {
+  success: boolean
+  error?: string
+  // 有条目被剥过审核字段时的提示（与 diff 正文分开，由调用方单独一行输出）
+  note?: string
+  files: ReviewEntryDiffFile[]
+}
+
+// 待审快照 vs 线上已通过版本的逐文件 diff（CLI `ocean review diff` / `show --diff` 的数据源）。
+// 取数在 getEntryDetail（线上内容 + 快照内容），比较在 review-diff 的纯函数里，桌面端与本函数同一口径。
+export function reviewEntryDiff(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  ts: string,
+  opts?: { context?: number },
+): ReviewEntryDiffResult {
+  const detail = getEntryDetail(root, kind, name, ts)
+  if (!detail.success) return { success: false, error: detail.error, files: [] }
+  const res = diffReviewFiles(
+    (detail.files ?? []).map((file) => ({
+      relPath: file.path,
+      before: file.liveContent,
+      after: file.snapshotContent,
+      binary: file.binary,
+    })),
+    opts,
+  )
+  return { success: true, files: res.files, ...(res.note ? { note: res.note } : {}) }
 }
 
 // 线上资产目录内被排除在 diff 之外的二进制文件（只对目录型资产有意义）

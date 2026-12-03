@@ -250,7 +250,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   resource    资源 CRUD
   agent       智能体 CRUD
   skill       技能 CRUD
-  review      资产审核队列与本地托管
+  review      资产审核队列与本地托管（list | show [--diff] | diff | approve | reject）
   task        任务库 CRUD
   config      配置管理
 
@@ -833,12 +833,17 @@ flag:
 
 子命令:
   list    列出待审/已拒绝/已通过（已通过来自 git log）
-  show    查看某条待审的文件与主文件内容
+  show    查看某条待审的文件与主文件内容（--diff 追加逐文件对比）
+  diff    待审快照 vs 线上已通过版本的逐文件 unified diff
   approve 通过：落盘 + 该资产一条提交 + 删除队列快照
   reject  拒绝：原因必填，只改队列快照，不动线上与 git
   status  托管状态（是否托管、分支、待审数、未提交变更数）
   init    开启托管：git init + 白名单 .gitignore + 现有资产基线提交
   branch  切换托管分支（不存在则新建，保留历史）
+
+用法:
+  ocean review diff <type> <name> <timestamp> [--context N] [--json]
+  ocean review show <type> <name> <timestamp> [--diff]
 
 flag:
   --status pending|approved|rejected   list 的状态筛选（默认 pending）
@@ -846,8 +851,14 @@ flag:
   --message <text>                     approve 的自定义提交信息
   --force                              approve 时允许用旧快照覆盖更新的待审快照（默认拒绝）
   --reason <text>                      reject 的拒绝原因（必填）
-  --json                               JSON 格式输出
+  --diff                               show 时追加逐文件 diff（与 review diff 同一份输出）
+  --context N                          diff / show --diff 的上下文行数（默认 3）
+  --json                               JSON 格式输出（show --json --diff 时 diff 作为 JSON 字段）
   --root <path>                        覆盖项目根目录
+
+diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段不参与对比
+（stdout 不出现它们，被剔过时在 stderr 提示一行）。二进制文件只标记、不产 diff；
+新建资产（线上没有该文件）按空内容对比；无可见差异时输出「无内容变化」。
 
 资产写入一律入队，没有直写逃生口；托管开启时 delete 子命令不可用。`)
       break

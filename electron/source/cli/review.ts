@@ -4,7 +4,13 @@
 import { ASSET_KINDS, type AssetKind, isAssetKind } from '../../core/review-paths'
 import type { ReviewStatus } from '../../core/review-queue'
 import { listQueue, readEntry } from '../../core/review-queue'
-import { approveEntry, listApproved, rejectEntry } from '../../core/review-actions'
+import {
+  approveEntry,
+  listApproved,
+  rejectEntry,
+  reviewEntryDiff,
+  type ReviewEntryDiffResult,
+} from '../../core/review-actions'
 import { gitStatus, initReviewGit, readReviewConfig, setBranch } from '../../core/review-git'
 import { UsageError, out, printAction, printDataTable, printJson, rawOut } from './common'
 
@@ -35,6 +41,52 @@ function requirePositional(args: Args, index: number, name: string, usage: strin
   const value = args.positional[index]
   if (!value) throw new UsageError(`缺少参数 ${name}：${usage}`)
   return value
+}
+
+// 开关型 flag：跟了值就是误用（避免 `--diff xxx` 被静默当成开启）
+function switchFlag(key: string, args: Args): boolean {
+  const value = args.flags[key]
+  if (typeof value === 'string') throw new UsageError(`--${key} 是开关，不接受值`)
+  return value === true
+}
+
+// diff 上下文行数：缺省 3，与标准 unified diff 一致
+const DEFAULT_DIFF_CONTEXT = 3
+
+function contextFlag(args: Args): number {
+  const raw = strFlag('context', args)
+  if (raw === undefined) return DEFAULT_DIFF_CONTEXT
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) throw new UsageError('--context 需要非负整数（如 --context 3）')
+  return Number(trimmed)
+}
+
+// 待审 vs 线上：文本输出（多文件按 === <relPath> === 分节）。
+// review diff 与 review show --diff 共用这一份，不搞两套输出。
+function printEntryDiff(res: ReviewEntryDiffResult): void {
+  // 提示单独走 stderr：不污染可管道的 diff 正文
+  if (res.note) process.stderr.write(`提示: ${res.note}\n`)
+  const changed = res.files.filter((file) => !file.binary && file.diff)
+  const binaries = res.files.filter((file) => file.binary).map((file) => file.relPath)
+
+  if (changed.length === 0) {
+    rawOut(res.note ? '无内容变化（仅审核字段变化）' : '无内容变化')
+  } else {
+    // 单文件资产不节头：省掉一层噪音，直接给标准 unified diff
+    const multi = res.files.length > 1
+    changed.forEach((file, index) => {
+      if (multi) {
+        if (index > 0) rawOut('')
+        rawOut(`=== ${file.relPath} ===`)
+      }
+      rawOut(file.diff.replace(/\n$/, ''))
+    })
+  }
+
+  if (binaries.length > 0) {
+    if (changed.length > 0) rawOut('')
+    rawOut(`二进制文件（不参与 diff）: ${binaries.join(', ')}`)
+  }
 }
 
 export function handleReview(root: string, args: Args): void {
@@ -79,13 +131,21 @@ export function handleReview(root: string, args: Args): void {
     }
 
     case 'show': {
-      const kind = kindArg(args.positional[0], 'ocean review show <type> <name> <timestamp>')
-      const name = requirePositional(args, 1, '<name>', 'ocean review show <type> <name> <timestamp>')
-      const timestamp = requirePositional(args, 2, '<timestamp>', 'ocean review show <type> <name> <timestamp>')
+      const usage = 'ocean review show <type> <name> <timestamp> [--diff]'
+      const kind = kindArg(args.positional[0], usage)
+      const name = requirePositional(args, 1, '<name>', usage)
+      const timestamp = requirePositional(args, 2, '<timestamp>', usage)
+      // --diff：在同一份字段表后面追加与 `review diff` 完全相同的对比输出
+      const withDiff = switchFlag('diff', args)
+      // 无论是否 --diff 都校验 --context，避免「给了非法值却没报错」的不一致
+      const context = contextFlag(args)
       const entry = readEntry(root, kind, name, timestamp)
       if (!entry) throw new Error(`待审条目不存在: ${kind}/${name}/${timestamp}`)
+      const diff = withDiff ? reviewEntryDiff(root, kind, name, timestamp, { context }) : null
+      if (diff && !diff.success) throw new Error(diff.error || '生成 diff 失败')
       if (json) {
-        printJson(entry)
+        // --json 下 diff 作为 JSON 的一个字段（而不是追加文本），保证 stdout 仍是合法 JSON
+        printJson(diff ? { ...entry, diff } : entry)
         break
       }
       printDataTable(['字段', '值'], [
@@ -103,6 +163,26 @@ export function handleReview(root: string, args: Args): void {
         rawOut('')
         out(primary.content)
       }
+      if (diff) {
+        rawOut('')
+        printEntryDiff(diff)
+      }
+      break
+    }
+
+    case 'diff': {
+      const usage = 'ocean review diff <type> <name> <timestamp> [--context N] [--json]'
+      const kind = kindArg(args.positional[0], usage)
+      const name = requirePositional(args, 1, '<name>', usage)
+      const timestamp = requirePositional(args, 2, '<timestamp>', usage)
+      const context = contextFlag(args)
+      const res = reviewEntryDiff(root, kind, name, timestamp, { context })
+      if (!res.success) throw new Error(res.error || '生成 diff 失败')
+      if (json) {
+        printJson(res)
+        break
+      }
+      printEntryDiff(res)
       break
     }
 
@@ -208,6 +288,6 @@ export function handleReview(root: string, args: Args): void {
     }
 
     default:
-      throw new UsageError(`未知的 review 子命令: ${cmd}\n可用：list | show | approve | reject | status | init | branch`)
+      throw new UsageError(`未知的 review 子命令: ${cmd}\n可用：list | show | diff | approve | reject | status | init | branch`)
   }
 }

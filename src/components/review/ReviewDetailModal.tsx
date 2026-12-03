@@ -6,6 +6,8 @@ import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
 import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilters'
 import { loadReviewDetail } from '../../utils/storage'
+// 与 CLI 同一份实现（core 里是纯函数，无 node 依赖才能进渲染进程）
+import { stripReviewFields } from '../../../electron/core/review-diff'
 
 interface ReviewDetailModalProps {
   isOpen: boolean
@@ -51,6 +53,36 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
       </span>
       <span className="text-xs text-macos-text-tertiary font-mono">{files.join('、')}</span>
     </div>
+  )
+}
+
+/**
+ * 单文件 diff。
+ *
+ * 两侧都先剥审核字段（reviewStatus / reviewedAt / reviewReason）再比：pending → approved 是流程状态，
+ * 不是待审内容；但 description / tags 这类真实元信息变更必须仍然出现在 diff 里，所以只剥这三个字段，
+ * 不整段剥 frontmatter。剥离函数与 CLI 的 `ocean review diff` 是同一份（stripReviewFields）。
+ * 剥完完全相同（只改了审核字段）时给出明确文案，而不是一片空白。
+ */
+export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
+  const before = stripReviewFields(file.liveContent ?? '')
+  const after = stripReviewFields(file.snapshotContent)
+  if (before === after) {
+    return (
+      <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+        无内容变化（仅审核字段变化）
+      </div>
+    )
+  }
+  return (
+    <ReactDiffViewer
+      oldValue={before}
+      newValue={after}
+      splitView={true}
+      useDarkTheme={false}
+      hideLineNumbers={false}
+      styles={{ contentText: { fontSize: '12px', fontFamily: 'monospace' } }}
+    />
   )
 }
 
@@ -207,14 +239,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
               加载中…
             </div>
           ) : activeFile ? (
-            <ReactDiffViewer
-              oldValue={activeFile.liveContent ?? ''}
-              newValue={activeFile.snapshotContent}
-              splitView={true}
-              useDarkTheme={false}
-              hideLineNumbers={false}
-              styles={{ contentText: { fontSize: '12px', fontFamily: 'monospace' } }}
-            />
+            <ReviewFileDiffView file={activeFile} />
           ) : (
             <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
               快照文件为空

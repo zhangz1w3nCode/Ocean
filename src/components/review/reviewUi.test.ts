@@ -1,9 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
+
+// react-diff-viewer-continued 在 SSR 下只渲染空 tbody（行在客户端算），普通渲染断言看不到任何内容。
+// 这里换成「把 props 原样打出来」的桩：审核 diff 的测试要断言的是**传给 diff 组件的
+// oldValue/newValue**（也就是 stripReviewFields 之后的文本），而不是组件内部排版。
+vi.mock('react-diff-viewer-continued', async () => {
+  const React = await import('react')
+  return {
+    default: (props: { oldValue?: string; newValue?: string }) =>
+      React.createElement('pre', { 'data-review-diff': 'stub' }, `${props.oldValue ?? ''}<<<DIFF>>>${props.newValue ?? ''}`),
+  }
+})
+
 import { ReviewSidebar } from './ReviewSidebar'
 import { ReviewCard, ReviewCommitCard } from './ReviewCard'
-import { BinaryFilesNote, KeptFilesNote, ReviewDetailModal } from './ReviewDetailModal'
+import { BinaryFilesNote, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
@@ -74,5 +86,43 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(note).toContain('通过时保留（不删除）')
     expect(note).toContain('nodes/遗留.md')
     expect(renderToString(createElement(KeptFilesNote, { files: [] }))).toBe('')
+  })
+
+  it('审核 diff 输入不含审核字段（与 CLI 共用 stripReviewFields）', () => {
+    const file = {
+      path: '巡检.md',
+      liveContent: '---\nname: 巡检\ndescription: 旧描述\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
+      snapshotContent: '---\nname: 巡检\ndescription: 新描述\nreviewStatus: pending\n---\n\n正文\n',
+    }
+    const html = renderToString(createElement(ReviewFileDiffView, { file }))
+    // 审核字段不能出现在 diff 输入里（否则 pending → approved 会淹没真实变更）
+    expect(html).not.toContain('reviewStatus')
+    expect(html).not.toContain('reviewedAt')
+    // 真实元信息变更必须保留
+    expect(html).toContain('旧描述')
+    expect(html).toContain('新描述')
+  })
+
+  it('只改审核字段时 diff 显示「无内容变化（仅审核字段变化）」', () => {
+    const file = {
+      path: '巡检.md',
+      liveContent: '---\nname: 巡检\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
+      snapshotContent: '---\nname: 巡检\nreviewStatus: pending\n---\n\n正文\n',
+    }
+    const html = renderToString(createElement(ReviewFileDiffView, { file }))
+    expect(html).toContain('无内容变化（仅审核字段变化）')
+    expect(html).not.toContain('reviewStatus')
+  })
+
+  it('正文变更：diff 里能看到新增行', () => {
+    const file = {
+      path: '巡检.md',
+      liveContent: '---\nname: 巡检\nreviewStatus: approved\n---\n\n旧正文\n',
+      snapshotContent: '---\nname: 巡检\nreviewStatus: pending\n---\n\n新正文\n',
+    }
+    const html = renderToString(createElement(ReviewFileDiffView, { file }))
+    expect(html).toContain('新正文')
+    expect(html).toContain('旧正文')
+    expect(html).not.toContain('reviewStatus')
   })
 })
