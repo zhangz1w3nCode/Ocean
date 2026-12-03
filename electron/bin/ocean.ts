@@ -19,6 +19,7 @@ import * as wfGraph from '../core/workflow'
 import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
+import { handleAssetDiff } from '../source/cli/diff'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
@@ -251,6 +252,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   agent       智能体 CRUD
   skill       技能 CRUD
   review      资产审核队列与本地托管（list | show [--diff] | diff | approve | reject）
+  diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   config      配置管理
 
@@ -862,6 +864,34 @@ diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段�
 
 资产写入一律入队，没有直写逃生口；托管开启时 delete 子命令不可用。`)
       break
+    case 'diff':
+      out(`ocean diff — 同一已通过资产在两个 git 版本（ref）之间的差异
+
+用法:
+  ocean diff <kind> <name> --from <ref> [--to <ref>] [--context N] [--json]
+
+参数:
+  <kind>               nodes | resources | agents | knowledges | skills | workflows
+  <name>               资产名（与 list / review 里一致，不带 .md）
+  --from <ref>         必填。起始版本：短 SHA / HEAD / HEAD~2 / tag
+  --to <ref>           目标版本（缺省 HEAD）
+  --context N          diff 上下文行数（默认 3，同时作用于文本与 --json 的 diff 字段）
+  --json               JSON 输出（{ success, from, to, files: [{ relPath, status, binary, adds, dels, diff }] }）
+  --root <path>        覆盖项目根目录
+
+与 ocean review diff 的区别（别混用）:
+  ocean review diff <type> <name> <timestamp>   审核队列里的**待审快照** vs 线上（还没通过的内容）
+  ocean diff <kind> <name> --from <ref>         **两个已通过版本之间**的差异（只读 git 历史，不看队列）
+
+语义:
+  - 只读 git 历史，不读工作区：未提交的改动不会出现在结果里
+  - 目录型资产（skills / workflows）逐文件比较，运行期目录 instance/ 不参与
+  - 一侧不存在的文件标 A（新增）/ D（删除）；二进制文件只标记 binary，不产 diff
+  - 文本先剥审核字段（reviewStatus / reviewedAt / reviewReason）再比：两条版本只差审核字段
+    不算内容差异（stderr 提示一行）；完全没有差异时输出「两个版本之间没有内容差异」
+  - 未开启托管 / ref 非法 / 资产在两个版本里都不存在 → 退出码非 0；
+    --json 下错误也是合法 JSON（{ success: false, error }）`)
+      break
     case 'config':
       out(`ocean config — 配置管理
 
@@ -873,7 +903,7 @@ diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段�
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | task | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -938,6 +968,13 @@ async function main(): Promise<void> {
           break
         }
         handleReview(root, args)
+        break
+      case 'diff':
+        if (!args.subcommand) {
+          printHelp('diff')
+          break
+        }
+        handleAssetDiff(root, args)
         break
       case 'task':
         if (!args.subcommand) {

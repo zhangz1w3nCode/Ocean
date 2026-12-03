@@ -61,6 +61,45 @@ export function runGit(root: string, args: string[]): child_process.SpawnSyncRet
   return child_process.spawnSync('git', ['-C', repoDir(root), ...args], { encoding: 'utf-8' })
 }
 
+// 校验并解析 git 引用 → 完整 commit SHA。短 SHA / HEAD / HEAD~2 / tag 都能落到提交（`^{commit}`）。
+// 不合法时返回 git 的原始报错文本，由调用方组织成人话（不同子命令的提示口径不同）。
+export function resolveCommitRef(root: string, ref: string): { sha?: string; error?: string } {
+  const value = String(ref ?? '').trim()
+  // 以 `-` 开头的值会被 git 当成选项（`--from --all` 之类），在这里就拦住，不给 git 解释机会
+  if (!value || value.startsWith('-')) return { error: `非法的 git 引用: ${ref}` }
+  const res = runGit(root, ['rev-parse', '--verify', '--quiet', `${value}^{commit}`])
+  const sha = String(res.stdout || '').trim()
+  if (res.status !== 0 || !/^[0-9a-f]{40}$/i.test(sha)) {
+    return { error: errText(res) || `无法解析为提交: ${value}` }
+  }
+  return { sha }
+}
+
+// 某个 ref 下与 pathspec 匹配的文件路径（仓库相对路径，目录型资产含子目录）。
+// 读的是已提交的树，不是工作区：未提交/未跟踪的文件不会出现。
+export function listGitTreePaths(root: string, ref: string, pathspec: string): { paths?: string[]; error?: string } {
+  // core.quotepath=false：中文/空格资产名原样输出，避免被 git 转义成 "\\350\\256..."
+  const res = runGit(root, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', ref, '--', pathspec])
+  if (res.status !== 0) return { error: errText(res) || `读取 ${ref} 的目录树失败` }
+  const paths = String(res.stdout || '').split('\n').map((line) => line.trim()).filter(Boolean)
+  return { paths }
+}
+
+// 某个 ref 下某个文件的原始字节。
+// 必须走字节而不是 utf-8 字符串：二进制内容一旦被当成字符串，判文本/算行数全是错的。
+// 文件不存在与读取失败分开报（把失败当「不存在」会让 diff 谎报「文件被删除」）。
+export function readGitBlob(root: string, ref: string, repoPath: string): { buffer?: Buffer; error?: string } {
+  const res = child_process.spawnSync('git', ['-C', repoDir(root), 'show', `${ref}:${repoPath}`], {
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  if (res.error) return { error: `读取 ${ref}:${repoPath} 失败: ${res.error.message}` }
+  if (res.status !== 0) {
+    const detail = (res.stderr ? res.stderr.toString('utf-8') : '').trim()
+    return { error: detail || `读取 ${ref}:${repoPath} 失败` }
+  }
+  return { buffer: res.stdout ?? Buffer.alloc(0) }
+}
+
 // 托管状态：none = 没有 .ocean/.git；managed = 可用；error = 有 .git 但 git 不可用/仓库损坏。
 // 区分 error 与 none 是关键：两者都当成「未托管」会让写入静默直落线上（P1-2）。
 export type ManagedState = 'none' | 'managed' | 'error'

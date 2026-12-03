@@ -1,3 +1,4 @@
+import { ASSET_KINDS, type AssetKind, isAssetKind } from '../../core/review-paths'
 import { markdownBox, table } from './ui'
 
 // 显宽 / 换行 / 框 / 表 / 树统一在 ./ui.ts（剥 ANSI + grapheme + East Asian Width 一把尺子）。
@@ -105,4 +106,56 @@ export function readUpdateContent(flags: Record<string, string | boolean>, label
   }
   const raw = readContent(flags)
   return raw.trim() ? raw : null
+}
+
+// ---------------------------------------------------------------------------
+// 子命令参数解析（各域 CLI 适配层共用：review / diff …）
+//
+// 抽到这里是因为 `ocean diff` 与 `ocean review diff` 的 flag 语义必须完全一致：
+// 同一句 `--context x` 在两个命令下不能一个报用法错误、一个静默当 3。
+// ---------------------------------------------------------------------------
+
+export type CliArgs = {
+  subcommand: string
+  positional: string[]
+  flags: Record<string, string | boolean>
+}
+
+// 标量 flag：值为布尔说明 flag 后面跟的是下一个 --flag（或值缺失），必须报错而不是静默忽略
+export function strFlag(key: string, args: CliArgs): string | undefined {
+  const v = args.flags[key]
+  if (v === true) throw new UsageError(`--${key} 缺少值`)
+  return typeof v === 'string' ? v : undefined
+}
+
+// 开关型 flag：跟了值就是误用（避免 `--diff xxx` 被静默当成开启）
+export function switchFlag(key: string, args: CliArgs): boolean {
+  const value = args.flags[key]
+  if (typeof value === 'string') throw new UsageError(`--${key} 是开关，不接受值`)
+  return value === true
+}
+
+export function requirePositional(args: CliArgs, index: number, name: string, usage: string): string {
+  const value = args.positional[index]
+  if (!value) throw new UsageError(`缺少参数 ${name}：${usage}`)
+  return value
+}
+
+export function kindArg(value: string | undefined, usage: string): AssetKind {
+  if (!value) throw new UsageError(`缺少资产类型（${ASSET_KINDS.join(' | ')}）：${usage}`)
+  if (!isAssetKind(value)) {
+    throw new UsageError(`未知资产类型: ${value}（可用：${ASSET_KINDS.join(' | ')}）`)
+  }
+  return value
+}
+
+// diff 上下文行数：缺省 3，与标准 unified diff 一致
+export const DEFAULT_DIFF_CONTEXT = 3
+
+export function contextFlag(args: CliArgs): number {
+  const raw = strFlag('context', args)
+  if (raw === undefined) return DEFAULT_DIFF_CONTEXT
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) throw new UsageError('--context 需要非负整数（如 --context 3）')
+  return Number(trimmed)
 }

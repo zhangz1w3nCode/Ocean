@@ -12,54 +12,25 @@ import {
   type ReviewEntryDiffResult,
 } from '../../core/review-actions'
 import { gitStatus, initReviewGit, readReviewConfig, setBranch } from '../../core/review-git'
-import { UsageError, out, printAction, printDataTable, printJson, rawOut } from './common'
+import {
+  type CliArgs,
+  contextFlag,
+  kindArg,
+  out,
+  printAction,
+  printDataTable,
+  printJson,
+  rawOut,
+  requirePositional,
+  strFlag,
+  switchFlag,
+  UsageError,
+} from './common'
 
-type Args = {
-  subcommand: string
-  positional: string[]
-  flags: Record<string, string | boolean>
-}
+// 参数解析器（parseArgs）产出的形状：kind 落在 subcommand，其余位置参数落在 positional
+type Args = CliArgs
 
 const STATUSES: ReviewStatus[] = ['pending', 'approved', 'rejected']
-
-// 标量 flag：值为布尔说明 flag 后面跟的是下一个 --flag（或值缺失），必须报错而不是静默忽略
-function strFlag(key: string, args: Args): string | undefined {
-  const v = args.flags[key]
-  if (v === true) throw new UsageError(`--${key} 缺少值`)
-  return typeof v === 'string' ? v : undefined
-}
-
-function kindArg(value: string | undefined, usage: string): AssetKind {
-  if (!value) throw new UsageError(`缺少资产类型（${ASSET_KINDS.join(' | ')}）：${usage}`)
-  if (!isAssetKind(value)) {
-    throw new UsageError(`未知资产类型: ${value}（可用：${ASSET_KINDS.join(' | ')}）`)
-  }
-  return value
-}
-
-function requirePositional(args: Args, index: number, name: string, usage: string): string {
-  const value = args.positional[index]
-  if (!value) throw new UsageError(`缺少参数 ${name}：${usage}`)
-  return value
-}
-
-// 开关型 flag：跟了值就是误用（避免 `--diff xxx` 被静默当成开启）
-function switchFlag(key: string, args: Args): boolean {
-  const value = args.flags[key]
-  if (typeof value === 'string') throw new UsageError(`--${key} 是开关，不接受值`)
-  return value === true
-}
-
-// diff 上下文行数：缺省 3，与标准 unified diff 一致
-const DEFAULT_DIFF_CONTEXT = 3
-
-function contextFlag(args: Args): number {
-  const raw = strFlag('context', args)
-  if (raw === undefined) return DEFAULT_DIFF_CONTEXT
-  const trimmed = raw.trim()
-  if (!/^\d+$/.test(trimmed)) throw new UsageError('--context 需要非负整数（如 --context 3）')
-  return Number(trimmed)
-}
 
 // 待审 vs 线上：文本输出（多文件按 === <relPath> === 分节）。
 // review diff 与 review show --diff 共用这一份，不搞两套输出。

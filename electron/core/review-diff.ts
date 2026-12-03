@@ -1,48 +1,31 @@
 /**
- * 资产 diff 的唯一实现（行级 unified diff + 审核字段剥离）。
+ * 资产 diff 的唯一实现（行级 unified diff + 审核字段剥离 + 版本间资产差异）。
  *
- * 两处共用这一份：
+ * 三处共用这一份：
  * - CLI `ocean review diff` / `ocean review show --diff`：待审快照 vs 线上已通过版本
+ * - CLI `ocean diff`：同一资产在两个**已通过版本**（git ref）之间的差异
  * - 桌面端审核弹窗：react-diff-viewer 的 oldValue/newValue 也走 stripReviewFields
  *
- * **本文件必须保持无 node / electron 依赖**：渲染进程（src/components/review）直接 import 它，
- * 一旦引入 fs / child_process，浏览器构建会失败。与 electron/core/workflow-validate.ts 同一约定：
- * 取数（读文件）留在 review-actions.ts，这里只做纯文本计算。
+ * 依赖边界（两个方向都不能破）：
+ * - `review-text.ts`：纯文本（剥审核字段），**渲染进程** import 它，零 node 依赖；
+ * - 本文件：main 进程侧（CLI / 桌面主进程），允许 import review-git / review-paths ——
+ *   `assetVersionDiff` 必须读 git 历史。渲染进程**不要**再 import 本文件。
+ * 审阅字段的提示文案与剥离规则仍只有 review-text.ts 一份，CLI 与弹窗不会走成两套。
  */
-import { splitFrontmatter } from './frontmatter-patch'
-import { setFrontmatterFields } from './review-frontmatter'
+import {
+  ASSET_KINDS,
+  type AssetKind,
+  decodeTextBuffer,
+  isAssetKind,
+  isBinaryPath,
+  isDirKind,
+  normalizeAssetNameForKind,
+} from './review-paths'
+import { isManaged, listGitTreePaths, readGitBlob, resolveCommitRef } from './review-git'
+import { REVIEW_FIELDS_NOTE, stripReviewFields } from './review-text'
 
-// 审核流程自己写入的三个字段：它们的 pending → approved 变化是噪声，不是待审内容
-export const REVIEW_FIELDS = ['reviewStatus', 'reviewedAt', 'reviewReason'] as const
-
-// 提示文案（stdout 之外单独一行，不混进 diff 正文）
-export const REVIEW_FIELDS_NOTE = '已忽略审核字段（reviewStatus / reviewedAt / reviewReason）'
-
-const REVIEW_FIELD_LINE_RE = new RegExp(`^(?:${REVIEW_FIELDS.join('|')})\\s*:`)
-
-/**
- * 只剥掉 frontmatter 里的审核字段（reviewStatus / reviewedAt / reviewReason），其余字节原样保留。
- *
- * 为什么不整段剥 frontmatter：`description` / `tags` / `summary` 这类真实元信息变更会被一起藏掉，
- * 届时 diff 显示「无内容变化」，审核者会以为没改过 —— 那是错误信息。
- * 只剥审核字段既能消掉 pending → approved 的噪声，又不掩盖真实元信息修改。
- *
- * 无 frontmatter、或 frontmatter 里没有审核字段时是**恒等函数**（不重写文件，不做行尾归一）。
- */
-export function stripReviewFields(raw: string): string {
-  const text = String(raw ?? '')
-  const parts = splitFrontmatter(text)
-  if (!parts.hasFrontmatter) return text
-  const hasReviewField = parts.fields.split(/\r?\n/).some((line) => REVIEW_FIELD_LINE_RE.test(line))
-  if (!hasReviewField) return text
-  const patch: Record<string, undefined> = {}
-  for (const field of REVIEW_FIELDS) patch[field] = undefined
-  const stripped = setFrontmatterFields(text, patch)
-  const after = splitFrontmatter(stripped)
-  // 审核字段是 frontmatter 仅有的内容时，空壳 `---\n\n---` 也一起去掉，避免留下假差异
-  if (after.hasFrontmatter && after.fields.trim() === '') return after.body
-  return stripped
-}
+// 向后兼容：这三个符号原来定义在本文件，其他调用方（tests / 主进程）仍从这里取
+export { REVIEW_FIELDS, REVIEW_FIELDS_NOTE, stripReviewFields } from './review-text'
 
 export interface LineDiffResult {
   diff: string
@@ -249,3 +232,197 @@ export function diffReviewFiles(files: readonly DiffFileInput[], opts?: { contex
 // `files` 里是否有可见正文差异（二进制文件不算「内容变化」，它有单独的提示行）
 export const hasVisibleDiff = (files: readonly DiffFileResult[]): boolean =>
   files.some((file) => !file.binary && !!file.diff)
+
+// ---------------------------------------------------------------------------
+// 两个已通过版本之间的资产差异（CLI `ocean diff`）
+//
+// 与上面的 reviewEntryDiff 语义不同，不要互相替代：
+// - reviewEntryDiff：**待审快照 vs 线上**（审核队列里那一条，还没被批准的内容）
+// - assetVersionDiff：**两个已通过的版本之间**（读 git 历史，不看审核队列）
+// ---------------------------------------------------------------------------
+
+// 文件级状态：M 两侧都有、A 只在 to 侧、D 只在 from 侧
+export type AssetVersionFileStatus = 'M' | 'A' | 'D'
+
+export interface AssetVersionDiffFile {
+  // 资产内相对路径（单文件资产即 <name>.md；知识带 domain 层级；目录型资产如 scripts/x.mjs）
+  relPath: string
+  status: AssetVersionFileStatus
+  binary: boolean
+  adds: number
+  dels: number
+  diff: string
+}
+
+export interface AssetVersionDiffResult {
+  success: boolean
+  error?: string
+  // 解析后的完整 commit SHA（不是用户输入的 ref）：机读方不需要再自己 rev-parse
+  from?: string
+  to?: string
+  files: AssetVersionDiffFile[]
+  // 剥审核字段确实掩盖了差异时才有（与 review diff 同一份文案）：两侧逐字节相同时不出现
+  note?: string
+}
+
+const versionDiffError = (error: string): AssetVersionDiffResult => ({ success: false, error, files: [] })
+
+// 目录型资产的运行期目录（workflows 的 instance/）不是资产内容：
+// 与审核快照 / 提交白名单同一条规则，出现在 diff 里只会是噪声。
+const isRuntimeInstancePath = (assetPath: string, repoPath: string): boolean =>
+  repoPath.startsWith(`${assetPath}/instance/`)
+
+const sameBuffer = (a: Buffer | null, b: Buffer | null): boolean => {
+  if (!a || !b) return a === b
+  return a.length === b.length && a.equals(b)
+}
+
+// 一侧内容 → { binary, text }：已知二进制扩展名直接判二进制，其余「内容说了算」（与工作区同一把尺子）
+function decodeVersionContent(
+  relPath: string,
+  buffer: Buffer | null,
+): { binary: boolean; text: string | null } {
+  if (!buffer) return { binary: false, text: null }
+  if (isBinaryPath(relPath)) return { binary: true, text: null }
+  const text = decodeTextBuffer(buffer)
+  return text === null ? { binary: true, text: null } : { binary: false, text }
+}
+
+/**
+ * 同一资产在 `fromRef` 与 `toRef` 两个提交之间的差异（逐文件 unified diff）。
+ *
+ * 语义边界：**只读 git 历史**，不读工作区、不看审核队列 —— 比较的是「两个已通过的版本」。
+ *
+ * 契约（与 reviewEntryDiff 一致的 { success } 形式）：
+ * - 未开启资产托管、ref 非法、资产在两个版本里都不存在 → success=false + error，files 为空
+ * - ref 一律先过 `rev-parse --verify <ref>^{commit}`，返回的 from/to 是完整 SHA
+ * - 单文件资产看 `<kind>/<name>.md`；目录型资产看 `<kind>/<name>/**`（排除运行期 instance/）
+ * - 一侧缺失 → A / D（缺失侧按空内容比较）；二进制只标记 binary，不产 diff
+ * - 文本先剥审核字段再比较：只差 reviewStatus / reviewedAt / reviewReason 不算内容差异；
+ *   note 只在「两侧原始内容不同且剥过审核字段」时给（`--from HEAD --to HEAD` 这种逐字节相同的比较不该提示）
+ * - 两个版本内容相同的文件不出现在 files 里（与 git diff 一致：未改动的文件不列）
+ */
+export function assetVersionDiff(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  fromRef: string,
+  toRef: string = 'HEAD',
+  opts?: { context?: number },
+): AssetVersionDiffResult {
+  if (!isManaged(root)) {
+    return versionDiffError('需开启资产托管后才有版本历史（先运行 ocean review init 开启托管）')
+  }
+  if (!isAssetKind(kind)) {
+    return versionDiffError(`未知资产类型: ${kind}（可用：${ASSET_KINDS.join(' | ')}）`)
+  }
+  const norm = normalizeAssetNameForKind(kind, name)
+  if (!norm) return versionDiffError(`非法资产名: ${name}`)
+
+  const from = resolveCommitRef(root, fromRef)
+  if (!from.sha) {
+    return versionDiffError(`非法的 --from 引用: ${fromRef}（${from.error}；可用短 SHA / HEAD / HEAD~2 / tag）`)
+  }
+  const toLabel = String(toRef ?? '').trim() || 'HEAD'
+  const to = resolveCommitRef(root, toLabel)
+  if (!to.sha) {
+    return versionDiffError(`非法的 --to 引用: ${toLabel}（${to.error}；可用短 SHA / HEAD / HEAD~2 / tag）`)
+  }
+
+  const dirKind = isDirKind(kind)
+  const assetPath = dirKind ? `${kind}/${norm}` : `${kind}/${norm}.md`
+  // 仓库相对路径 → 资产内相对路径（单文件资产去掉 `<kind>/`，目录型去掉 `<kind>/<name>/`）
+  const relOf = (repoPath: string): string =>
+    dirKind ? repoPath.slice(assetPath.length + 1) : repoPath.slice(kind.length + 1)
+
+  const fromTree = listGitTreePaths(root, from.sha, assetPath)
+  if (!fromTree.paths) return versionDiffError(`读取 ${fromRef} 的资产目录树失败: ${fromTree.error}`)
+  const toTree = listGitTreePaths(root, to.sha, assetPath)
+  if (!toTree.paths) return versionDiffError(`读取 ${toLabel} 的资产目录树失败: ${toTree.error}`)
+
+  const collect = (paths: readonly string[]): Map<string, string> => {
+    const map = new Map<string, string>()
+    for (const repoPath of paths) {
+      if (dirKind && isRuntimeInstancePath(assetPath, repoPath)) continue
+      map.set(relOf(repoPath), repoPath)
+    }
+    return map
+  }
+  const fromFiles = collect(fromTree.paths)
+  const toFiles = collect(toTree.paths)
+  if (fromFiles.size === 0 && toFiles.size === 0) {
+    return versionDiffError(
+      `资产 ${kind}/${norm} 在 ${fromRef} 与 ${toLabel} 两个版本里都不存在（可用 ocean review list --status approved 查看已通过资产）`,
+    )
+  }
+
+  const relPaths = Array.from(new Set([...fromFiles.keys(), ...toFiles.keys()])).sort()
+  const inputs: DiffFileInput[] = []
+  const statusOf = new Map<string, AssetVersionFileStatus>()
+  const rawChanged = new Map<string, boolean>()
+  // 「审核字段确实掩盖过差异」：两个版本逐字节相同（例如 --from HEAD --to HEAD）时不该给这句提示，
+  // 否则用户会以为真的藏了东西。只有原始内容不同、且被剥过审核字段时才提示。
+  let strippedMaskedDifference = false
+
+  for (const relPath of relPaths) {
+    const fromRepoPath = fromFiles.get(relPath)
+    const toRepoPath = toFiles.get(relPath)
+    const status: AssetVersionFileStatus =
+      fromRepoPath === undefined ? 'A' : toRepoPath === undefined ? 'D' : 'M'
+
+    let fromBuffer: Buffer | null = null
+    if (fromRepoPath !== undefined) {
+      const blob = readGitBlob(root, from.sha, fromRepoPath)
+      // 读取失败不能当成「文件不存在」：那会把两侧都读空（diff 显示无变化），谎报结果
+      if (blob.error) return versionDiffError(blob.error)
+      fromBuffer = blob.buffer ?? Buffer.alloc(0)
+    }
+    let toBuffer: Buffer | null = null
+    if (toRepoPath !== undefined) {
+      const blob = readGitBlob(root, to.sha, toRepoPath)
+      if (blob.error) return versionDiffError(blob.error)
+      toBuffer = blob.buffer ?? Buffer.alloc(0)
+    }
+
+    const before = decodeVersionContent(relPath, fromBuffer)
+    const after = decodeVersionContent(relPath, toBuffer)
+    const binary = before.binary || after.binary
+    // 二进制没有行级 diff 可比，只能按字节判断「改没改」
+    if (binary) rawChanged.set(relPath, !sameBuffer(fromBuffer, toBuffer))
+    if (!binary && before.text !== after.text) {
+      const hadReviewField =
+        (before.text !== null && stripReviewFields(before.text) !== before.text) ||
+        (after.text !== null && stripReviewFields(after.text) !== after.text)
+      if (hadReviewField) strippedMaskedDifference = true
+    }
+    statusOf.set(relPath, status)
+    inputs.push({ relPath, before: before.text, after: after.text, binary })
+  }
+
+  // 剥审核字段 + 逐文件 unified diff 复用同一份实现
+  const res = diffReviewFiles(inputs, opts)
+  const files: AssetVersionDiffFile[] = []
+  for (const file of res.files) {
+    const status = statusOf.get(file.relPath) ?? 'M'
+    // 两个版本内容相同（含「只差审核字段」）的文件不列：没有内容差异就不该有分节
+    const changed =
+      status !== 'M' || file.diff !== '' || (file.binary && rawChanged.get(file.relPath) === true)
+    if (!changed) continue
+    files.push({
+      relPath: file.relPath,
+      status,
+      binary: file.binary,
+      adds: file.adds,
+      dels: file.dels,
+      diff: file.diff,
+    })
+  }
+
+  return {
+    success: true,
+    from: from.sha,
+    to: to.sha,
+    files,
+    ...(strippedMaskedDifference ? { note: REVIEW_FIELDS_NOTE } : {}),
+  }
+}

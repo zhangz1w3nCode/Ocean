@@ -6,8 +6,9 @@ import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
 import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilters'
 import { loadReviewDetail } from '../../utils/storage'
-// 与 CLI 同一份实现（core 里是纯函数，无 node 依赖才能进渲染进程）
-import { stripReviewFields } from '../../../electron/core/review-diff'
+// 与 CLI 同一份实现（review-text 是纯文本模块，无 node 依赖才能进渲染进程；
+// review-diff 要读 git 历史，只能在主进程用）
+import { stripReviewFields } from '../../../electron/core/review-text'
 
 interface ReviewDetailModalProps {
   isOpen: boolean

@@ -42,6 +42,10 @@ const deniedByExtension = (relPath: string): boolean => {
   return !!ext && KNOWN_BINARY_EXTENSIONS.includes(ext)
 }
 
+// 只按路径判「已知二进制扩展名」：内容不在工作区时（git 历史版本、快照）先用这条闸挡掉图片/字体/压缩包。
+// 与 isSnapshotTextFile 的第一条规则同源，避免出现第二个扩展名清单。
+export const isBinaryPath = (relPath: string): boolean => deniedByExtension(relPath)
+
 /**
  * 「文本文件」的**唯一**判定：扩展名不是已知二进制，且内容能按 UTF-8 无损读回（不含 NUL）。
  *
@@ -67,16 +71,23 @@ export function isSnapshotTextFile(relPath: string, absolutePath?: string | null
   }
 }
 
-// 内容级判定：能按 UTF-8 无损读回才算文本。只作为 isSnapshotTextFile / readSnapshotTextFile 的内部实现，
-// 不对外导出（避免出现第二个「判文本」的入口）。
-function readTextFileStrict(fullPath: string): string | null {
-  const buf = fs.readFileSync(fullPath)
+// 内容级判定（字节版）：能按 UTF-8 无损读回才算文本。全仓唯一的那把尺子。
+//
+// 为什么单独暴露 Buffer 版本：git 历史版本里的内容不在工作区，读不到本地文件；
+// 但仍必须用同一套规则判文本（否则 `ocean diff` 会与写入/审核链路对同一份内容给出相反结论）。
+// 这不是第二个「判文本入口」——isSnapshotTextFile / readSnapshotTextFile 也只走这里。
+export function decodeTextBuffer(buf: Buffer): string | null {
   // 文本文件不含 NUL：0x00 本身是合法 UTF-8（U+0000），但真实文本不会出现，出现即按二进制处理
   if (buf.includes(0)) return null
   const text = buf.toString('utf-8')
   if (Buffer.byteLength(text, 'utf-8') !== buf.length) return null
   if (!Buffer.from(text, 'utf-8').equals(buf)) return null
   return text
+}
+
+// 内容级判定：能按 UTF-8 无损读回才算文本（读文件失败由调用方按「不是文本」处理）
+function readTextFileStrict(fullPath: string): string | null {
+  return decodeTextBuffer(fs.readFileSync(fullPath))
 }
 
 // 读「文本文件」的内容：与 isSnapshotTextFile 同一份规则（只读一次，不做二次判定），
