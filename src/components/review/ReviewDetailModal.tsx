@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import ReactDiffViewer from 'react-diff-viewer-continued'
-import { Clock, FileText, Loader2, ShieldCheck, ShieldX } from 'lucide-react'
+import { Clock, FileText, History, Loader2, ShieldCheck, ShieldX } from 'lucide-react'
 import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
 import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilters'
@@ -193,6 +193,16 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
             <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-sm font-medium ${kindTone[entry.kind]}`}>
               {REVIEW_KIND_LABELS[entry.kind]}
             </span>
+            {/* 基线落后于线上：标出来（通过时后端会拒绝并给出原文错误，不做静默禁用） */}
+            {entry.stale && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-orange-50 text-orange-600"
+                title="该快照入队早于线上最近一次通过，现在通过会被拒绝（会把线上内容回退到旧版本）"
+              >
+                <History size={12} />
+                已过时
+              </span>
+            )}
             <span className="inline-flex items-center gap-1">
               <Clock size={12} />
               {formatRelativeTime(entry.timestamp)}
@@ -224,6 +234,14 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
 
       {/* 二进制文件：不进快照、不参与 diff，通过时也不会被改写或删除 */}
       <BinaryFilesNote files={binaryFiles} />
+
+      {/* 基线已落后：给出原因，不把「点了没反应」当交互 */}
+      {entry.stale && (
+        <div className="mb-3 rounded-lg border border-orange-100 bg-orange-50 px-3 py-2 text-xs text-orange-700">
+          该快照入队早于线上最近一次通过，现在通过会被拒绝：它会把线上内容回退到旧版本。
+          请基于最新线上内容重新编辑后再提交审核。
+        </div>
+      )}
 
       {/* 未跟踪的线上文件：不在快照内，通过时保留（只删 git 里已跟踪的文件） */}
       <KeptFilesNote files={keptFiles} />

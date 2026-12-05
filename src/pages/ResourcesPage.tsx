@@ -97,7 +97,7 @@ export const ResourcesPage: FC = () => {
         updatedAt: now,
       })
     }
-    return false
+    return { success: false }
   }
 
   // 点击删除

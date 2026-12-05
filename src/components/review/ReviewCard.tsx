@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { Clock, FileText, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
+import { Clock, FileText, GitCommitHorizontal, History, ShieldCheck } from 'lucide-react'
 import { Card } from '../ui'
 import type { AssetKind, ReviewCommitEntry, ReviewEntry } from '../../types'
 import { REVIEW_KIND_LABELS, entryFileCount, formatRelativeTime } from '../../utils/reviewFilters'
@@ -32,13 +32,25 @@ export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
             {entry.name}
           </h3>
         </div>
-        <span
-          className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs whitespace-nowrap ${
-            isRejected ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
-          }`}
-        >
-          {isRejected ? '已拒绝' : '待审核'}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* 基线已落后于线上：标出来，不静默禁用通过（点击时后端会给出原文错误） */}
+          {entry.stale && (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs whitespace-nowrap bg-orange-50 text-orange-600"
+              title="该快照入队早于线上最近一次通过，现在通过会被拒绝（会把线上内容回退到旧版本）"
+            >
+              <History size={12} />
+              已过时
+            </span>
+          )}
+          <span
+            className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs whitespace-nowrap ${
+              isRejected ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
+            }`}
+          >
+            {isRejected ? '已拒绝' : '待审核'}
+          </span>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-macos-text-tertiary mb-3">

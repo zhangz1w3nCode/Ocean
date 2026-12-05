@@ -144,7 +144,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         updatedAt: now,
       })
     }
-    return false
+    return { success: false }
   }
 
   // 点击删除
@@ -180,10 +180,10 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 保存全局索引（将动态生成的内容直接保存为 INDEX.md）
   const handleSaveGlobalIndex = async () => {
-    let success = false
+    let outcome = { success: false } as { success: boolean; error?: string }
     if (globalIndexKnowledge) {
       // 已存在则覆盖更新
-      success = await updateKnowledgeFile(globalIndexKnowledge.id, {
+      outcome = await updateKnowledgeFile(globalIndexKnowledge.id, {
         content: generatedIndexContent || '',
         updatedAt: new Date().toISOString(),
       })
@@ -200,15 +200,15 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         createdAt: now,
         updatedAt: now,
       }
-      success = await addKnowledgeFile(newKnowledge)
+      outcome = await addKnowledgeFile(newKnowledge)
     }
-    if (success) {
+    if (outcome.success) {
       setIsGlobalIndexOpen(false)
       if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast('保存成功', 'success')
       }
     } else {
-      addToast('保存失败，请重试', 'error')
+      addToast(outcome.error || '保存失败，请重试', 'error')
     }
   }
 

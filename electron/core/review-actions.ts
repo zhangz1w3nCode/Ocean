@@ -8,7 +8,7 @@ import {
   liveAssetBaseDir,
   normalizeAssetName,
 } from './review-paths'
-import { commitPaths, managedStateDetail, runGit } from './review-git'
+import { commitPaths, managedStateDetail, runGit, ABSENT_ASSET_REF, headAssetRef } from './review-git'
 import { newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { setFrontmatterFields } from './review-frontmatter'
 import { type DiffFileResult, diffReviewFiles } from './review-diff'
@@ -22,6 +22,10 @@ export interface ApproveResult {
   // 快照之外「git 未跟踪」的线上文本文件：通过时一律保留（不删），在这里如实回报，
   // 否则用户会以为它们随通过一起被清理掉了（与 skippedBinaryFiles 同一类提示）
   skippedPruneFiles?: string[]
+  // 本次通过使用了 --force（显式逃生口），结果里必须标明是强制的
+  forced?: boolean
+  // --force 实际放过的拦截项（基线过期 / 越序），空数组不输出
+  forcedOverrides?: string[]
 }
 
 export interface RejectResult {
@@ -47,6 +51,32 @@ export interface ReviewDetailFile {
 
 function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string {
   return `chore(${kind}): ${name} ${ts}`
+}
+
+// 基线标识的人类可读形式（错误文案用）：短 SHA 足够定位，absent 要说清楚是「线上还没有」
+function baseRefLabel(ref: string): string {
+  return ref === ABSENT_ASSET_REF ? 'HEAD 中尚不存在该资产' : `HEAD:${ref.slice(0, 8)}`
+}
+
+/**
+ * 基线校验：快照入队时基于的线上内容是否已被越过。
+ *
+ * 只比对「该资产在 HEAD 里的标识」（单文件 blob、目录型 tree），而不是整个 commit：
+ * 其它资产、INDEX.md 重算导致的 HEAD 前进不应该秒杀一条本来正确的快照。
+ */
+function checkBaseRef(
+  root: string,
+  entry: { kind: AssetKind; name: string; baseRef?: string },
+): { stale: boolean; error?: string; message?: string } {
+  // 旧条目（没有 baseRef）走原逻辑：不做基线校验，不得因此报错
+  if (entry.baseRef === undefined) return { stale: false }
+  const current = headAssetRef(root, entry.kind, entry.name)
+  if (current.error) return { stale: false, error: current.error }
+  if (current.ref === entry.baseRef) return { stale: false }
+  return {
+    stale: true,
+    message: `该待审快照入队时基于 ${baseRefLabel(entry.baseRef)}，线上当前已是 ${baseRefLabel(String(current.ref))}，通过它会把线上内容回退到旧版本。请基于最新线上内容重新编辑后再提交审核；确认要以该旧快照为准时可用 CLI 的 --force 强制通过`,
+  }
 }
 
 // 通过后线上文件即「已通过」：统一写 reviewStatus/ reviewedAt（六类资产完全一致，无知识专属逻辑）
@@ -169,15 +199,31 @@ export function approveEntry(
   if (!entry) return { success: false, error: '待审条目不存在' }
   if (entry.status !== 'pending') return { success: false, error: '该条目已被处理' }
 
-  // 越序通过会让线上内容静默回退：同资产还有更新的待审快照时必须显式 --force（P2-6）
-  if (!opts?.force) {
-    const newer = newerPendingTimestamp(root, kind, norm, ts)
+  // 越序 / 基线拦截（两条都保留）：
+  // - 越序：同资产还有更新的待审快照（两条都未通过时拦住，P2-6）
+  // - 基线：快照入队时基于的线上内容已被越过。先过新、后过旧时旧快照已是唯一 pending，
+  //   越序检查失效，必须靠基线比对拦住（P1：旧快照曾能静默把线上换回旧版本）
+  const force = opts?.force === true
+  const newer = newerPendingTimestamp(root, kind, norm, ts)
+  const base = checkBaseRef(root, entry)
+  if (!force) {
     if (newer) {
       return {
         success: false,
         error: `同资产存在更新的待审快照 ${newer}，现在通过 ${ts} 会把线上内容回退到旧版本。请先通过较新的快照；确认要以旧快照为准时可用 CLI 的 --force 强制通过`,
       }
     }
+    if (base.error) {
+      return { success: false, error: `无法确认线上当前版本，已中止通过: ${base.error}` }
+    }
+    if (base.stale) return { success: false, error: base.message || '快照基线已落后于线上，已中止通过' }
+  }
+  // --force 是显式逃生口：放行，但把实际放过的拦截项如实回报，不能静默强制
+  const forcedOverrides: string[] = []
+  if (force) {
+    if (newer) forcedOverrides.push(`同资产存在更新的待审快照 ${newer}`)
+    if (base.error) forcedOverrides.push(`无法读取线上当前版本（${base.error}），未做基线校验`)
+    else if (base.stale) forcedOverrides.push(base.message || '快照基线已落后于线上')
   }
 
   const at = new Date().toISOString()
@@ -234,6 +280,8 @@ export function approveEntry(
     hash: commit.hash,
     message,
     ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
+    ...(force ? { forced: true } : {}),
+    ...(forcedOverrides.length > 0 ? { forcedOverrides } : {}),
   }
 }
 

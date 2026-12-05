@@ -72,6 +72,23 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(reject).toContain('拒绝原因')
   })
 
+  it('基线已过时（stale）：卡片与详情都标「已过时」并给原因（不是静默禁用通过）', () => {
+    const staleEntry = { ...entry, stale: true }
+    const card = renderToString(createElement(ReviewCard, { entry: staleEntry }))
+    expect(card).toContain('已过时')
+    expect(card).toContain('待审核')
+    // 未过时的卡片不出现这个标识
+    expect(renderToString(createElement(ReviewCard, { entry }))).not.toContain('已过时')
+
+    const detail = renderToString(createElement(ReviewDetailModal, {
+      isOpen: true, onClose: () => {}, entry: staleEntry, onApprove: () => {}, onReject: () => {},
+    }))
+    expect(detail).toContain('已过时')
+    expect(detail).toContain('回退到旧版本')
+    // 通过按钮不被禁用（点下去用后端原文错误告知原因）
+    expect(detail).toContain('通过')
+  })
+
   it('二进制文件提示：标出「不参与 diff」并列出路径（P1-1）', () => {
     const note = renderToString(createElement(BinaryFilesNote, { files: ['logo.png', 'docs/manual.pdf'] }))
     expect(note).toContain('二进制文件（不参与 diff）')

@@ -162,7 +162,7 @@ export function handleReview(root: string, args: Args): void {
       const name = requirePositional(args, 1, '<name>', 'ocean review approve <type> <name> <timestamp>')
       const timestamp = requirePositional(args, 2, '<timestamp>', 'ocean review approve <type> <name> <timestamp>')
       const message = strFlag('message', args)
-      // --force：允许用旧快照覆盖同资产更新的 pending 快照（默认拒绝，避免静默回退）
+      // --force：显式逃生口，可放过「同资产有更新的 pending 快照」与「快照基线已落后于线上」
       const force = args.flags.force === true
       const res = approveEntry(root, kind, name, timestamp, { message, force })
       if (!res.success) throw new Error(res.error || '审核通过失败')
@@ -171,8 +171,14 @@ export function handleReview(root: string, args: Args): void {
       const keptNote = keptFiles.length > 0
         ? `${keptFiles.length} 个未跟踪文件不在快照内，已保留（未删除、未提交）: ${keptFiles.join(', ')}`
         : ''
+      // 强制通过必须在结果里标明（否则与普通通过不可区分）
+      const overrides = Array.isArray(res.forcedOverrides) ? res.forcedOverrides : []
+      const forcedNote = res.forced
+        ? `本次通过使用了 --force（强制）${overrides.length > 0 ? `，放过的拦截: ${overrides.join('；')}` : ''}`
+        : ''
       if (json) {
         if (keptNote) process.stderr.write(`提示: ${keptNote}\n`)
+        if (forcedNote) process.stderr.write(`提示: ${forcedNote}\n`)
         printJson({
           action: 'approved',
           kind,
@@ -181,11 +187,14 @@ export function handleReview(root: string, args: Args): void {
           hash: res.hash || null,
           message: res.message,
           ...(keptFiles.length > 0 ? { skippedPruneFiles: keptFiles } : {}),
+          ...(res.forced ? { forced: true } : {}),
+          ...(overrides.length > 0 ? { forcedOverrides: overrides } : {}),
         })
         break
       }
       printAction('approved', { hash: res.hash || '-', message: res.message || '-' })
       if (keptNote) rawOut(`提示: ${keptNote}`)
+      if (forcedNote) rawOut(`提示: ${forcedNote}`)
       break
     }
 

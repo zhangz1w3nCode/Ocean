@@ -94,7 +94,7 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
         updatedAt: new Date().toISOString(),
       })
     }
-    return false
+    return { success: false }
   }
 
   // 点击删除

@@ -79,5 +79,37 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核队列（子进程）', () => {
     const forced = run(proj, ['review', 'approve', 'nodes', 'a', oldTs, '--force'])
     expect(forced.code, forced.stderr).toBe(0)
     expect(fs.readFileSync(path.join(proj, '.ocean', 'nodes', 'a.md'), 'utf-8')).toContain('v2')
+    // 强制通过必须在结果里标明是强制的（否则与普通通过不可区分）
+    expect(`${forced.stdout}${forced.stderr}`).toContain('--force')
+    expect(`${forced.stdout}${forced.stderr}`).toContain('强制')
+  })
+
+  it('P1 先通过新快照、再通过旧快照被拒（基线已前进，不再是唯一 pending），--force 才放行', () => {
+    // 协调者 CLI 复现：同一知识连续 create 两次 → 通过新的 → 再通过旧的
+    expect(run(proj, ['review', 'init']).code).toBe(0)
+    const first = run(proj, ['knowledge', 'create', 'a', '--summary', 's', '--tags', 't', '--content', '第一版'])
+    expect(first.code, first.stderr).toBe(0)
+    const second = run(proj, ['knowledge', 'create', 'a', '--summary', 's', '--tags', 't', '--content', '第二版'])
+    expect(second.code, second.stderr).toBe(0)
+
+    const pending = pendingJson(proj).sort((x, y) => Number(x.timestamp) - Number(y.timestamp))
+    expect(pending).toHaveLength(2)
+    const [oldTs, newTs] = pending.map((p) => p.timestamp)
+
+    expect(run(proj, ['review', 'approve', 'knowledges', 'a', newTs]).code).toBe(0)
+    const liveAfterNew = fs.readFileSync(path.join(proj, '.ocean', 'knowledges', 'a.md'), 'utf-8')
+    expect(liveAfterNew).toContain('第二版')
+
+    // 修复前：这里 exit 0 并把线上换回第一版；修复后：exit 1 且线上不变
+    const blocked = run(proj, ['review', 'approve', 'knowledges', 'a', oldTs])
+    expect(blocked.code).toBe(1)
+    expect(blocked.stderr).toContain('回退')
+    expect(blocked.stderr).toContain('--force')
+    expect(fs.readFileSync(path.join(proj, '.ocean', 'knowledges', 'a.md'), 'utf-8')).toBe(liveAfterNew)
+
+    const forced = run(proj, ['review', 'approve', 'knowledges', 'a', oldTs, '--force'])
+    expect(forced.code, forced.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(proj, '.ocean', 'knowledges', 'a.md'), 'utf-8')).toContain('第一版')
+    expect(`${forced.stdout}${forced.stderr}`).toContain('强制')
   })
 })

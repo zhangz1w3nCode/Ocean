@@ -38,18 +38,19 @@ export const KnowledgeGraphView: FC = () => {
   const handleEditConfirm = async (
     knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>,
   ) => {
-    if (!editingKnowledge) return false
-    const success = await updateKnowledgeFile(editingKnowledge.id, {
+    if (!editingKnowledge) return { success: false }
+    const outcome = await updateKnowledgeFile(editingKnowledge.id, {
       ...knowledgeData,
       updatedAt: new Date().toISOString(),
     })
-    if (!success) {
-      addToast('知识更新失败，请重试', 'error')
+    if (!outcome.success) {
+      // 后端原文优先（例如入队基线被脏改动拦住的具体文件清单），异常时才用兜底文案
+      addToast(outcome.error || '知识更新失败，请重试', 'error')
     } else if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
       // 托管开启时只进审核队列（store 已弹入队提示）
       addToast('知识更新成功', 'success')
     }
-    return success
+    return outcome
   }
 
   return (

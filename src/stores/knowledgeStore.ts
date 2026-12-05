@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { KnowledgeFile } from '../types'
+import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveKnowledgeFilesToLocal,
@@ -12,8 +12,8 @@ interface KnowledgeState {
   knowledgeFiles: KnowledgeFile[]
   isLoaded: boolean
   setKnowledgeFiles: (knowledges: KnowledgeFile[]) => void
-  addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<boolean>
-  updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<boolean>
+  addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<AssetSaveOutcome>
+  updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<AssetSaveOutcome>
   deleteKnowledgeFile: (id: string) => Promise<boolean>
   loadKnowledgeFiles: () => Promise<void>
 }
@@ -29,15 +29,16 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   },
 
   addKnowledgeFile: async (knowledge) => {
+    // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
     const res = await saveSingleKnowledgeFileToLocal(knowledge)
     if (res.queued) {
       notifyQueuedAsset('knowledges', knowledge.filepath || knowledge.name)
-      return true
+      return res
     }
     if (res.success) {
       set({ knowledgeFiles: [knowledge, ...get().knowledgeFiles] })
     }
-    return res.success
+    return res
   },
 
   updateKnowledgeFile: async (id, updates) => {
@@ -45,18 +46,18 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
       knowledge.id === id ? { ...knowledge, ...updates } : knowledge
     )
     const updated = newKnowledges.find((k) => k.id === id)
-    let res = { success: true } as { success: boolean; queued?: boolean }
+    let res: AssetSaveOutcome = { success: true }
     if (updated) {
       res = await saveSingleKnowledgeFileToLocal(updated)
     }
     if (res.queued && updated) {
       notifyQueuedAsset('knowledges', updated.filepath || updated.name)
-      return true
+      return res
     }
     if (res.success) {
       set({ knowledgeFiles: newKnowledges })
     }
-    return res.success
+    return res
   },
 
   deleteKnowledgeFile: async (id) => {

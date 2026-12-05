@@ -571,6 +571,10 @@ export interface ReviewEntry {
   primaryRelPath: string | null
   files: Array<{ relPath: string; content: string }>
   source: ReviewSource
+  // 入队时该资产在托管分支 HEAD 的基线标识（blob / tree SHA，或 absent）
+  baseRef?: string
+  // 快照基线已落后于线上 HEAD（主进程在列队列时标注）：通过会被后端拒绝，审核页要标「已过时」
+  stale?: boolean
 }
 
 // 已通过列表来自 git log（一次通过 = 该资产一条 commit）

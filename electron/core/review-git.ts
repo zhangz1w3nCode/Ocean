@@ -133,6 +133,90 @@ export function managedState(root: string): ManagedState {
   return managedStateDetail(root).state
 }
 
+// 资产在托管分支 HEAD 中「不存在」时的基线标识（首次创建）。
+// 用固定字符串而不是 null/空串：null 会与「旧条目没有这个字段」混淆，空串会被当成合法值比对上。
+export const ABSENT_ASSET_REF = 'absent'
+
+// 资产在仓库内的对象路径：单文件 <kind>/<name>.md，目录型 <kind>/<name>（tree）
+function assetObjectPath(kind: AssetKind, norm: string): string {
+  return isDirKind(kind) ? `${kind}/${norm}` : `${kind}/${norm}.md`
+}
+
+/**
+ * 资产在托管分支 HEAD 上的基线标识：单文件取 blob SHA，目录型资产取 tree SHA；
+ * 资产不在 HEAD 里（首次创建）时返回固定值 ABSENT_ASSET_REF。
+ *
+ * 读不到（未托管 / 仓库不可用 / 还没有基线提交 / rev-parse 其它失败）时返回 error，
+ * 由调用方决定降级策略：绝不能把「读不到」当成 ABSENT_ASSET_REF，否则首次创建的快照
+ * 会被误判为「基线已过期」。
+ */
+export function headAssetRef(root: string, kind: AssetKind, name: string): { ref?: string; error?: string } {
+  const norm = normalizeAssetName(name)
+  if (!norm) return { error: `非法资产名: ${name}` }
+  const objectPath = assetObjectPath(kind, norm)
+  // 成功路径只跑一次 git：--verify --quiet 下「资产不存在」是退出码 1 且无输出
+  const res = runGit(root, ['rev-parse', '--verify', '--quiet', `HEAD:${objectPath}`])
+  const out = String(res.stdout || '').trim()
+  if (res.status === 0 && /^[0-9a-f]{40,64}$/i.test(out)) return { ref: out }
+  // 只有失败分支才去做诊断（未托管 / 仓库不可用 / 还没有基线提交）
+  const detail = managedStateDetail(root)
+  if (detail.state === 'none') return { error: '尚未开启资产托管' }
+  if (detail.state === 'error') return { error: detail.error || '资产托管仓库不可用' }
+  // 没有提交时 rev-parse 同样是退出码 1（与「路径不存在」区分不开，必须先排掉）
+  if (!hasCommits(root)) return { error: '托管分支还没有基线提交' }
+  if (res.status === 1 && !out) return { ref: ABSENT_ASSET_REF }
+  return { error: errText(res) || `读取 HEAD:${objectPath} 失败` }
+}
+
+/**
+ * 批量版 headAssetRef：一次 git 调用算出多条资产的基线标识（审核列表一次要判很多条）。
+ *
+ * 每条资产各跑一次 rev-parse 会让列表多出上百毫秒的进程开销，这里用一次 `ls-tree` 拿完整批：
+ * 已存在的路径给出 blob/tree SHA，不存在的路径 git 直接不输出 → 记为 ABSENT_ASSET_REF。
+ * pathspec 用 `:(literal)` 前缀：资产名里带 * ? [ 时不会被当成 glob 误匹配其它文件。
+ *
+ * 返回的 Map key 是 `${kind}/${name}`。读不到仓库时返回 error，refs 为 undefined。
+ */
+export function headAssetRefs(
+  root: string,
+  assets: Array<{ kind: AssetKind; name: string }>,
+): { refs?: Map<string, string>; error?: string } {
+  const wanted = new Map<string, string>()
+  for (const asset of assets) {
+    const norm = normalizeAssetName(asset.name)
+    if (!norm) continue
+    wanted.set(`${asset.kind}/${norm}`, assetObjectPath(asset.kind, norm))
+  }
+  if (wanted.size === 0) return { refs: new Map() }
+  const paths = [...new Set(wanted.values())]
+  // -z：路径按 NUL 分隔，避免中文/空格/引号被转义后再解回来
+  const res = runGit(root, [
+    '-c', 'core.quotepath=false',
+    'ls-tree', '-z', 'HEAD', '--',
+    ...paths.map((p) => `:(literal)${p}`),
+  ])
+  if (res.status !== 0) {
+    // 失败分支才做诊断（成功路径只跑一次 git：列表里条目多时差别很大）
+    const detail = managedStateDetail(root)
+    if (detail.state === 'none') return { error: '尚未开启资产托管' }
+    if (detail.state === 'error') return { error: detail.error || '资产托管仓库不可用' }
+    if (!hasCommits(root)) return { error: '托管分支还没有基线提交' }
+    return { error: errText(res) || '读取 HEAD 目录树失败' }
+  }
+  const shaByPath = new Map<string, string>()
+  for (const record of String(res.stdout || '').split('\0')) {
+    if (!record) continue
+    const tab = record.indexOf('\t')
+    if (tab < 0) continue
+    // <mode> <type> <sha>\t<path>
+    const sha = record.slice(0, tab).split(' ')[2]
+    if (sha) shaByPath.set(record.slice(tab + 1), sha)
+  }
+  const refs = new Map<string, string>()
+  for (const [key, repoPath] of wanted) refs.set(key, shaByPath.get(repoPath) || ABSENT_ASSET_REF)
+  return { refs }
+}
+
 export function isManaged(root: string): boolean {
   return managedState(root) === 'managed'
 }

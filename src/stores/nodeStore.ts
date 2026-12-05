@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { NodeDefinition } from '../types'
+import type { AssetSaveOutcome, NodeDefinition } from '../types'
 import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveNodeFilesToLocal,
@@ -13,8 +13,8 @@ interface NodeState {
   nodeDefinitions: NodeDefinition[]
   isLoaded: boolean
   setNodeDefinitions: (nodes: NodeDefinition[]) => void
-  addNodeDefinition: (node: NodeDefinition) => Promise<boolean>
-  updateNodeDefinition: (id: string, updates: Partial<NodeDefinition>) => Promise<boolean>
+  addNodeDefinition: (node: NodeDefinition) => Promise<AssetSaveOutcome>
+  updateNodeDefinition: (id: string, updates: Partial<NodeDefinition>) => Promise<AssetSaveOutcome>
   deleteNodeDefinition: (id: string) => Promise<boolean>
   loadNodeDefinitions: () => Promise<void>
 }
@@ -30,12 +30,13 @@ export const useNodeStore = create<NodeState>((set, get) => ({
   },
 
   addNodeDefinition: async (node) => {
+    // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
     const res = await saveSingleNodeFileToLocal(node)
-    if (!res.success) return false
+    if (!res.success) return res
     // 入队：新资产要等审核通过才出现在列表（D1）
     if (res.queued) {
       notifyQueuedAsset('nodes', node.name)
-      return true
+      return res
     }
     const diskNode = await loadSingleNodeFileFromLocal(node.name)
     if (diskNode) {
@@ -43,17 +44,17 @@ export const useNodeStore = create<NodeState>((set, get) => ({
     } else {
       set({ nodeDefinitions: [node, ...get().nodeDefinitions] })
     }
-    return true
+    return res
   },
 
   updateNodeDefinition: async (id, updates) => {
     const node = get().nodeDefinitions.find(n => n.id === id)
-    if (!node) return false
+    if (!node) return { success: false }
     const updatedNode = { ...node, ...updates }
     const res = await saveSingleNodeFileToLocal(updatedNode)
     if (res.queued) {
       notifyQueuedAsset('nodes', updatedNode.name)
-      return true
+      return res
     }
     if (res.success) {
       const diskNode = await loadSingleNodeFileFromLocal(node.name)
@@ -63,7 +64,7 @@ export const useNodeStore = create<NodeState>((set, get) => ({
         set({ nodeDefinitions: get().nodeDefinitions.map(n => n.id === id ? updatedNode : n) })
       }
     }
-    return res.success
+    return res
   },
 
   deleteNodeDefinition: async (id) => {

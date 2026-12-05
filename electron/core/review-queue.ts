@@ -10,6 +10,7 @@ import {
   nextTimestamp,
 } from './review-paths'
 import { readFrontmatterField, setFrontmatterFields } from './review-frontmatter'
+import { headAssetRef, headAssetRefs } from './review-git'
 
 export interface QueueFile {
   relPath: string
@@ -31,6 +32,12 @@ export interface QueueEntry {
   primaryRelPath: string | null
   files: QueueFile[]
   source: QueueSource
+  // 入队时该资产在托管分支 HEAD 上的基线标识（blob / tree SHA，或「不存在」）。
+  // 旧条目没有这个字段，按 undefined 处理（走原逻辑，不做基线校验）。
+  baseRef?: string
+  // 由 listQueue 标注：快照基线已落后于线上 HEAD（桌面审核列表「已过时」标识）。
+  // readEntry 不算这个值，避免每次读条目都多跑一次 git。
+  stale?: boolean
 }
 
 // 队列元数据文件：记录来源，并在快照没有主 Markdown 时代为记录审核状态。
@@ -44,6 +51,10 @@ interface QueueMeta {
   reviewReason?: string
   reviewedAt?: string
   source?: QueueSource
+  // 入队时该资产在托管分支 HEAD 的基线标识：通过前用它与「当前 HEAD」比对，
+  // 拦住「先过新快照、再过旧快照」造成的线上内容静默回退（P1）。
+  // 只有入队时读不到 git（未托管 / 仓库不可用）才不写这个字段。
+  baseRef?: string
 }
 
 const TS_DIR_RE = /^\d{10,}$/
@@ -139,6 +150,9 @@ export function enqueue(root: string, input: EnqueueInput): EnqueueResult {
       fs.writeFileSync(target, content, 'utf-8')
     }
     const meta: QueueMeta = { source: input.source || 'update' }
+    // 基线标识在入队时定下：读不到 git（未托管 / 仓库不可用）时不写，该条目走原逻辑
+    const base = headAssetRef(root, kind, name)
+    if (base.ref) meta.baseRef = base.ref
     // 没有主 Markdown 的快照（如只改了 meta-data/flow.json）用 meta 承载状态
     if (!primary) meta.reviewStatus = 'pending'
     writeMeta(dir, meta)
@@ -189,6 +203,7 @@ export function readEntry(root: string, kind: AssetKind, name: string, ts: strin
     primaryRelPath,
     files,
     source: meta?.source || 'update',
+    ...(meta?.baseRef ? { baseRef: meta.baseRef } : {}),
   }
 }
 
@@ -217,6 +232,10 @@ export function newerPendingTimestamp(root: string, kind: AssetKind, name: strin
   return null
 }
 
+// 快照基线是否落后于线上：与 approveEntry 的基线校验同一判定。
+// 判在 listQueue 里一次批量算完（每条单跑一次 git 会把列表拖慢）：stale 为 true 的条目
+// 在审核列表/详情里标「已过时」，通过时会被后端拒绝。
+
 // 列举队列：默认只看待审，按时间戳升序（先入先审）
 export function listQueue(root: string, status: ReviewStatus = 'pending'): QueueEntry[] {
   const base = reviewQueueRoot(root)
@@ -243,8 +262,26 @@ export function listQueue(root: string, status: ReviewStatus = 'pending'): Queue
     walk(kind.name, path.join(base, kind.name))
   }
 
+  markStale(root, entries)
+
   return entries.sort((a, b) =>
     Number(a.timestamp) - Number(b.timestamp) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+}
+
+// 「已过时」标注：一次 git 调用算出所有带 baseRef 条目的当前基线。
+// 读不到仓库（未托管 / 仓库不可用）时一律不标：不误报，真正的拦截在通过时。
+function markStale(root: string, entries: QueueEntry[]): void {
+  const withBase = entries.filter((entry) => entry.baseRef !== undefined)
+  const refs = withBase.length > 0
+    ? headAssetRefs(root, withBase.map((entry) => ({ kind: entry.kind, name: entry.name }))).refs
+    : undefined
+  for (const entry of entries) {
+    if (entry.baseRef === undefined || !refs) {
+      entry.stale = false
+      continue
+    }
+    entry.stale = (refs.get(`${entry.kind}/${entry.name}`) ?? entry.baseRef) !== entry.baseRef
+  }
 }
 
 // 改写快照状态：有主 Markdown 写 frontmatter，否则退回队列元数据

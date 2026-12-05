@@ -5,12 +5,12 @@ import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownR
 import { useToastStore } from '../../stores/toastStore'
 import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
 import { useReviewStore } from '../../stores/reviewStore'
-import type { ResourceFile, ResourceFileType } from '../../types'
+import type { AssetSaveOutcome, ResourceFile, ResourceFileType } from '../../types'
 
 interface ResourceModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (resource: Omit<ResourceFile, 'id' | 'createdAt' | 'updatedAt'>) => Promise<boolean>
+  onConfirm: (resource: Omit<ResourceFile, 'id' | 'createdAt' | 'updatedAt'>) => Promise<AssetSaveOutcome>
   mode: 'create' | 'edit'
   initialData?: ResourceFile
   existingNames?: string[]
@@ -116,21 +116,22 @@ export const ResourceModal: FC<ResourceModalProps> = ({
     setInvalidFields(new Set())
 
     // 提交
-    const success = await onConfirm({
+    const outcome = await onConfirm({
       name: name.trim(),
       type: resourceType,
       description: description.trim() || undefined,
       content: content.trim(),
     })
 
-    if (success) {
+    if (outcome.success) {
       // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功
       if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast(mode === 'create' ? '资源创建成功' : '资源更新成功', 'success')
       }
       handleClose(true)
     } else {
-      addToast(mode === 'create' ? '资源创建失败，请重试' : '资源更新失败，请重试', 'error')
+      // 后端原文优先（例如入队基线被脏改动拦住的具体文件清单），异常时才用兜底文案
+      addToast(outcome.error || (mode === 'create' ? '资源创建失败，请重试' : '资源更新失败，请重试'), 'error')
     }
   }
 
