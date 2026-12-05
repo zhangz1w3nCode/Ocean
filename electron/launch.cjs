@@ -110,11 +110,6 @@ const getSkillSubDir = (skillName, subDir) => {
   return subDirPath
 }
 
-// 获取工作流文件路径（详情）
-const getWorkflowFilePath = (id) => {
-  return path.join(getWorkflowsDir(), `${id}.json`)
-}
-
 // 获取所有工作流列表文件路径
 const getAllWorkflowsFilePath = () => {
   return path.join(getWorkflowsDir(), 'workflows.json')
@@ -184,68 +179,53 @@ ipcMain.handle('get-app-version', () => {
 
 // ===== 工作流文件相关 IPC（Markdown 格式）=====
 
-// 保存工作流文件（Markdown格式，以名称命名）
-ipcMain.handle('save-workflow-file', (_, name, content) => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    const fileName = `${name}.md`
-    const filePath = path.join(workflowsDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
-  } catch (error) {
-    console.error('保存工作流文件失败:', error)
-    return { success: false, error: String(error) }
-  }
+// ===== 资产审核托管（.ocean/.git + reviewQueue）=====
+// 逻辑全部在 electron/core/*.ts（编译产物 electron/dist/core），handler 只做转调与错误包装
+const reviewCore = () => ({
+  assetWrite: require('./dist/core/asset-write.js'),
+  actions: require('./dist/core/review-actions.js'),
+  git: require('./dist/core/review-git.js'),
+  queue: require('./dist/core/review-queue.js'),
 })
 
-// 加载单个工作流文件内容
-ipcMain.handle('load-workflow-file', (_, name) => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    const filePath = path.join(workflowsDir, `${name}.md`)
-    if (!fs.existsSync(filePath)) {
-      return { success: true, content: null, mtime: null }
-    }
-    const content = fs.readFileSync(filePath, 'utf-8')
-    const stats = fs.statSync(filePath)
-    return { success: true, content, mtime: stats.mtime.toISOString() }
-  } catch (error) {
-    console.error('加载工作流文件失败:', error)
-    return { success: false, error: String(error), content: null, mtime: null }
+// 统一写入：托管开启时入队，未开启时直落盘。返回值带上 queued 供前端提示
+// source 不传时由 saveAsset 按线上是否存在推断（新建 = create / 更新 = update）。
+// extra 透传给 saveAsset（如 replaceScopes 表示这些目录的直接子文件以调用方为准）
+// skippedBinaryFiles：目录型资产里被丢弃的非文本文件（P1-A/P2-R2），必须透传到 UI/CLI，
+// 否则用户会以为「编辑已保存」而实际被跳过。
+const toIpcSaveResult = (res) => {
+  if (!res.success) return { success: false, error: res.error }
+  const out = { success: true, queued: !!res.queued, timestamp: res.timestamp }
+  if (Array.isArray(res.skippedBinaryFiles) && res.skippedBinaryFiles.length > 0) {
+    out.skippedBinaryFiles = res.skippedBinaryFiles
   }
-})
+  return out
+}
 
-// 删除单个工作流文件
-ipcMain.handle('delete-workflow-file', (_, name) => {
-  try {
-    const workflowsDir = getWorkflowsDir()
-    const filePath = path.join(workflowsDir, `${name}.md`)
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath)
-    }
-    return { success: true }
-  } catch (error) {
-    console.error('删除工作流文件失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
+const saveAssetViaReview = (kind, name, files, source, extra) => {
+  // 桌面端写入统一走这个函数（可单测）：避免 IPC 层自己硬编码 source，与 CLI 行为保持一致
+  const { saveAssetFromDesktop } = require('./dist/source/desktop/assetSave.js')
+  return toIpcSaveResult(saveAssetFromDesktop(getProjectRoot(), { kind, name, files, source, ...(extra || {}) }))
+}
 
-// 加载所有工作流文件列表（返回所有 .md 文件名）
-ipcMain.handle('load-all-workflow-files', () => {
+// 托管状态（none/managed/error）：error 不能当「未托管」处理，否则会绕过审核直写线上
+const reviewManagedState = () => {
   try {
-    const workflowsDir = getWorkflowsDir()
-    if (!fs.existsSync(workflowsDir)) {
-      return { success: true, files: [] }
-    }
-    const files = fs.readdirSync(workflowsDir)
-      .filter(file => file.endsWith('.md'))
-      .map(file => file)
-    return { success: true, files }
+    return reviewCore().assetWrite.reviewManagedState(getProjectRoot())
   } catch (error) {
-    console.error('加载工作流文件列表失败:', error)
-    return { success: false, error: String(error), files: [] }
+    return { state: 'error', error: String(error) }
   }
-})
+}
+
+// 托管开启时结构性操作（删除/重命名/建目录）统一关闭（D6：没有直写逃生口）
+// 仓库不可用（error）时同样拒绝，并带上 git stderr
+const structuralBlock = (action) => {
+  try {
+    return reviewCore().assetWrite.structuralWriteBlock(getProjectRoot(), action)
+  } catch (error) {
+    return `资产托管状态检查失败，已拒绝${action}: ${String(error)}`
+  }
+}
 
 // ===== 工作流文件夹操作 IPC（新版文件夹结构）=====
 
@@ -262,6 +242,12 @@ const getWorkflowMetaDataPath = (name) => {
 // 创建工作流文件夹
 ipcMain.handle('create-workflow-folder', (_, name) => {
   try {
+    // 托管开启时目录只在审核通过时创建：这里不落盘，避免未审内容出现在资产目录（D1）
+    const state = reviewManagedState()
+    if (state.state === 'error') {
+      return { success: false, error: `资产托管仓库不可用，已拒绝新建目录: ${state.error}` }
+    }
+    if (state.state === 'managed') return { success: true, queued: true }
     const folderPath = getWorkflowFolderPath(name)
     const metaDataPath = getWorkflowMetaDataPath(name)
 
@@ -298,17 +284,10 @@ ipcMain.handle('load-workflow-md', (_, name) => {
   }
 })
 
-// 保存工作流文件夹的WORKFLOW.md内容
+// 保存工作流文件夹的WORKFLOW.md内容（走统一写入入口：托管时入队）
 ipcMain.handle('save-workflow-md', (_, name, content) => {
   try {
-    const folderPath = getWorkflowFolderPath(name)
-    // 确保文件夹存在
-    if (!fs.existsSync(folderPath)) {
-      fs.mkdirSync(folderPath, { recursive: true })
-    }
-    const filePath = path.join(folderPath, 'WORKFLOW.md')
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('workflows', name, [{ relPath: 'WORKFLOW.md', content }])
   } catch (error) {
     console.error('保存WORKFLOW.md失败:', error)
     return { success: false, error: String(error) }
@@ -331,20 +310,41 @@ ipcMain.handle('load-workflow-flow-json', (_, name) => {
   }
 })
 
-// 保存工作流的flow.json
+// 一次保存整份工作流资产：WORKFLOW.md + meta-data/flow.json + 局部节点 nodes/*.md 进同一条快照
+// （托管时一次待审）。载荷 → 文件集的映射在 dist/source/desktop/workflowAssetSave.js（可单测）。
+ipcMain.handle('save-workflow-asset', (_, name, payload) => {
+  try {
+    const { saveWorkflowAssetFromDesktop } = require('./dist/source/desktop/workflowAssetSave.js')
+    return toIpcSaveResult(saveWorkflowAssetFromDesktop(getProjectRoot(), name, payload || {}))
+  } catch (error) {
+    console.error('保存工作流资产失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 保存工作流的flow.json（走统一写入入口：托管时入队）
 ipcMain.handle('save-workflow-flow-json', (_, name, content) => {
   try {
-    const metaDataPath = getWorkflowMetaDataPath(name)
-    // 确保meta-data文件夹存在
-    if (!fs.existsSync(metaDataPath)) {
-      fs.mkdirSync(metaDataPath, { recursive: true })
-    }
-    const filePath = path.join(metaDataPath, 'flow.json')
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('workflows', name, [{ relPath: 'meta-data/flow.json', content }])
   } catch (error) {
     console.error('保存flow.json失败:', error)
     return { success: false, error: String(error) }
+  }
+})
+
+// 旧单文件工作流（.ocean/workflows/<name>.md）：只读检测，供列表页横幅提示（P2-24）
+ipcMain.handle('load-legacy-workflows', () => {
+  try {
+    const workflowsDir = getWorkflowsDir()
+    if (!fs.existsSync(workflowsDir)) return { success: true, files: [] }
+    const files = fs.readdirSync(workflowsDir, { withFileTypes: true })
+      .filter((dirent) => dirent.isFile() && dirent.name.toLowerCase().endsWith('.md'))
+      .map((dirent) => dirent.name.replace(/\.md$/i, ''))
+      .sort()
+    return { success: true, files }
+  } catch (error) {
+    console.error('检测旧单文件工作流失败:', error)
+    return { success: false, error: String(error), files: [] }
   }
 })
 
@@ -368,6 +368,8 @@ ipcMain.handle('load-all-workflow-folders', () => {
 // 删除工作流文件夹
 ipcMain.handle('delete-workflow-folder', (_, name) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const folderPath = getWorkflowFolderPath(name)
     if (fs.existsSync(folderPath)) {
       fs.rmSync(folderPath, { recursive: true, force: true })
@@ -382,6 +384,9 @@ ipcMain.handle('delete-workflow-folder', (_, name) => {
 // 重命名工作流文件夹
 ipcMain.handle('rename-workflow-folder', (_, oldName, newName) => {
   try {
+    // 重命名直接改线上目录，与「入队后再落盘」冲突，托管开启时先关闭
+    const blocked = structuralBlock('重命名')
+    if (blocked) return { success: false, error: blocked }
     const oldPath = getWorkflowFolderPath(oldName)
     const newPath = getWorkflowFolderPath(newName)
     if (fs.existsSync(oldPath)) {
@@ -751,14 +756,10 @@ ipcMain.handle('unsubscribe-instance-detail', () => {
 })
 
 
-// 保存节点文件（Markdown格式，以名称命名）
+// 保存节点文件（Markdown格式，以名称命名；走统一写入入口）
 ipcMain.handle('save-node-file', (_, name, content) => {
   try {
-    const nodesDir = getNodesDir()
-    const fileName = `${name}.md`
-    const filePath = path.join(nodesDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('nodes', name, [{ relPath: `${name}.md`, content }])
   } catch (error) {
     console.error('保存节点文件失败:', error)
     return { success: false, error: String(error) }
@@ -785,6 +786,8 @@ ipcMain.handle('load-node-file', (_, name) => {
 // 删除单个节点文件
 ipcMain.handle('delete-node-file', (_, name) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const nodesDir = getNodesDir()
     const filePath = path.join(nodesDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -822,17 +825,12 @@ const getWorkflowLocalNodesPath = (workflowName) => {
 }
 
 // 保存局部节点文件
+// 审核托管中不直写线上（P1-B）：局部节点随「保存工作流」一起入队，一次保存 = 一条快照。
 ipcMain.handle('save-local-node', (_, workflowName, nodeName, content) => {
   try {
+    const { writeLocalNodeDirect } = require('./dist/source/desktop/workflowAssetSave.js')
     const nodesDir = getWorkflowLocalNodesPath(workflowName)
-    // 确保nodes目录存在
-    if (!fs.existsSync(nodesDir)) {
-      fs.mkdirSync(nodesDir, { recursive: true })
-    }
-    const fileName = `${nodeName}.md`
-    const filePath = path.join(nodesDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return writeLocalNodeDirect(getProjectRoot(), path.join(nodesDir, `${nodeName}.md`), content)
   } catch (error) {
     console.error('保存局部节点文件失败:', error)
     return { success: false, error: String(error) }
@@ -874,8 +872,12 @@ ipcMain.handle('load-all-local-nodes', (_, workflowName) => {
 })
 
 // 删除局部节点文件
+// 审核托管中删除同样随工作流保存生效（删掉节点后保存 → 快照里没有它 → 通过时 prune 删除）
 ipcMain.handle('delete-local-node', (_, workflowName, nodeName) => {
   try {
+    const { localNodeDirectWriteBlock } = require('./dist/source/desktop/workflowAssetSave.js')
+    const blocked = localNodeDirectWriteBlock(getProjectRoot(), '删除局部节点')
+    if (blocked) return { success: false, error: blocked }
     const nodesDir = getWorkflowLocalNodesPath(workflowName)
     const filePath = path.join(nodesDir, `${nodeName}.md`)
     if (fs.existsSync(filePath)) {
@@ -890,15 +892,10 @@ ipcMain.handle('delete-local-node', (_, workflowName, nodeName) => {
 
 // ===== 资源文件相关 IPC =====
 
-// 保存资源文件（Markdown格式，以名称命名）
+// 保存资源文件（Markdown格式，以名称命名；走统一写入入口）
 ipcMain.handle('save-resource-file', (_, name, content) => {
   try {
-    const resourcesDir = getResourcesDir()
-    // 文件名使用 名称.md 格式
-    const fileName = `${name}.md`
-    const filePath = path.join(resourcesDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('resources', name, [{ relPath: `${name}.md`, content }])
   } catch (error) {
     console.error('保存资源文件失败:', error)
     return { success: false, error: String(error) }
@@ -925,6 +922,8 @@ ipcMain.handle('load-resource-file', (_, name) => {
 // 删除单个资源文件
 ipcMain.handle('delete-resource-file', (_, name) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const resourcesDir = getResourcesDir()
     const filePath = path.join(resourcesDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -956,14 +955,10 @@ ipcMain.handle('load-all-resource-files', () => {
 
 // ===== 智能体文件相关 IPC =====
 
-// 保存智能体文件（Markdown格式，以名称命名）
+// 保存智能体文件（Markdown格式，以名称命名；走统一写入入口）
 ipcMain.handle('save-agent-file', (_, name, content) => {
   try {
-    const agentsDir = getAgentsDir()
-    const fileName = `${name}.md`
-    const filePath = path.join(agentsDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('agents', name, [{ relPath: `${name}.md`, content }])
   } catch (error) {
     console.error('保存智能体文件失败:', error)
     return { success: false, error: String(error) }
@@ -990,6 +985,8 @@ ipcMain.handle('load-agent-file', (_, name) => {
 // 删除单个智能体文件
 ipcMain.handle('delete-agent-file', (_, name) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const agentsDir = getAgentsDir()
     const filePath = path.join(agentsDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -1042,18 +1039,10 @@ const scanDirRecursive = (dir, baseDir = dir, result = []) => {
   return result
 }
 
-// 保存知识库文件（Markdown格式，支持子目录路径，如 "backend/api"）
+// 保存知识库文件（Markdown格式，支持子目录路径，如 "backend/api"；走统一写入入口）
 ipcMain.handle('save-knowledge-file', (_, name, content) => {
   try {
-    const knowledgesDir = getKnowledgesDir()
-    const filePath = path.join(knowledgesDir, `${name}.md`)
-    // 自动创建中间目录
-    const dirPath = path.dirname(filePath)
-    if (!fs.existsSync(dirPath)) {
-      fs.mkdirSync(dirPath, { recursive: true })
-    }
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('knowledges', name, [{ relPath: `${name}.md`, content }])
   } catch (error) {
     console.error('保存知识库文件失败:', error)
     return { success: false, error: String(error) }
@@ -1080,6 +1069,8 @@ ipcMain.handle('load-knowledge-file', (_, name) => {
 // 删除单个知识库文件（支持子目录路径）
 ipcMain.handle('delete-knowledge-file', (_, name) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const knowledgesDir = getKnowledgesDir()
     const filePath = path.join(knowledgesDir, `${name}.md`)
     if (fs.existsSync(filePath)) {
@@ -1089,344 +1080,6 @@ ipcMain.handle('delete-knowledge-file', (_, name) => {
   } catch (error) {
     console.error('删除知识库文件失败:', error)
     return { success: false, error: String(error) }
-  }
-})
-
-// ===== 知识库独立 git 仓库支持（.ocean/knowledges 作为独立仓库，与父项目仓库解耦） =====
-// 知识审核全链路固定使用该本地分支，不随 .ocean/knowledges 外部 checkout 漂移
-const KNOWLEDGE_GIT_BRANCH = 'ocean-knowledge'
-
-// 归一化知识相对路径：去掉 .md 后缀，拒绝绝对路径/反斜杠/空段/./..
-const normalizeKnowledgeRel = (name) => {
-  const normalized = String(name == null ? '' : name).replace(/\.md$/, '')
-  if (
-    !normalized ||
-    normalized.startsWith('/') ||
-    normalized.includes('\\') ||
-    normalized.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
-  ) {
-    return null
-  }
-  return normalized
-}
-
-// 在 .ocean/knowledges 独立仓库内执行 git 命令
-const runGitInKnowledges = (args, opts) => {
-  const knowledgesDir = getKnowledgesDir()
-  return child_process.spawnSync('git', ['-C', knowledgesDir, ...args], {
-    encoding: 'utf-8',
-    ...(opts || {}),
-  })
-}
-
-// .ocean/knowledges 自身是否为 git 仓库根（而非父仓库的子目录）
-// 解析真实路径（消除 macOS /tmp -> /private/tmp 之类的符号链接差异）
-const realPath = (p) => {
-  try {
-    return fs.realpathSync(p)
-  } catch {
-    return path.resolve(p)
-  }
-}
-
-const isKnowledgesGitManaged = () => {
-  try {
-    const knowledgesDir = getKnowledgesDir()
-    if (!fs.existsSync(path.join(knowledgesDir, '.git'))) return false
-    const result = runGitInKnowledges(['rev-parse', '--show-toplevel'])
-    if (result.status !== 0 || typeof result.stdout !== 'string') return false
-    return realPath(result.stdout.trim()) === realPath(knowledgesDir)
-  } catch (error) {
-    return false
-  }
-}
-
-// 提交身份：优先读取 git 配置，缺失时回退到内置身份
-const knowledgeGitIdentityArgs = () => {
-  const args = []
-  try {
-    const email = child_process.spawnSync('git', ['config', 'user.email'], { encoding: 'utf-8' })
-    if (!email.stdout || !String(email.stdout).trim()) {
-      args.push('-c', 'user.email=ocean@local')
-    }
-    const name = child_process.spawnSync('git', ['config', 'user.name'], { encoding: 'utf-8' })
-    if (!name.stdout || !String(name.stdout).trim()) {
-      args.push('-c', 'user.name=Ocean')
-    }
-  } catch (error) {
-    args.push('-c', 'user.email=ocean@local', '-c', 'user.name=Ocean')
-  }
-  return args
-}
-
-// 本地时间戳：YYYYMMDDHHmmss
-const knowledgeTimestamp = () => {
-  const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-}
-
-const defaultKnowledgeCommitMessage = () =>
-  `chore(knowledge): ${knowledgeTimestamp()} knowledge card is updated`
-
-// 固定分支上是否已产生提交（可作为 diff 基线与回滚目标）
-const knowledgeHasCommits = () => {
-  const result = runGitInKnowledges(['rev-parse', '--verify', '--quiet', `refs/heads/${KNOWLEDGE_GIT_BRANCH}`])
-  return result.status === 0
-}
-
-// 固定分支是否已存在
-const knowledgeBranchExists = () =>
-  runGitInKnowledges(['show-ref', '--verify', '--quiet', `refs/heads/${KNOWLEDGE_GIT_BRANCH}`]).status === 0
-
-// 保证工作区 HEAD 落在固定分支：分支不存在则从当前 HEAD 切出（完整保留历史），已存在则切回
-// 失败时必须交调用方中止，禁止降级为按 HEAD 操作
-const ensureKnowledgeBranch = () => {
-  try {
-    const current = runGitInKnowledges(['symbolic-ref', '--short', '-q', 'HEAD'])
-    if (current.status === 0 && typeof current.stdout === 'string' && current.stdout.trim() === KNOWLEDGE_GIT_BRANCH) {
-      return { ok: true, changed: false }
-    }
-    const checkout = knowledgeBranchExists()
-      ? runGitInKnowledges(['checkout', KNOWLEDGE_GIT_BRANCH])
-      : runGitInKnowledges(['checkout', '-b', KNOWLEDGE_GIT_BRANCH])
-    if (checkout.status !== 0) {
-      const out = `${checkout.stderr || ''}${checkout.stdout || ''}`.trim()
-      return { ok: false, error: out || `切换到 ${KNOWLEDGE_GIT_BRANCH} 分支失败` }
-    }
-    return { ok: true, changed: true }
-  } catch (error) {
-    return { ok: false, error: String(error) }
-  }
-}
-
-// 查询知识库 git 托管状态（已托管时顺带把分支拉回固定分支）
-ipcMain.handle('knowledge-git-status', () => {
-  try {
-    const managed = isKnowledgesGitManaged()
-    if (!managed) {
-      return { success: true, managed: false, branch: null, hasCommits: false }
-    }
-    const ensured = ensureKnowledgeBranch()
-    if (!ensured.ok) {
-      const branchResult = runGitInKnowledges(['symbolic-ref', '--short', '-q', 'HEAD'])
-      const branch = branchResult.status === 0 && branchResult.stdout ? branchResult.stdout.trim() : null
-      return {
-        success: true,
-        managed: true,
-        branch,
-        hasCommits: knowledgeHasCommits(),
-        branchError: `知识库当前在 ${branch || '未知'} 分支，无法自动切换到 ${KNOWLEDGE_GIT_BRANCH}：${ensured.error}`,
-      }
-    }
-    return { success: true, managed: true, branch: KNOWLEDGE_GIT_BRANCH, hasCommits: knowledgeHasCommits() }
-  } catch (error) {
-    console.error('查询知识库 git 托管状态失败:', error)
-    return { success: false, error: String(error), managed: false }
-  }
-})
-
-// 开启 git 托管：git init（固定分支 ocean-knowledge）+ 现有知识初始基线提交
-ipcMain.handle('knowledge-git-init', () => {
-  try {
-    const knowledgesDir = getKnowledgesDir()
-    if (isKnowledgesGitManaged()) {
-      const ensured = ensureKnowledgeBranch()
-      if (!ensured.ok) return { success: false, error: ensured.error }
-      return { success: true, alreadyManaged: true, branch: KNOWLEDGE_GIT_BRANCH, hasCommits: knowledgeHasCommits() }
-    }
-    let init = child_process.spawnSync('git', ['-C', knowledgesDir, 'init', '-b', KNOWLEDGE_GIT_BRANCH], { encoding: 'utf-8' })
-    if (init.status !== 0) {
-      init = child_process.spawnSync('git', ['-C', knowledgesDir, 'init'], { encoding: 'utf-8' })
-      if (init.status !== 0) {
-        return { success: false, error: init.stderr ? String(init.stderr) : 'git init 失败' }
-      }
-      child_process.spawnSync('git', ['-C', knowledgesDir, 'symbolic-ref', 'HEAD', `refs/heads/${KNOWLEDGE_GIT_BRANCH}`], { encoding: 'utf-8' })
-    }
-    // 排除索引等二进制产物
-    const ignorePath = path.join(knowledgesDir, '.gitignore')
-    if (!fs.existsSync(ignorePath)) {
-      fs.writeFileSync(ignorePath, '*.sqlite\n.trash-box/\n', 'utf-8')
-    }
-    const add = runGitInKnowledges(['add', '-A'])
-    if (add.status !== 0) {
-      return { success: false, error: add.stderr ? String(add.stderr) : 'git add 失败' }
-    }
-    const identity = knowledgeGitIdentityArgs()
-    const commit = runGitInKnowledges([...identity, 'commit', '-m', 'chore(knowledge): initialize knowledge base as baseline'])
-    if (commit.status !== 0) {
-      const out = `${commit.stdout || ''}${commit.stderr || ''}`
-      if (/nothing to commit|no changes added/i.test(out)) {
-        return { success: true, branch: KNOWLEDGE_GIT_BRANCH, hasCommits: false }
-      }
-      return { success: false, error: out || 'git commit 失败' }
-    }
-    return { success: true, branch: KNOWLEDGE_GIT_BRANCH, hasCommits: true }
-  } catch (error) {
-    console.error('开启知识库 git 托管失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
-
-// 知识文件提交历史（仅取固定分支，用于历史版本列表）
-ipcMain.handle('knowledge-git-log', (_, name) => {
-  try {
-    const normalized = normalizeKnowledgeRel(name)
-    if (!normalized) return { success: false, error: '非法的知识路径', commits: [] }
-    if (!isKnowledgesGitManaged()) return { success: true, commits: [] }
-    const relPath = `${normalized}.md`
-    const result = runGitInKnowledges(['log', '--format=%H%x1f%an%x1f%aI%x1f%s', KNOWLEDGE_GIT_BRANCH, '--', relPath])
-    if (result.status !== 0 || typeof result.stdout !== 'string') {
-      return { success: true, commits: [] }
-    }
-    const commits = result.stdout
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => {
-        const [hash, author, date, subject] = line.split('\x1f')
-        return { hash, author, date, subject }
-      })
-    return { success: true, commits }
-  } catch (error) {
-    console.error('读取知识文件 git 历史失败:', error)
-    return { success: false, error: String(error), commits: [] }
-  }
-})
-
-// 读取知识文件在指定历史版本中的原文
-ipcMain.handle('knowledge-git-show', (_, name, rev) => {
-  try {
-    const normalized = normalizeKnowledgeRel(name)
-    if (!normalized) return { success: false, error: '非法的知识路径', content: null }
-    const sha = String(rev == null ? '' : rev)
-    if (!/^[0-9a-fA-F]{4,40}$/.test(sha)) {
-      return { success: false, error: '非法的版本号', content: null }
-    }
-    if (!isKnowledgesGitManaged()) return { success: true, content: null }
-    const relPath = `${normalized}.md`
-    const result = runGitInKnowledges(['show', `${sha}:${relPath}`])
-    if (result.status !== 0 || typeof result.stdout !== 'string') {
-      return { success: true, content: null }
-    }
-    return { success: true, content: result.stdout }
-  } catch (error) {
-    console.error('读取知识文件 git 版本内容失败:', error)
-    return { success: false, error: String(error), content: null }
-  }
-})
-
-// 提交知识文件到 .ocean/knowledges 的固定分支 ocean-knowledge（审核通过）
-ipcMain.handle('knowledge-git-commit', (_, name, message) => {
-  try {
-    const normalized = normalizeKnowledgeRel(name)
-    if (!normalized) return { success: false, error: '非法的知识路径' }
-    if (!isKnowledgesGitManaged()) return { success: false, error: '知识库尚未开启 git 托管' }
-    const ensured = ensureKnowledgeBranch()
-    if (!ensured.ok) return { success: false, error: ensured.error }
-    const relPath = `${normalized}.md`
-    const filePath = path.join(getKnowledgesDir(), relPath)
-    if (!fs.existsSync(filePath)) return { success: false, error: '知识文件不存在' }
-    const rawMessage = String(message == null ? '' : message).replace(/\r\n/g, '\n').trim()
-    const msg = rawMessage || defaultKnowledgeCommitMessage()
-    const add = runGitInKnowledges(['add', '--', relPath])
-    if (add.status !== 0) {
-      return { success: false, error: add.stderr ? String(add.stderr) : 'git add 失败' }
-    }
-    const identity = knowledgeGitIdentityArgs()
-    const commit = runGitInKnowledges([...identity, 'commit', '-m', msg, '--', relPath])
-    if (commit.status !== 0) {
-      const out = `${commit.stdout || ''}${commit.stderr || ''}`
-      if (/nothing to commit|no changes added|nothing added to commit/i.test(out)) {
-        return { success: true, noChanges: true, message: msg }
-      }
-      return { success: false, error: out || 'git commit 失败' }
-    }
-    const rev = runGitInKnowledges(['rev-parse', KNOWLEDGE_GIT_BRANCH])
-    return { success: true, hash: rev.status === 0 && rev.stdout ? rev.stdout.trim() : null, message: msg }
-  } catch (error) {
-    console.error('提交知识文件到 git 失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
-
-// 回滚知识文件到固定分支的最近一次提交（审核不通过）；无基线时删除文件
-ipcMain.handle('knowledge-git-rollback', (_, name) => {
-  try {
-    const normalized = normalizeKnowledgeRel(name)
-    if (!normalized) return { success: false, error: '非法的知识路径' }
-    if (!isKnowledgesGitManaged()) return { success: false, error: '知识库尚未开启 git 托管' }
-    const ensured = ensureKnowledgeBranch()
-    if (!ensured.ok) return { success: false, error: ensured.error }
-    const relPath = `${normalized}.md`
-    const filePath = path.join(getKnowledgesDir(), relPath)
-    const hasBaseline = knowledgeHasCommits() &&
-      runGitInKnowledges(['cat-file', '-e', `${KNOWLEDGE_GIT_BRANCH}:${relPath}`]).status === 0
-    if (hasBaseline) {
-      const checkout = runGitInKnowledges(['checkout', KNOWLEDGE_GIT_BRANCH, '--', relPath])
-      if (checkout.status !== 0) {
-        return { success: false, error: checkout.stderr ? String(checkout.stderr) : 'git checkout 失败' }
-      }
-      return { success: true, action: 'restored' }
-    }
-    runGitInKnowledges(['rm', '--cached', '--ignore-unmatch', '--', relPath])
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath)
-    }
-    return { success: true, action: 'deleted' }
-  } catch (error) {
-    console.error('回滚知识文件失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
-
-// 知识库 git 配置（LLM 提交信息开关与提示词）
-ipcMain.handle('load-knowledge-git-config', () => {
-  try {
-    const configPath = path.join(getProjectRoot(), '.ocean', 'knowledge-git.json')
-    if (!fs.existsSync(configPath)) {
-      return { success: true, config: null }
-    }
-    const content = fs.readFileSync(configPath, 'utf-8')
-    return { success: true, config: JSON.parse(content) }
-  } catch (error) {
-    console.error('读取知识库 git 配置失败:', error)
-    return { success: false, error: String(error), config: null }
-  }
-})
-
-ipcMain.handle('save-knowledge-git-config', (_, config) => {
-  try {
-    const dir = path.join(getProjectRoot(), '.ocean')
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-    const configPath = path.join(dir, 'knowledge-git.json')
-    fs.writeFileSync(configPath, JSON.stringify(config || {}, null, 2), 'utf-8')
-    return { success: true }
-  } catch (error) {
-    console.error('保存知识库 git 配置失败:', error)
-    return { success: false, error: String(error) }
-  }
-})
-
-// 读取知识文件在 .ocean/knowledges 固定分支最新提交中的基线内容（审核页 diff 用）
-// 返回 null 表示无基线（如知识库未托管 / 文件为新建未提交）
-ipcMain.handle('get-knowledge-baseline', (_, name) => {
-  try {
-    const normalized = normalizeKnowledgeRel(name)
-    if (!normalized) {
-      return { success: false, error: '非法的知识路径', content: null }
-    }
-    if (!isKnowledgesGitManaged()) {
-      return { success: true, content: null }
-    }
-    const relPath = `${normalized}.md`
-    const result = runGitInKnowledges(['show', `${KNOWLEDGE_GIT_BRANCH}:${relPath}`])
-    if (result.status !== 0 || typeof result.stdout !== 'string') {
-      return { success: true, content: null }
-    }
-    return { success: true, content: result.stdout }
-  } catch (error) {
-    console.error('读取知识文件 git 基线失败:', error)
-    return { success: false, error: String(error), content: null }
   }
 })
 
@@ -3091,7 +2744,7 @@ ipcMain.handle('load-knowledge-template-file', async (_, templateType) => {
 
 // ===== 技能文件相关 IPC =====
 
-// 创建技能目录结构
+// 创建技能目录结构（走统一写入入口：托管时整技能快照入队）
 ipcMain.handle('create-skill-directory', (_, name, input) => {
   try {
     const skillsDir = getSkillsDir()
@@ -3101,58 +2754,67 @@ ipcMain.handle('create-skill-directory', (_, name, input) => {
       return { success: false, error: '技能目录已存在' }
     }
 
-    // 创建目录结构
-    fs.mkdirSync(skillDir, { recursive: true })
-
-    // 创建子目录
-    const subDirs = ['scripts', 'references', 'examples']
-    for (const subDir of subDirs) {
-      fs.mkdirSync(path.join(skillDir, subDir), { recursive: true })
-    }
-
-    // 创建 SKILL.md 文件
+    const data = input || {}
     const skillMdContent = `---
 name: ${name}
-description: ${input.description || ''}
+description: ${data.description || ''}
 ---
-${input.content || ''}`
-    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), skillMdContent, 'utf-8')
-
-    // 创建资源文件
-    if (input.scripts) {
-      for (const script of input.scripts) {
-        fs.writeFileSync(path.join(skillDir, 'scripts', script.name), script.content, 'utf-8')
-      }
-    }
-    if (input.references) {
-      for (const ref of input.references) {
-        fs.writeFileSync(path.join(skillDir, 'references', ref.name), ref.content, 'utf-8')
-      }
-    }
-    if (input.examples) {
-      for (const ex of input.examples) {
-        fs.writeFileSync(path.join(skillDir, 'examples', ex.name), ex.content, 'utf-8')
+${data.content || ''}`
+    const files = [{ relPath: 'SKILL.md', content: skillMdContent }]
+    for (const [subDir, key] of [['scripts', 'scripts'], ['references', 'references'], ['examples', 'examples']]) {
+      for (const item of data[key] || []) {
+        files.push({ relPath: `${subDir}/${item.name}`, content: item.content })
       }
     }
 
-    return { success: true }
+    const res = saveAssetViaReview('skills', name, files, 'create')
+    if (!res.success) return res
+
+    // 未托管时保持旧行为：补齐空的脚本/引用/示例目录
+    if (!res.queued) {
+      fs.mkdirSync(skillDir, { recursive: true })
+      for (const subDir of ['scripts', 'references', 'examples']) {
+        fs.mkdirSync(path.join(skillDir, subDir), { recursive: true })
+      }
+    }
+    return res
   } catch (error) {
     console.error('创建技能目录失败:', error)
     return { success: false, error: String(error) }
   }
 })
 
-// 保存技能 SKILL.md 文件
+// 保存整个技能目录（编辑器草稿一次提交：SKILL.md + 全部脚本/参考/示例）
+// 一次调用 = 托管态恰好 1 条待审快照 / 未托管态一次性落盘。
+// replaceScopes 把 scripts/references/examples 的直接子文件交给草稿代表：
+// 草稿里删掉的文件不进快照（托管），保存时直接删（未托管）；子目录内容不受影响
+ipcMain.handle('save-skill-directory', (_, name, files) => {
+  try {
+    const skillDir = path.join(getSkillsDir(), name)
+    const exists = fs.existsSync(skillDir)
+    const res = saveAssetViaReview('skills', name, files, exists ? 'update' : 'create', {
+      replaceScopes: ['scripts', 'references', 'examples'],
+    })
+    if (!res.success) return res
+
+    // 未托管时保持旧行为：补齐空的脚本/引用/示例目录
+    if (!res.queued) {
+      fs.mkdirSync(skillDir, { recursive: true })
+      for (const subDir of ['scripts', 'references', 'examples']) {
+        fs.mkdirSync(path.join(skillDir, subDir), { recursive: true })
+      }
+    }
+    return res
+  } catch (error) {
+    console.error('保存技能目录失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 保存技能 SKILL.md 文件（走统一写入入口）
 ipcMain.handle('save-skill-file', (_, name, content) => {
   try {
-    const skillsDir = getSkillsDir()
-    const skillDir = path.join(skillsDir, name)
-    if (!fs.existsSync(skillDir)) {
-      fs.mkdirSync(skillDir, { recursive: true })
-    }
-    const filePath = path.join(skillDir, 'SKILL.md')
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('skills', name, [{ relPath: 'SKILL.md', content }])
   } catch (error) {
     console.error('保存技能文件失败:', error)
     return { success: false, error: String(error) }
@@ -3179,6 +2841,8 @@ ipcMain.handle('load-skill-file', (_, name) => {
 // 删除技能目录
 ipcMain.handle('delete-skill-directory', (_, name) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const skillsDir = getSkillsDir()
     const skillDir = path.join(skillsDir, name)
     if (fs.existsSync(skillDir)) {
@@ -3210,13 +2874,10 @@ ipcMain.handle('load-all-skill-directories', () => {
   }
 })
 
-// 保存技能资源文件
+// 保存技能资源文件（走统一写入入口，快照路径为 <resourceType>/<fileName>）
 ipcMain.handle('save-skill-resource', (_, skillName, resourceType, fileName, content) => {
   try {
-    const subDir = getSkillSubDir(skillName, resourceType)
-    const filePath = path.join(subDir, fileName)
-    fs.writeFileSync(filePath, content, 'utf-8')
-    return { success: true }
+    return saveAssetViaReview('skills', skillName, [{ relPath: `${resourceType}/${fileName}`, content }])
   } catch (error) {
     console.error('保存技能资源文件失败:', error)
     return { success: false, error: String(error) }
@@ -3242,6 +2903,8 @@ ipcMain.handle('load-skill-resource', (_, skillName, resourceType, fileName) => 
 // 删除技能资源文件
 ipcMain.handle('delete-skill-resource', (_, skillName, resourceType, fileName) => {
   try {
+    const blocked = structuralBlock('删除')
+    if (blocked) return { success: false, error: blocked }
     const skillsDir = getSkillsDir()
     const filePath = path.join(skillsDir, skillName, resourceType, fileName)
     if (fs.existsSync(filePath)) {
@@ -3255,17 +2918,185 @@ ipcMain.handle('delete-skill-resource', (_, skillName, resourceType, fileName) =
 })
 
 // 列出技能资源文件
+// textFiles/nonTextFiles 由主进程用 isSnapshotTextFile 判定（与写入门禁/快照收集同一份规则），
+// 渲染进程只消费结果、不自己判扩展名（否则就是第二套谓词，P1-A）。
 ipcMain.handle('list-skill-resources', (_, skillName, resourceType) => {
   try {
+    const { listSkillResourceFiles } = require('./dist/source/desktop/skillResources.js')
     const skillsDir = getSkillsDir()
-    const subDirPath = path.join(skillsDir, skillName, resourceType)
-    if (!fs.existsSync(subDirPath)) {
-      return { success: true, files: [] }
-    }
-    const files = fs.readdirSync(subDirPath)
-    return { success: true, files }
+    const listing = listSkillResourceFiles(path.join(skillsDir, skillName), resourceType)
+    return { success: true, ...listing }
   } catch (error) {
     console.error('列出技能资源文件失败:', error)
+    return { success: false, error: String(error), files: [], textFiles: [], nonTextFiles: [] }
+  }
+})
+
+// ===== 审核托管 IPC（review-git / review 队列）=====
+// P1 只提供内核能力，桌面端页面属 P2；渲染端封装见 src/utils/storage.ts 的 review* 函数
+
+// 托管状态：是否托管、分支、待审数、未提交变更数
+ipcMain.handle('review-git-status', () => {
+  try {
+    const root = getProjectRoot()
+    const { git, queue } = reviewCore()
+    const status = git.gitStatus(root)
+    return {
+      success: true,
+      managed: status.managed,
+      branch: status.branch,
+      hasCommits: status.hasCommits,
+      pendingCommits: status.uncommitted,
+      pendingReviews: queue.listQueue(root, 'pending').length,
+      legacyKnowledgeRepo: git.hasLegacyKnowledgeRepo(root),
+      // 有 .ocean/.git 但 git 不可用/仓库损坏：UI 必须显示错误，不能当作「未托管」
+      ...(status.error ? { error: status.error } : {}),
+    }
+  } catch (error) {
+    console.error('查询资产托管状态失败:', error)
+    return { success: false, error: String(error), managed: false }
+  }
+})
+
+// 开启托管：git init + 白名单 .gitignore + 现有资产基线提交
+ipcMain.handle('review-git-init', () => {
+  try {
+    return reviewCore().git.initReviewGit(getProjectRoot())
+  } catch (error) {
+    console.error('开启资产托管失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 删除旧知识库仓库（仅删 .ocean/knowledges/.git，知识文件保留；删完即可初始化托管）
+ipcMain.handle('review-git-legacy-remove', () => {
+  try {
+    return reviewCore().git.removeLegacyKnowledgeRepo(getProjectRoot())
+  } catch (error) {
+    console.error('删除旧知识仓库失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 切换托管分支（已有历史不重建，仅在不存在时新建分支）
+ipcMain.handle('review-git-branch-set', (_, branch) => {
+  try {
+    return reviewCore().git.setBranch(getProjectRoot(), branch)
+  } catch (error) {
+    console.error('切换托管分支失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 审核列表：待审 / 已拒绝 / 已通过（已通过来自 git log）
+ipcMain.handle('review-list', () => {
+  try {
+    const root = getProjectRoot()
+    const { actions, queue } = reviewCore()
+    return {
+      success: true,
+      pending: queue.listQueue(root, 'pending'),
+      rejected: queue.listQueue(root, 'rejected'),
+      approved: actions.listApproved(root),
+    }
+  } catch (error) {
+    console.error('读取审核列表失败:', error)
+    return { success: false, error: String(error), pending: [], rejected: [], approved: [] }
+  }
+})
+
+// 审核详情：快照与线上内容逐文件配对（供 diff）
+ipcMain.handle('review-detail', (_, kind, name, timestamp) => {
+  try {
+    const root = getProjectRoot()
+    const { actions, queue } = reviewCore()
+    const detail = actions.getEntryDetail(root, kind, name, timestamp)
+    if (!detail.success) return detail
+    return {
+      success: true,
+      entry: queue.readEntry(root, kind, name, timestamp),
+      files: detail.files,
+      // 线上被排除在 diff 之外的二进制文件（审核页标注「不参与 diff」）
+      binaryFiles: detail.binaryFiles || [],
+      // 快照之外未跟踪的线上文件：通过时保留（不删），审核页只给一行说明
+      skippedPruneFiles: detail.skippedPruneFiles || [],
+    }
+  } catch (error) {
+    console.error('读取审核详情失败:', error)
     return { success: false, error: String(error), files: [] }
+  }
+})
+
+// 通过：落盘 + 该资产一条提交 + 删除快照
+ipcMain.handle('review-approve', (_, kind, name, timestamp, message) => {
+  try {
+    return reviewCore().actions.approveEntry(getProjectRoot(), kind, name, timestamp, { message })
+  } catch (error) {
+    console.error('审核通过失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 拒绝：原因必填，只改快照
+ipcMain.handle('review-reject', (_, kind, name, timestamp, reason) => {
+  try {
+    return reviewCore().actions.rejectEntry(getProjectRoot(), kind, name, timestamp, reason)
+  } catch (error) {
+    console.error('审核拒绝失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 单个资产的变更历史（托管分支上触及该资产的提交）
+ipcMain.handle('review-asset-history', (_, kind, name) => {
+  try {
+    const root = getProjectRoot()
+    const { git } = reviewCore()
+    const managed = git.isManaged(root)
+    return { success: true, managed, commits: managed ? git.assetHistory(root, kind, name) : [] }
+  } catch (error) {
+    console.error('读取资产变更历史失败:', error)
+    return { success: false, error: String(error), managed: false, commits: [] }
+  }
+})
+
+// 某次提交对该资产的逐文件变更（供 diff 组件）
+ipcMain.handle('review-asset-diff', (_, kind, name, hash) => {
+  try {
+    return reviewCore().git.assetCommitDiff(getProjectRoot(), kind, name, hash)
+  } catch (error) {
+    console.error('读取资产提交 diff 失败:', error)
+    return { success: false, error: String(error), files: [] }
+  }
+})
+
+// 审核提交信息可用的 LLM 来源：本机 pi 的模型配置（只读，不含 app 自带 provider）
+ipcMain.handle('review-llm-options', () => {
+  try {
+    const { listPiProviders } = require('./dist/core/pi-models.js')
+    return { success: true, piProviders: listPiProviders() }
+  } catch (error) {
+    console.error('读取本机 pi 模型配置失败:', error)
+    return { success: false, piProviders: [], error: String(error) }
+  }
+})
+
+// 托管配置（分支、LLM 提交信息开关与提示词）
+ipcMain.handle('load-review-config', () => {
+  try {
+    return { success: true, config: reviewCore().git.readReviewConfig(getProjectRoot()) }
+  } catch (error) {
+    console.error('读取资产托管配置失败:', error)
+    return { success: false, error: String(error), config: null }
+  }
+})
+
+ipcMain.handle('save-review-config', (_, config) => {
+  try {
+    // 分支名校验在 writeReviewConfig 内部统一做（非法直接拒绝，不落盘）
+    return reviewCore().git.writeReviewConfig(getProjectRoot(), config)
+  } catch (error) {
+    console.error('保存资产托管配置失败:', error)
+    return { success: false, error: String(error) }
   }
 })

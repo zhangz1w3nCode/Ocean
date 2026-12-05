@@ -177,7 +177,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
         isLibrary: true,
       })
     }
-    knowledgeFiles.filter((k) => k.status === 'validated').forEach((knowledge) => {
+    knowledgeFiles.forEach((knowledge) => {
       const knowledgePath = knowledge.filepath || (knowledge.category ? `${knowledge.category}/${knowledge.name}` : knowledge.name)
       const path = buildReferencePath('knowledges', knowledgePath, false)
       if (path !== excludePath) {

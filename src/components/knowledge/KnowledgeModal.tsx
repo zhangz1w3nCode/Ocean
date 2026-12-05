@@ -4,12 +4,14 @@ import { Type, BookOpen, Eye, Edit3, MessageSquare, Tag, Plus, X, Check, PenLine
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { CategorySelectModal } from './CategorySelectModal'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { isElectron, loadKnowledgeTemplateFile } from '../../utils/storage'
 import { useAgentLoop } from '../../hooks/useAgentLoop'
 import { AgentLoopLogger } from '../agent/AgentLoopLogger'
-import type { KnowledgeFile } from '../../types'
+import type { AssetSaveOutcome, KnowledgeFile } from '../../types'
 
 // 创建模式类型
 type CreateMode = 'select' | 'manual' | 'agentic'
@@ -17,7 +19,7 @@ type CreateMode = 'select' | 'manual' | 'agentic'
 interface KnowledgeModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (knowledge: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'status'>) => Promise<boolean>
+  onConfirm: (knowledge: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => Promise<AssetSaveOutcome>
   mode: 'create' | 'edit'
   initialData?: KnowledgeFile
   existingNames?: string[]
@@ -327,7 +329,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
     setInvalidFields(new Set())
 
     // 提交
-    const success = await onConfirm({
+    const outcome = await onConfirm({
       name: name.trim(),
       summary: summary.trim(),
       content: content.trim(),
@@ -336,11 +338,15 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       filepath: category.trim() ? `${category.trim()}/${name.trim()}` : name.trim(),
     })
 
-    if (success) {
-      addToast(mode === 'create' ? '知识创建成功' : '知识更新成功', 'success')
+    if (outcome.success) {
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功
+      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '知识创建成功' : '知识更新成功', 'success')
+      }
       handleClose(true)
     } else {
-      addToast(mode === 'create' ? '知识创建失败，请重试' : '知识更新失败，请重试', 'error')
+      // 后端原文优先（例如入队基线被脏改动拦住的具体文件清单），异常时才用兜底文案
+      addToast(outcome.error || (mode === 'create' ? '知识创建失败，请重试' : '知识更新失败，请重试'), 'error')
     }
   }
 

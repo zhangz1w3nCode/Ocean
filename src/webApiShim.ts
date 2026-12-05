@@ -19,19 +19,23 @@ const CHANNEL_OVERRIDES: Record<string, string> = {
   saveLLMConfig: 'save-llm-config',
   loadLLMConfig: 'load-llm-config',
   testLLMConnection: 'test-llm-connection',
-  loadKnowledgeBaseline: 'get-knowledge-baseline',
 }
 
 export const methodToChannel = (method: string): string =>
   CHANNEL_OVERRIDES[method] ?? method.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 
+// 服务端注入到首页的 token（桌面端没有该全局变量）
+function webToken(): string {
+  const g = globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }
+  return typeof g.__OCEAN_WEB_TOKEN__ === 'string' ? g.__OCEAN_WEB_TOKEN__ : ''
+}
+
 // preload.dev.cjs 的 invoke 方法全集（顺序与 preload 保持一致，便于比对）
-// 注意：webServer×3 与 llmReviewConfig×2 不在此列（网页端故意排除，原因见 webApiShim.test）
-const INVOKE_METHODS = [
+// 导出供 electron/server/http 的 channel 白名单做交叉校验（两侧不能漂移）
+export const INVOKE_METHODS = [
   'getAppVersion',
-  'saveWorkflowFile', 'loadWorkflowFile', 'deleteWorkflowFile', 'loadAllWorkflowFiles',
   'createWorkflowFolder', 'loadWorkflowMd', 'saveWorkflowMd', 'loadWorkflowFlowJson',
-  'saveWorkflowFlowJson', 'loadAllWorkflowFolders', 'deleteWorkflowFolder', 'renameWorkflowFolder',
+  'saveWorkflowFlowJson', 'saveWorkflowAsset', 'loadAllWorkflowFolders', 'loadLegacyWorkflows', 'deleteWorkflowFolder', 'renameWorkflowFolder',
   'pickWorkflowPackageExportPath', 'pickWorkflowPackageImportPath',
   'listWorkflowInstances', 'readInstanceFile', 'readInstanceDetail',
   'subscribeInstanceDetail', 'unsubscribeInstanceDetail',
@@ -41,10 +45,8 @@ const INVOKE_METHODS = [
   'saveResourceFile', 'loadResourceFile', 'deleteResourceFile', 'loadAllResourceFiles',
   'saveAgentFile', 'loadAgentFile', 'deleteAgentFile', 'loadAllAgentFiles',
   'saveKnowledgeFile', 'loadKnowledgeFile', 'deleteKnowledgeFile', 'loadAllKnowledgeFiles',
-  'listKnowledgeFolders', 'loadKnowledgeBaseline',
-  'knowledgeGitStatus', 'knowledgeGitInit', 'knowledgeGitLog', 'knowledgeGitShow',
-  'knowledgeGitCommit', 'knowledgeGitRollback', 'loadKnowledgeGitConfig', 'saveKnowledgeGitConfig',
-  'createSkillDirectory', 'saveSkillFile', 'loadSkillFile', 'deleteSkillDirectory',
+  'listKnowledgeFolders',
+  'createSkillDirectory', 'saveSkillDirectory', 'saveSkillFile', 'loadSkillFile', 'deleteSkillDirectory',
   'loadAllSkillDirectories', 'saveSkillResource', 'loadSkillResource', 'deleteSkillResource',
   'listSkillResources',
   'openFolderDialog', 'loadAppConfig', 'saveAppConfig', 'initProjectDir', 'setProjectPath',
@@ -64,9 +66,13 @@ const EVENT_METHODS: Record<string, string> = {
 }
 
 async function invoke(method: string, ...args: unknown[]): Promise<unknown> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  // 服务端启动时随机生成 token 并注入首页 HTML；没有 token 的跨站请求一律 401
+  const token = webToken()
+  if (token) headers['x-ocean-token'] = token
   const res = await fetch(`${apiBase()}/api/ipc/${methodToChannel(method)}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ args }),
   })
   return res.json()
@@ -75,9 +81,29 @@ async function invoke(method: string, ...args: unknown[]): Promise<unknown> {
 let evtSource: EventSource | null = null
 const listeners = new Map<string, Set<PushCallback>>()
 
+// 网页端空实现：审核托管属 P2 桌面端能力，网页端只保证调用不抛错（storage.ts 据此降级）
+const WEB_STUB_METHODS: Record<string, () => unknown> = {
+  reviewGitStatus: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, pendingCommits: 0, pendingReviews: 0 }),
+  reviewGitInit: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewGitBranchSet: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewGitLegacyRemove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewList: () => ({ success: false, error: '审核托管暂仅支持桌面端', pending: [], rejected: [], approved: [] }),
+  reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [], skippedPruneFiles: [] }),
+  reviewApprove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewReject: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewLlmOptions: () => ({ success: false, error: '审核托管暂仅支持桌面端', piProviders: [] }),
+  reviewAssetHistory: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, commits: [] }),
+  reviewAssetDiff: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
+  loadReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端', config: null }),
+  saveReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+}
+
 function ensureEventSource(): void {
   if (evtSource) return
-  evtSource = new EventSource(`${apiBase()}/api/events`)
+  // EventSource 不能自定义 header：token 走查询参数
+  const token = webToken()
+  const url = `${apiBase()}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`
+  evtSource = new EventSource(url)
   evtSource.onmessage = (ev: MessageEvent<string>) => {
     let channel: string | undefined
     let payload: unknown
@@ -115,6 +141,9 @@ export function installWebApi(): void {
   }
   for (const [method, channel] of Object.entries(EVENT_METHODS)) {
     api[method] = (cb: PushCallback) => subscribe(channel, cb)
+  }
+  for (const [method, stub] of Object.entries(WEB_STUB_METHODS)) {
+    api[method] = stub
   }
   ;(window as unknown as { electronAPI: unknown }).electronAPI = api
   // 供前端区分桌面/网页环境（如设置页只在桌面端显示网页端开关）

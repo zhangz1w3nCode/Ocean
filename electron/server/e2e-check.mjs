@@ -26,8 +26,11 @@ writeFileSync(
   }),
 )
 
+// P2-23：API 需要启动 token；脚本直连时用环境变量固定（生产环境每次随机并注入首页）
+const TOKEN = 'e2e-fixed-token'
+
 const child = spawn('node', [join(ROOT, 'electron/server/index.cjs'), '--port', String(PORT)], {
-  env: { ...process.env, OCEAN_USER_DATA: userData, HOME: tmp, OCEAN_NO_DIALOG: '1' },
+  env: { ...process.env, OCEAN_USER_DATA: userData, HOME: tmp, OCEAN_NO_DIALOG: '1', OCEAN_WEB_TOKEN: TOKEN },
   stdio: 'pipe',
 })
 child.stdout.on('data', (d) => process.stdout.write(`[server] ${d}`))
@@ -42,7 +45,7 @@ const ok = (name, cond, extra = '') => {
 const post = (ch, args) =>
   fetch(`${BASE}/api/ipc/${ch}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-ocean-token': TOKEN },
     body: JSON.stringify({ args }),
   }).then(async (r) => ({ status: r.status, body: await r.json() }))
 
@@ -50,16 +53,17 @@ try {
   await new Promise((r) => setTimeout(r, 1500))
 
   // 1) 守卫：服务刚起、前端可能已先跑 set-project-path，两种状态都合法
-  const g = await post('save-workflow-file', ['e2e', '# e2e\n'])
+  const g = await post('save-node-file', ['e2e', '# e2e\n'])
   ok('未选项目守卫（403 拒绝 或 恢复流程已放行 200）', [403, 200].includes(g.status), `status=${g.status}`)
 
   // 2) 直连 API 完成完整业务回路
   const s = await post('set-project-path', [project])
   ok('set-project-path 成功', s.body.success === true, JSON.stringify(s.body))
-  const w = await post('save-workflow-file', ['e2e-demo', '# e2e demo\n'])
-  ok('save-workflow-file 成功', w.body.success === true)
-  const l = await post('load-workflow-file', ['e2e-demo'])
-  ok('load-workflow-file 内容一致', l.body.content === '# e2e demo\n')
+  // 单文件工作流 IPC 已下线，用节点 channel 验证同一条 HTTP→IPC 通路
+  const w = await post('save-node-file', ['e2e-demo', '# e2e demo\n'])
+  ok('save-node-file 成功', w.body.success === true)
+  const l = await post('load-node-file', ['e2e-demo'])
+  ok('load-node-file 内容一致', l.body.content === '# e2e demo\n')
 
   // 3) 静态托管
   const html = await fetch(`${BASE}/`).then((r) => r.text())
@@ -67,7 +71,7 @@ try {
 
   // 4) SSE 通道建立
   const ac = new AbortController()
-  const sse = await fetch(`${BASE}/api/events`, { signal: ac.signal })
+  const sse = await fetch(`${BASE}/api/events?token=${TOKEN}`, { signal: ac.signal })
   ok('SSE 端点返回 event-stream', (sse.headers.get('content-type') || '').includes('text/event-stream'))
   const reader = sse.body.getReader()
   const first = await reader.read()

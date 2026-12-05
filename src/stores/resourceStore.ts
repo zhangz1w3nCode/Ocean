@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { ResourceFile } from '../types'
+import type { AssetSaveOutcome, ResourceFile } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveResourceFilesToLocal,
   saveSingleResourceFileToLocal,
@@ -12,8 +13,8 @@ interface ResourceState {
   resourceFiles: ResourceFile[]
   isLoaded: boolean
   setResourceFiles: (resources: ResourceFile[]) => void
-  addResourceFile: (resource: ResourceFile) => Promise<boolean>
-  updateResourceFile: (id: string, updates: Partial<ResourceFile>) => Promise<boolean>
+  addResourceFile: (resource: ResourceFile) => Promise<AssetSaveOutcome>
+  updateResourceFile: (id: string, updates: Partial<ResourceFile>) => Promise<AssetSaveOutcome>
   deleteResourceFile: (id: string) => Promise<boolean>
   loadResourceFiles: () => Promise<void>
 }
@@ -29,8 +30,13 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
   },
 
   addResourceFile: async (resource) => {
-    const success = await saveSingleResourceFileToLocal(resource)
-    if (success) {
+    // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
+    const res = await saveSingleResourceFileToLocal(resource)
+    if (res.queued) {
+      notifyQueuedAsset('resources', resource.name)
+      return res
+    }
+    if (res.success) {
       const diskResource = await loadSingleResourceFileFromLocal(resource.name)
       if (diskResource) {
         set({ resourceFiles: [{ ...diskResource, id: resource.id }, ...get().resourceFiles] })
@@ -38,15 +44,19 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
         set({ resourceFiles: [resource, ...get().resourceFiles] })
       }
     }
-    return success
+    return res
   },
 
   updateResourceFile: async (id, updates) => {
     const resource = get().resourceFiles.find(r => r.id === id)
-    if (!resource) return false
+    if (!resource) return { success: false }
     const updatedResource = { ...resource, ...updates }
-    const success = await saveSingleResourceFileToLocal(updatedResource)
-    if (success) {
+    const res = await saveSingleResourceFileToLocal(updatedResource)
+    if (res.queued) {
+      notifyQueuedAsset('resources', updatedResource.name)
+      return res
+    }
+    if (res.success) {
       const diskResource = await loadSingleResourceFileFromLocal(resource.name)
       if (diskResource) {
         set({ resourceFiles: get().resourceFiles.map(r => r.id === id ? { ...diskResource, id: r.id, createdAt: r.createdAt } : r) })
@@ -54,7 +64,7 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
         set({ resourceFiles: get().resourceFiles.map(r => r.id === id ? updatedResource : r) })
       }
     }
-    return success
+    return res
   },
 
   deleteResourceFile: async (id) => {

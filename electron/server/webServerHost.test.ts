@@ -22,7 +22,8 @@ const alive = async () => {
     const r = await fetch(`http://127.0.0.1:${PORT}/api/ipc/get-app-version`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"args":[]}',
     })
-    return r.status === 200
+    // 401 也说明服务在监听（P2-23 之后无 token 的请求被拒）
+    return r.status === 200 || r.status === 401
   } catch { return false }
 }
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { AgentFile } from '../types'
+import type { AgentFile, AssetSaveOutcome } from '../types'
+import { notifyQueuedAsset } from '../utils/reviewFeedback'
 import {
   saveAgentFilesToLocal,
   saveSingleAgentFileToLocal,
@@ -12,8 +13,8 @@ interface AgentState {
   agentFiles: AgentFile[]
   isLoaded: boolean
   setAgentFiles: (agents: AgentFile[]) => void
-  addAgentFile: (agent: AgentFile) => Promise<boolean>
-  updateAgentFile: (id: string, updates: Partial<AgentFile>) => Promise<boolean>
+  addAgentFile: (agent: AgentFile) => Promise<AssetSaveOutcome>
+  updateAgentFile: (id: string, updates: Partial<AgentFile>) => Promise<AssetSaveOutcome>
   deleteAgentFile: (id: string) => Promise<boolean>
   loadAgentFiles: () => Promise<void>
 }
@@ -29,8 +30,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   addAgentFile: async (agent) => {
-    const success = await saveSingleAgentFileToLocal(agent)
-    if (success) {
+    // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
+    const res = await saveSingleAgentFileToLocal(agent)
+    if (res.queued) {
+      notifyQueuedAsset('agents', agent.name)
+      return res
+    }
+    if (res.success) {
       const diskAgent = await loadSingleAgentFileFromLocal(agent.name)
       if (diskAgent) {
         set({ agentFiles: [{ ...diskAgent, id: agent.id }, ...get().agentFiles] })
@@ -38,15 +44,19 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         set({ agentFiles: [agent, ...get().agentFiles] })
       }
     }
-    return success
+    return res
   },
 
   updateAgentFile: async (id, updates) => {
     const agent = get().agentFiles.find(a => a.id === id)
-    if (!agent) return false
+    if (!agent) return { success: false }
     const updatedAgent = { ...agent, ...updates }
-    const success = await saveSingleAgentFileToLocal(updatedAgent)
-    if (success) {
+    const res = await saveSingleAgentFileToLocal(updatedAgent)
+    if (res.queued) {
+      notifyQueuedAsset('agents', updatedAgent.name)
+      return res
+    }
+    if (res.success) {
       const diskAgent = await loadSingleAgentFileFromLocal(agent.name)
       if (diskAgent) {
         set({ agentFiles: get().agentFiles.map(a => a.id === id ? { ...diskAgent, id: a.id, createdAt: a.createdAt } : a) })
@@ -54,7 +64,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         set({ agentFiles: get().agentFiles.map(a => a.id === id ? updatedAgent : a) })
       }
     }
-    return success
+    return res
   },
 
   deleteAgentFile: async (id) => {

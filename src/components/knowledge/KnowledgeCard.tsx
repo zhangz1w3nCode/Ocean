@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { BookOpen, Edit3, Trash2, FolderOpen } from 'lucide-react'
+import { BookOpen, History, Edit3, Trash2, FolderOpen } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { KnowledgeFile } from '../../types'
 
@@ -7,10 +7,11 @@ interface KnowledgeCardProps {
   knowledge: KnowledgeFile
   onClick?: () => void
   onEdit?: () => void
+  onHistory?: () => void
   onDelete?: () => void
 }
 
-export const KnowledgeCard: FC<KnowledgeCardProps> = ({ knowledge, onClick, onEdit, onDelete }) => {
+export const KnowledgeCard: FC<KnowledgeCardProps> = ({ knowledge, onClick, onEdit, onHistory, onDelete }) => {
   // 提取知识库内容的前 100 个字符作为预览
   const contentPreview = knowledge.content?.replace(/[#*`]/g, '').slice(0, 100) || ''
 
@@ -45,6 +46,19 @@ export const KnowledgeCard: FC<KnowledgeCardProps> = ({ knowledge, onClick, onEd
                 className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <Edit3 size={14} />
+              </button>
+            )}
+
+            {onHistory && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onHistory()
+                }}
+                title="历史版本"
+                className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <History size={14} />
               </button>
             )}
             {onDelete && (

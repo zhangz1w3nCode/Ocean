@@ -8,6 +8,7 @@ import { ResourcesPage } from '../../pages/ResourcesPage'
 import { KnowledgeLayout } from '../knowledge'
 import { SkillsPage } from '../../pages/SkillsPage'
 import { SettingsPage } from '../../pages/SettingsPage'
+import { ReviewLayout } from '../review/ReviewLayout'
 import { WorkflowEditorModal, WorkflowLayout } from '../workflow'
 import { TaskLayout } from '../tasks'
 import { CodebasesLayout } from '../codebases'
@@ -23,13 +24,14 @@ const pageComponents: Record<PageType, FC> = {
   resources: ResourcesPage,
   knowledges: KnowledgeLayout,
   skills: SkillsPage,
+  review: ReviewLayout,
   settings: SettingsPage,
   tasks: TaskLayout,
   codebases: CodebasesLayout,
 }
 
 export const MainContent: FC = () => {
-  const { currentPage, isEditing, editingWorkflowId, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
+  const { currentPage, isEditing, editingWorkflowId, editingNewWorkflow, editorSessionKey, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
   const CurrentPageComponent = pageComponents[currentPage]
   const dragStartXRef = useRef(0)
 
@@ -72,10 +74,14 @@ export const MainContent: FC = () => {
         </motion.div>
       </AnimatePresence>
 
-      {/* 工作流编辑器弹窗 */}
+      {/* 工作流编辑器弹窗
+          key = 编辑会话标识：请求编辑另一条工作流时整体重挂载，
+          连带清掉 initialSnapshot/弹窗局部状态，不靠「只换 prop + effect 重初始化」 */}
       <WorkflowEditorModal
+        key={editorSessionKey}
         isOpen={isEditing}
         workflowId={editingWorkflowId}
+        newWorkflow={editingNewWorkflow}
         onClose={stopEditing}
       />
     </main>

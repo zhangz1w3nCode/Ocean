@@ -2,9 +2,13 @@ import type { FC } from 'react'
 import { Plus, Search, FolderOpen } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { WorkflowCard, CreateWorkflowModal, WorkflowDetailModal } from '../components/workflow'
+import { LegacyWorkflowNotice } from '../components/workflow/LegacyWorkflowNotice'
 import { useWorkflowStore } from '../stores/workflowStore'
+import { loadLegacyWorkflows } from '../utils/storage'
 import { useAppStore } from '../stores/appStore'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
+import { useReviewStore } from '../stores/reviewStore'
 import { useState, useEffect } from 'react'
 import type { Workflow } from '../types'
 
@@ -12,8 +16,17 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { workflows, addWorkflow, deleteWorkflow, isLoaded, loadWorkflows } = useWorkflowStore()
   const { startEditing } = useAppStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+
+  // 旧单文件工作流（.ocean/workflows/*.md）迁移提示：可关闭（P2-24）
+  const LEGACY_NOTICE_KEY = 'ocean.legacyWorkflowNotice.dismissed'
+  const [legacyWorkflows, setLegacyWorkflows] = useState<string[]>([])
+  const [legacyDismissed, setLegacyDismissed] = useState(() => {
+    try { return localStorage.getItem(LEGACY_NOTICE_KEY) === '1' } catch { return false }
+  })
 
   // 详情弹窗状态
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -31,6 +44,20 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     }
   }, [isLoaded, loadWorkflows])
 
+  // 旧单文件工作流只检测一次（只读 IPC，网页端返回空数组）
+  useEffect(() => {
+    let cancelled = false
+    loadLegacyWorkflows()
+      .then((files) => { if (!cancelled) setLegacyWorkflows(files) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  const dismissLegacyNotice = () => {
+    setLegacyDismissed(true)
+    try { localStorage.setItem(LEGACY_NOTICE_KEY, '1') } catch {}
+  }
+
   // 过滤工作流
   const filteredWorkflows = workflows.filter(
     (wf) =>
@@ -38,34 +65,21 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       wf.description?.toLowerCase().includes(searchQuery.toLowerCase())
   )
 
-  // 创建新工作流
-  const handleCreateWorkflow = async (name: string, description: string) => {
-    const newWorkflow = {
-      id: `wf-${Date.now()}`,
-      name,
-      description,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      nodes: [],
-      edges: [],
-      hasMetadata: true, // 标记为使用新的文件夹结构
-    }
-
-    addWorkflow(newWorkflow)
+  // 新建工作流：不写盘、不入队，直接进入画布的编辑会话（编辑器是唯一写入口）
+  const handleCreateWorkflow = (name: string, description: string) => {
     setIsCreateModalOpen(false)
-
-    // 立即创建工作流文件夹并保存初始数据
-    const { saveWorkflowData } = useWorkflowStore.getState()
-    await saveWorkflowData(newWorkflow.id, [], [])
-
-    // 创建后自动进入编辑
     setTimeout(() => {
-      startEditing(newWorkflow.id)
+      startEditing(null, { name, description })
     }, 100)
   }
 
   // 点击删除
   const handleDeleteClick = (workflowId: string, workflowName: string) => {
+    // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
+    if (useReviewStore.getState().status.managed) {
+      addToast('审核托管中暂不支持删除', 'warning')
+      return
+    }
     setDeletingWorkflowId(workflowId)
     setDeletingWorkflowName(workflowName)
     setDeleteConfirmOpen(true)
@@ -152,6 +166,9 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
 
       {/* 页面内容 */}
       <div className="flex-1 p-6 overflow-y-auto">
+        {!legacyDismissed && (
+          <LegacyWorkflowNotice files={legacyWorkflows} onDismiss={dismissLegacyNotice} />
+        )}
         {filteredWorkflows.length > 0 ? (
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -162,6 +179,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
                   onClick={() => handleCardClick(workflow)}
                   onEdit={() => startEditing(workflow.id)}
                   onDelete={() => handleDeleteClick(workflow.id, workflow.name)}
+                  onHistory={() => setHistoryTarget({ name: workflow.name })}
                 />
               ))}
             </div>
@@ -201,6 +219,14 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
         workflow={viewingWorkflow}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="workflows"
+        name={historyTarget?.name || ''}
       />
     </>
   )

@@ -140,13 +140,20 @@ Ocean 管理 7 类 Agent 资产，每种均支持完整的增删改查、Markdow
 - `complete` 阶段 LLM 智能审核产物
 - 生成结构化 WORKFLOW.md 文档，包含 Mermaid 流程图和分步执行路径
 
-### 知识：图谱、目录与审核
+### 知识：图谱与目录
 
 - 力导向知识图谱（D3-force）：动态节点大小、关系标签、出入度配色、物理参数可调
 - 知识目录页：二级侧边栏布局、WYSIWYG 实时富文本编辑（mermaid 代码块渲染）
 - 「相关知识」侧滑 mini 图谱：按局部子图重算出入度，力导向收敛后适配视口
-- 知识审核流程：`.knowledges/` 独立 git 仓库，审核分支固定为 `ocean-knowledge`
 - 知识域管理与 CLI 检索
+
+### 资产审核与本地托管
+
+- 六类资产（节点 / 资源 / 智能体 / 知识 / 技能 / 工作流）由 `.ocean/.git` 一个本地仓库托管，提交到可配置的托管分支（默认 `ocean-assets`）
+- 创建与更新一律先进审核队列（`.ocean/reviewQueue/`），通过后才落盘并产生该资产的一条提交；拒绝只改队列快照
+- 一级「审核」菜单：审核管理（待审 / 已拒绝 / 已通过、类型筛选与搜索、多文件逐文件 diff）、设置（托管状态、托管分支、LLM 提交信息）
+- 资产列表显示待审角标；可选 LLM 按 Angular 规范生成提交信息
+- CLI 对等能力：`ocean review list|show|approve|reject|status|init|branch`
 
 ### 任务库
 
@@ -308,7 +315,7 @@ your-project/
 ├── .claude/  (或 .pi/)          # 资产来源根目录（可在设置中切换）
 │   ├── agents/                  # 智能体定义 (*.md)
 │   └── skills/                  # 技能包（每个技能一个目录）
-├── .knowledges/                 # 知识条目 (*.md)，独立 git 仓库，审核走 ocean-knowledge 分支
+├── .knowledges/                 # 知识条目 (*.md)，与其余五类资产共用 .ocean/.git 审核托管
 ├── .nodes/                      # 节点定义 (*.md) -- 共享
 ├── .resources/                  # 资源文件 (*.md) -- 共享
 ├── .workflows/                  # 工作流定义 -- 共享

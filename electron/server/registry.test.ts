@@ -27,7 +27,7 @@ afterAll(() => { rmSync(tmp, { recursive: true, force: true }) })
 describe('handler 注册表', () => {
   it('launch.cjs 的 handler 全部注册（数量与源码一致）', () => {
     expect(handlers.size).toBe(handleCallCount)
-    for (const ch of ['set-project-path', 'save-workflow-file', 'run-agent-loop', 'subscribe-instance-detail', 'get-app-version']) {
+    for (const ch of ['set-project-path', 'save-node-file', 'run-agent-loop', 'subscribe-instance-detail', 'get-app-version']) {
       expect(handlers.has(ch)).toBe(true)
     }
   })
@@ -45,15 +45,17 @@ describe('handler 注册表', () => {
     expect(r1.success).toBe(true)
     expect(r1.projectName).toBe('proj')
 
-    const r2 = await call('save-workflow-file', 'reg-demo', '# registry demo\n')
+    // 未开启审核托管时写入直落盘（托管开启后走队列，见 review 相关单测）
+    const r2 = await call('save-node-file', 'reg-demo', '# registry demo\n')
     expect(r2.success).toBe(true)
+    expect(r2.queued).toBe(false)
 
-    const r3 = await call('load-workflow-file', 'reg-demo')
+    const r3 = await call('load-node-file', 'reg-demo')
     expect(r3.success).toBe(true)
     expect(r3.content).toBe('# registry demo\n')
 
     // 落盘证据：真实文件系统
-    expect(existsSync(join(project, '.ocean', 'workflows', 'reg-demo.md'))).toBe(true)
-    expect(readFileSync(join(project, '.ocean', 'workflows', 'reg-demo.md'), 'utf-8')).toBe('# registry demo\n')
+    expect(existsSync(join(project, '.ocean', 'nodes', 'reg-demo.md'))).toBe(true)
+    expect(readFileSync(join(project, '.ocean', 'nodes', 'reg-demo.md'), 'utf-8')).toBe('# registry demo\n')
   })
 })

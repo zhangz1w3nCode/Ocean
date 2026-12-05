@@ -70,3 +70,6 @@ Thumbs.db
 .nodes/
 .workflows/
 docs/
+
+# E2E 产物（脚本/截图/日志），只在本地产出，不入库
+e2e-artifacts/

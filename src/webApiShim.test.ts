@@ -10,16 +10,15 @@ describe('methodToChannel', () => {
     expect(methodToChannel('saveLLMConfig')).toBe('save-llm-config')
     expect(methodToChannel('loadLLMConfig')).toBe('load-llm-config')
     expect(methodToChannel('testLLMConnection')).toBe('test-llm-connection')
-    expect(methodToChannel('loadKnowledgeBaseline')).toBe('get-knowledge-baseline')
   })
 
   it('其余方法按 camelCase→kebab-case 规则映射', () => {
     expect(methodToChannel('getAppVersion')).toBe('get-app-version')
-    expect(methodToChannel('saveWorkflowFile')).toBe('save-workflow-file')
+    expect(methodToChannel('saveWorkflowMd')).toBe('save-workflow-md')
     expect(methodToChannel('loadAllWorkflowFolders')).toBe('load-all-workflow-folders')
     expect(methodToChannel('subscribeInstanceDetail')).toBe('subscribe-instance-detail')
     expect(methodToChannel('runAgentLoop')).toBe('run-agent-loop')
-    expect(methodToChannel('knowledgeGitStatus')).toBe('knowledge-git-status')
+    expect(methodToChannel('reviewApprove')).toBe('review-approve')
   })
 })
 
@@ -52,7 +51,7 @@ describe('installWebApi', () => {
     expect(calls[0].init?.method).toBe('POST')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ args: [] })
 
-    await (api.saveWorkflowFile as any)('demo', '# x')
+    await (api.saveWorkflowMd as any)('demo', '# x')
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ args: ['demo', '# x'] })
   })
 
@@ -114,6 +113,8 @@ describe('installWebApi', () => {
     // 网页端故意不注入的 preload 方法（新增排除项必须在此登记并注明原因）：
     // - webServerStatus/Start/Stop：http.cjs 的 HTTP_DENIED_CHANNELS，网页端禁止递归拉起子进程
     // - saveLlmReviewConfig/loadLlmReviewConfig：网页端走 localStorage 降级（见 storage.ts）
+    // - review* / loadReviewConfig / saveReviewConfig：审核托管属桌面端能力，网页端注入空实现
+    // review* / loadReviewConfig / saveReviewConfig 网页端已注入，但是空实现（见 webApiShim 的 WEB_STUB_METHODS）
     const WEB_EXCLUDED = new Set([
       'webServerStatus', 'webServerStart', 'webServerStop',
       'saveLlmReviewConfig', 'loadLlmReviewConfig',

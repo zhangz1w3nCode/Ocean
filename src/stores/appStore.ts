@@ -1,14 +1,26 @@
 import { create } from 'zustand'
 import { saveAppConfig } from '../utils/storage'
+import { applyWorkflowEditorTarget, isSameWorkflowEditorTarget, type WorkflowEditorTarget } from '../utils/workflowSession'
+import { useFlowEditorStore } from './flowEditorStore'
+import { useWorkflowStore } from './workflowStore'
 import type { AppConfig } from '../types'
 
-export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'settings' | 'tasks' | 'codebases'
+export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
 
 // 工作流区域二级导航子页面
 export type WorkflowSubPage = 'nodes' | 'workflows' | 'instances' | 'settings'
 
 // 知识区域二级导航子页面
-export type KnowledgeSubPage = 'library' | 'graph' | 'catalog' | 'review' | 'settings'
+export type KnowledgeSubPage = 'library' | 'graph' | 'catalog'
+
+// 审核区域二级导航子页面
+export type ReviewSubPage = 'manage' | 'settings'
+
+// 新建工作流的编辑会话：只有名称/描述，提交前不产生任何文件
+export interface NewWorkflowSession {
+  name: string
+  description?: string
+}
 
 // 任务区域二级导航子页面
 export type TaskSubPage = 'library'
@@ -17,7 +29,22 @@ export type TaskSubPage = 'library'
 export type CodebaseSubPage = 'manage' | 'settings'
 
 // 默认导航顺序
-const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'tasks', 'codebases', 'resources', 'settings']
+const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
+
+/**
+ * 合并用户保存的导航顺序与默认顺序：
+ * - 用户没改过顺序（仍是默认相对顺序）→ 直接返回默认顺序，新增项（如「审核」）落在约定位置
+ * - 用户自定义过顺序 → 保留其顺序，新增项按默认顺序追加到末尾，由用户再拖动
+ * 未知/已下线项一律丢弃。
+ */
+export function mergeNavOrder(saved: PageType[], defaults: PageType[] = DEFAULT_NAV_ORDER): PageType[] {
+  const valid = saved.filter((id) => defaults.includes(id))
+  const missing = defaults.filter((id) => !valid.includes(id))
+  if (missing.length === 0) return valid
+  const knownDefaults = defaults.filter((id) => !missing.includes(id))
+  const inDefaultOrder = valid.join('|') === knownDefaults.join('|')
+  return inDefaultOrder ? [...defaults] : [...valid, ...missing]
+}
 
 interface AppState {
   currentPage: PageType
@@ -25,7 +52,11 @@ interface AppState {
   // 编辑器路由状态
   isEditing: boolean
   editingWorkflowId: string | null
-  startEditing: (workflowId?: string) => void
+  // 新建工作流的编辑会话（无磁盘文件）；与 editingWorkflowId 二选一
+  editingNewWorkflow: NewWorkflowSession | null
+  // 编辑会话标识：每次「开始会话 / 切换目标」自增，编辑器以它为 key 整体重建
+  editorSessionKey: number
+  startEditing: (workflowId?: string | null, newWorkflow?: NewWorkflowSession | null) => void
   stopEditing: () => void
   // 项目切换状态
   isSwitchingProject: boolean
@@ -45,6 +76,9 @@ interface AppState {
   // 知识二级导航
   knowledgeSubPage: KnowledgeSubPage
   setKnowledgeSubPage: (page: KnowledgeSubPage) => void
+  // 审核二级导航
+  reviewSubPage: ReviewSubPage
+  setReviewSubPage: (page: ReviewSubPage) => void
   // 任务二级导航
   taskSubPage: TaskSubPage
   setTaskSubPage: (page: TaskSubPage) => void
@@ -59,8 +93,34 @@ export const useAppStore = create<AppState>((set, get) => ({
   setCurrentPage: (page) => set({ currentPage: page }),
   isEditing: false,
   editingWorkflowId: null,
-  startEditing: (workflowId) => set({ isEditing: true, editingWorkflowId: workflowId || null }),
-  stopEditing: () => set({ isEditing: false, editingWorkflowId: null }),
+  editingNewWorkflow: null,
+  editorSessionKey: 0,
+  startEditing: (workflowId, newWorkflow) => {
+    // 工作流 ID 优先：切到已有工作流时不能带着上一条新建会话的名称/描述
+    const target: WorkflowEditorTarget = {
+      workflowId: workflowId || null,
+      newWorkflow: workflowId ? null : (newWorkflow || null),
+    }
+    const state = get()
+    const previous: WorkflowEditorTarget = {
+      workflowId: state.editingWorkflowId,
+      newWorkflow: state.editingNewWorkflow,
+    }
+    // 请求编辑另一条工作流（或会话尚未开始）时，立即按新目标重建画布会话：
+    // 只替换 id、指望已挂载的编辑器自己重新初始化并不可靠，还会留下上一条会话的
+    // initialSnapshot / history / selection。editorSessionKey 让编辑器整体重挂载。
+    const startsNewSession = !state.isEditing || !isSameWorkflowEditorTarget(previous, target)
+    if (startsNewSession) {
+      applyWorkflowEditorTarget(useFlowEditorStore.getState(), useWorkflowStore.getState(), target)
+    }
+    set({
+      isEditing: true,
+      editingWorkflowId: target.workflowId,
+      editingNewWorkflow: target.newWorkflow,
+      editorSessionKey: state.editorSessionKey + (startsNewSession ? 1 : 0),
+    })
+  },
+  stopEditing: () => set({ isEditing: false, editingWorkflowId: null, editingNewWorkflow: null }),
   isSwitchingProject: false,
   startSwitchingProject: () => set({ isSwitchingProject: true }),
   // 切换项目后，选中导航顺序的第一个页面（而非固定的智能体页面）
@@ -90,17 +150,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   initSidebarNavOrder: (order) => {
     if (order && order.length > 0) {
-      // 检查是否有新的导航项需要添加
-      const missingItems = DEFAULT_NAV_ORDER.filter(item => !order.includes(item))
-
-      // 如果有缺失项,合并到用户保存的顺序中
-      if (missingItems.length > 0) {
-        const mergedOrder = [...order, ...missingItems]
-        set({ sidebarNavOrder: mergedOrder, currentPage: order[0] })
-      } else {
-        // 初始化导航顺序时，同步更新当前页面为第一个导航项
-        set({ sidebarNavOrder: order, currentPage: order[0] })
-      }
+      // 新增导航项（如「审核」）按默认顺序位置插入，保持 owner 约定的菜单顺序
+      const mergedOrder = mergeNavOrder(order)
+      set({ sidebarNavOrder: mergedOrder, currentPage: mergedOrder[0] })
     } else {
       set({ sidebarNavOrder: DEFAULT_NAV_ORDER, currentPage: DEFAULT_NAV_ORDER[0] })
     }
@@ -132,6 +184,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 知识二级导航 - 默认展示知识库
   knowledgeSubPage: 'library',
   setKnowledgeSubPage: (page) => set({ knowledgeSubPage: page }),
+  // 审核二级导航 - 默认展示审核管理
+  reviewSubPage: 'manage',
+  setReviewSubPage: (page) => set({ reviewSubPage: page }),
   // 任务二级导航 - 默认展示任务库
   taskSubPage: 'library',
   setTaskSubPage: (page) => set({ taskSubPage: page }),
