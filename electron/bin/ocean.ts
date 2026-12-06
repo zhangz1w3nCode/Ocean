@@ -114,11 +114,12 @@ function stripFrontmatter(text: string): string {
 //  已提取至 ../source/cli/common.ts；显宽/换行/框/表/树在 ../source/cli/ui.ts）
 
 // 写入结果输出：托管开启时内容只进队列 → 输出 queued <kind>/<name>/<ts>；未托管沿用 created/updated
+// 托管态但内容与线上无差异（剥离审核字段后逐文件相同）→ 「与线上无差异，未入队」，没有快照时间戳。
 function printWriteResult(
   json: boolean,
   kind: string,
   name: string,
-  res: { queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[] },
+  res: { queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[] },
   action: 'created' | 'updated' | 'generated' | 'saved' | 'imported',
   label?: string,
 ): void {
@@ -127,6 +128,16 @@ function printWriteResult(
   const skippedNote = skipped.length > 0
     ? `${skipped.length} 个非文本文件未纳入审核快照（原文件保持不变）: ${skipped.join(', ')}`
     : ''
+  if (res.unchanged) {
+    if (json) {
+      if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
+      printJson({ action: 'unchanged', kind, name })
+    } else {
+      rawOut('与线上无差异，未入队')
+      if (skippedNote) rawOut(`提示: ${skippedNote}`)
+    }
+    return
+  }
   if (res.queued) {
     if (json) {
       if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
@@ -862,7 +873,8 @@ diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段�
 （stdout 不出现它们，被剔过时在 stderr 提示一行）。二进制文件只标记、不产 diff；
 新建资产（线上没有该文件）按空内容对比；无可见差异时输出「无内容变化」。
 
-资产写入一律入队，没有直写逃生口；托管开启时 delete 子命令不可用。`)
+资产写入一律入队，没有直写逃生口（内容与线上无差异时不入队：剥掉审核字段后逐文件相同即可）；
+托管开启时 delete 子命令不可用。`)
       break
     case 'diff':
       out(`ocean diff — 同一已通过资产在两个 git 版本（ref）之间的差异

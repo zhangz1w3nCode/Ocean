@@ -140,7 +140,9 @@ describe('P1-A saveAsset 收口：非 UTF-8 的文本扩展名不写、不进快
       kind: 'skills',
       name: 's1',
       files: [
-        { relPath: 'SKILL.md', content: '---\nname: s1\ndescription: d\n---\n\n正文\n' },
+        // 主文件带真实正文改动：否则「唯一变化只有被跳过的非文本文件」会按无差异不入队
+        // （见 review-noop-save.test.ts 的「只改非文本文件」用例）
+        { relPath: 'SKILL.md', content: '---\nname: s1\ndescription: d\n---\n\n正文改过\n' },
         { relPath: 'scripts/notes.md', content: '\uFFFD\uFFFD\uFFFD\n' },
       ],
       replaceScopes: ['scripts'],

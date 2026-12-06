@@ -11,6 +11,7 @@ import {
   readSnapshotTextFile,
 } from './review-paths'
 import { alignToBranchHead, type ManagedState, managedStateDetail } from './review-git'
+import { type DiffFileInput, diffReviewFiles, hasVisibleDiff } from './review-diff'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
 
 export interface SaveAssetInput {
@@ -31,6 +32,9 @@ export interface SaveAssetResult {
   queued?: boolean
   timestamp?: string
   error?: string
+  // 托管态下「待入队快照」与线上已通过内容完全一致（剥离审核字段后），什么都没入队：
+  // 调用方（CLI）直接提示「与线上无差异，未入队」，不应再说成保存/入队成功
+  unchanged?: boolean
   // 目录型资产里被丢弃的非文本文件（快照/审核 diff 只支持文本，二进制不参与写入但也不会被删除）
   // 包括：二进制扩展名（png/pdf…）与「扩展名是文本但内容不是合法 UTF-8」的文件（如 GBK 编码的 .md）
   skippedBinaryFiles?: string[]
@@ -178,6 +182,48 @@ export function assetExistsLive(root: string, kind: AssetKind, name: string): bo
   return fs.existsSync(liveAssetPath(root, kind, name))
 }
 
+// 线上当前内容的快照形态（键是快照内相对路径，与 enqueue 收到的 files 同一坐标系）。
+// 目录型资产走 collectLiveAssetFiles（跳过 instance/、二进制）；单文件资产就一个 <name>.md
+function liveSnapshotFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
+  if (isDirKind(kind)) return collectLiveAssetFiles(root, kind, name)
+  const livePath = liveAssetPath(root, kind, name)
+  if (!fs.existsSync(livePath)) return []
+  return [{ relPath: `${name}.md`, content: fs.readFileSync(livePath, 'utf-8') }]
+}
+
+/**
+ * 待入队快照与「线上已通过内容」是否逐文件相同（= 无需入队）。
+ *
+ * 口径与 `ocean review diff` / 审核弹窗**完全一致**：逐文件先剥离审核字段
+ * （reviewStatus / reviewedAt / reviewReason）再比，复用 review-diff 的 diffReviewFiles。
+ * 因此「什么都没改直接保存」「只改了 reviewStatus」都算无差异 —— 它们通过后只会产生一条
+ * 只改审核字段的空提交（owner 决定：不入队）。
+ *
+ * 三个不能漏的边界：
+ * - 文件新增/删除本身就是内容变化（空文件的新建与删除零行差异，diff 表达不出来，单独判）；
+ * - 目录型资产里「线上有、快照里没有」的文本文件 = 本次保存要删掉的文件，也算变化；
+ * - 二进制/非 UTF-8 文件两边都不参与（collectLiveAssetFiles 与写入门禁同一判定）。
+ */
+export function snapshotMatchesLive(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  files: readonly QueueFile[],
+): boolean {
+  const live = new Map(liveSnapshotFiles(root, kind, name).map((file) => [file.relPath, file.content]))
+  const snapshot = new Map(files.map((file) => [file.relPath, file.content]))
+  const relPaths = [...new Set([...live.keys(), ...snapshot.keys()])].sort()
+  const inputs: DiffFileInput[] = []
+  for (const relPath of relPaths) {
+    const before = live.get(relPath) ?? null
+    const after = snapshot.get(relPath) ?? null
+    // 一侧不存在 = 新增/删除，这是内容变化（不能交给行级 diff 去判）
+    if ((before === null) !== (after === null)) return false
+    inputs.push({ relPath, before, after })
+  }
+  return !hasVisibleDiff(diffReviewFiles(inputs).files)
+}
+
 // 统一写入入口：未托管直写；已托管先检查基线未被改动，再进审核队列
 // 有 .ocean/.git 但 git 不可用/仓库损坏时返回失败（带 git stderr），绝不直写线上（P1-2）
 export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult {
@@ -248,6 +294,14 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     ? mergeDirSnapshot(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
     : { files }
   if (snapshot.error) return { success: false, error: snapshot.error }
+
+  // 无内容变更的保存不入队（owner 决定）：剥离审核字段后与线上已通过内容完全相同 → 不建快照。
+  // 否则「打开已通过资产、什么都不改直接保存」会入队，通过后留下一条只改 reviewStatus 的提交。
+  // 注意位置：这里的「线上」= 刚对齐过 HEAD 的工作区（alignToBranchHead 已保证 live == HEAD），
+  // 与 review diff 取的是同一份内容。未托管态在上面已直写返回，不受影响。
+  if (snapshotMatchesLive(root, kind, name, snapshot.files!)) {
+    return { success: true, queued: false, unchanged: true, ...skipped }
+  }
 
   const queued = enqueue(root, {
     kind,
