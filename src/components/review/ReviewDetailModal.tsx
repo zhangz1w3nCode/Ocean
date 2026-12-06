@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactDiffViewer from 'react-diff-viewer-continued'
 import { Clock, FileText, History, Loader2, ShieldCheck, ShieldX } from 'lucide-react'
 import { Modal, Button } from '../ui'
@@ -57,6 +57,12 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
   )
 }
 
+export const DIFF_SPLIT_MIN_WIDTH = 900
+
+/** 只有量到容器宽度且足够宽才用 split（左右两段）；未量到（SSR/首帧）按窄处理 */
+export const shouldUseSplitView = (containerWidth: number | null): boolean =>
+  containerWidth !== null && containerWidth >= DIFF_SPLIT_MIN_WIDTH
+
 /**
  * 单文件 diff。
  *
@@ -66,6 +72,21 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
  * 剥完完全相同（只改了审核字段）时给出明确文案，而不是一片空白。
  */
 export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
+  // 用「自己的容器宽度」判断，而不是 window.innerWidth：弹窗宽度不等于窗口宽度
+  const [containerWidth, setContainerWidth] = useState<number | null>(null)
+  const observerRef = useRef<ResizeObserver | null>(null)
+  const measureRef = useCallback((el: HTMLDivElement | null) => {
+    observerRef.current?.disconnect()
+    observerRef.current = null
+    if (!el) return
+    // ref 回调在 commit 阶段同步跑：先量一次再起 ResizeObserver，避免宽窗口先闪一帧 unified
+    setContainerWidth(el.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setContainerWidth(el.clientWidth))
+    ro.observe(el)
+    observerRef.current = ro
+  }, [])
+
   const before = stripReviewFields(file.liveContent ?? '')
   const after = stripReviewFields(file.snapshotContent)
   if (before === after) {
@@ -75,15 +96,28 @@ export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
       </div>
     )
   }
+
+  // 未量到（SSR / 首帧）时按窄处理：宁可默认 unified，也不默认把新增行推到可视区外
+  const splitView = shouldUseSplitView(containerWidth)
+
   return (
-    <ReactDiffViewer
-      oldValue={before}
-      newValue={after}
-      splitView={true}
-      useDarkTheme={false}
-      hideLineNumbers={false}
-      styles={{ contentText: { fontSize: '12px', fontFamily: 'monospace' } }}
-    />
+    <div ref={measureRef} className="w-full">
+      <ReactDiffViewer
+        oldValue={before}
+        newValue={after}
+        splitView={splitView}
+        useDarkTheme={false}
+        hideLineNumbers={false}
+        styles={{
+          contentText: { fontSize: '12px', fontFamily: 'monospace' },
+          // 库默认给 table 加了 min-width:1000px（只在视口 ≤768px 时失效），弹窗内容区只有
+          // 622px 时它就会横向溢出。去掉后 table 贴合容器宽度，长行走 contentText 自带的
+          // white-space:pre-wrap / line-break:anywhere 软换行；父容器的 overflow-auto 仍在，
+          // 万一还有溢出也能横向滚动，不用 overflow:hidden 把内容藏起来。
+          diffContainer: { minWidth: 'unset' },
+        }}
+      />
+    </div>
   )
 }
 

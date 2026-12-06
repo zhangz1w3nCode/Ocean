@@ -4,18 +4,33 @@ import { renderToString } from 'react-dom/server'
 
 // react-diff-viewer-continued 在 SSR 下只渲染空 tbody（行在客户端算），普通渲染断言看不到任何内容。
 // 这里换成「把 props 原样打出来」的桩：审核 diff 的测试要断言的是**传给 diff 组件的
-// oldValue/newValue**（也就是 stripReviewFields 之后的文本），而不是组件内部排版。
+// oldValue/newValue**（也就是 stripReviewFields 之后的文本），以及 splitView / 容器 min-width
+// （P3-2：容窄时必须走 unified），而不是组件内部排版。
 vi.mock('react-diff-viewer-continued', async () => {
   const React = await import('react')
+  type StubProps = {
+    oldValue?: string
+    newValue?: string
+    splitView?: boolean
+    styles?: { diffContainer?: { minWidth?: string | number } }
+  }
   return {
-    default: (props: { oldValue?: string; newValue?: string }) =>
-      React.createElement('pre', { 'data-review-diff': 'stub' }, `${props.oldValue ?? ''}<<<DIFF>>>${props.newValue ?? ''}`),
+    default: (props: StubProps) =>
+      React.createElement(
+        'pre',
+        {
+          'data-review-diff': 'stub',
+          'data-split-view': String(props.splitView),
+          'data-diff-container-min-width': String(props.styles?.diffContainer?.minWidth ?? ''),
+        },
+        `${props.oldValue ?? ''}<<<DIFF>>>${props.newValue ?? ''}`,
+      ),
   }
 })
 
 import { ReviewSidebar } from './ReviewSidebar'
 import { ReviewCard, ReviewCommitCard } from './ReviewCard'
-import { BinaryFilesNote, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView } from './ReviewDetailModal'
+import { BinaryFilesNote, DIFF_SPLIT_MIN_WIDTH, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView, shouldUseSplitView } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
@@ -141,5 +156,32 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(html).toContain('新正文')
     expect(html).toContain('旧正文')
     expect(html).not.toContain('reviewStatus')
+  })
+
+  // P3-2：1280 窗口下审核详情弹窗内容区实测只有 622px（E2E 报告 §P3-2 的 DOM 实测值），
+  // 该宽度下必须不再用 split，否则新增列（绿色）会落到可视区外。
+  it('容器宽度决定 split / unified（P3-2）', () => {
+    expect(DIFF_SPLIT_MIN_WIDTH).toBe(900)
+    // 实测窄宽度（1280 窗口的弹窗内容区）→ unified
+    expect(shouldUseSplitView(622)).toBe(false)
+    expect(shouldUseSplitView(320)).toBe(false)
+    expect(shouldUseSplitView(DIFF_SPLIT_MIN_WIDTH - 1)).toBe(false)
+    // 宽绰时仍可 split
+    expect(shouldUseSplitView(DIFF_SPLIT_MIN_WIDTH)).toBe(true)
+    expect(shouldUseSplitView(1200)).toBe(true)
+    // 未量到宽度（SSR / 首帧）不猜宽，按 unified 处理
+    expect(shouldUseSplitView(null)).toBe(false)
+  })
+
+  it('默认（未量到宽度前）就是 unified，并关掉库自带的 table min-width:1000px', () => {
+    const file = {
+      path: 'meta-data/flow.json',
+      liveContent: '{\n  "nodes": []\n}\n',
+      snapshotContent: '{\n  "nodes": [\n    { "id": "n1" }\n  ]\n}\n',
+    }
+    const html = renderToString(createElement(ReviewFileDiffView, { file }))
+    expect(html).toContain('data-split-view="false"')
+    // 覆盖 diffContainer.minWidth —— 库默认 1000px 是本次溢出的直接原因
+    expect(html).toContain('data-diff-container-min-width="unset"')
   })
 })
