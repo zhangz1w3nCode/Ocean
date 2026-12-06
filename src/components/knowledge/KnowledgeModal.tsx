@@ -339,8 +339,9 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
     })
 
     if (outcome.success) {
-      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功
-      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功；
+      // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast(mode === 'create' ? '知识创建成功' : '知识更新成功', 'success')
       }
       handleClose(true)

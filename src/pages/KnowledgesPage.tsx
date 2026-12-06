@@ -8,7 +8,7 @@ import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
-import type { KnowledgeFile } from '../types'
+import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
 import { filterKnowledgeFiles } from '../utils/knowledgeFilters'
 
@@ -180,7 +180,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 保存全局索引（将动态生成的内容直接保存为 INDEX.md）
   const handleSaveGlobalIndex = async () => {
-    let outcome = { success: false } as { success: boolean; error?: string }
+    let outcome: AssetSaveOutcome = { success: false }
     if (globalIndexKnowledge) {
       // 已存在则覆盖更新
       outcome = await updateKnowledgeFile(globalIndexKnowledge.id, {
@@ -204,7 +204,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     }
     if (outcome.success) {
       setIsGlobalIndexOpen(false)
-      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast('保存成功', 'success')
       }
     } else {

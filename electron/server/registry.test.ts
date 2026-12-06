@@ -58,4 +58,33 @@ describe('handler 注册表', () => {
     expect(existsSync(join(project, '.ocean', 'nodes', 'reg-demo.md'))).toBe(true)
     expect(readFileSync(join(project, '.ocean', 'nodes', 'reg-demo.md'), 'utf-8')).toBe('# registry demo\n')
   })
+
+  it('托管态无内容变更：IPC 返回 unchanged=true（launch.cjs 不能把它吞掉）', async () => {
+    // 桌面端把 unchanged 从 core 透传到弹窗/画布，中间必经 launch.cjs 的 toIpcSaveResult：
+    // 这里走真实 handler + 真实 git 仓库，断言 IPC 结果里确实带 unchanged，且 queued=false。
+    const project = join(tmp, 'proj-managed')
+    mkdirSync(project, { recursive: true })
+    expect((await call('set-project-path', project)).success).toBe(true)
+
+    // 未托管先写一版真实线上内容（与桌面端/CLI 走同一个写入入口）
+    const content = '---\nname: noop-demo\ntype: business\n---\n\n# noop demo\n'
+    const first = await call('save-node-file', 'noop-demo', content)
+    expect(first).toMatchObject({ success: true, queued: false })
+    expect(first.unchanged).toBeUndefined()
+
+    // 开启托管：基线提交 = 这份线上内容
+    expect((await call('review-git-init')).success).toBe(true)
+
+    // 原样再保存 = 无内容变更（剥离审核字段后与线上一致）→ 不入队
+    const noop = await call('save-node-file', 'noop-demo', content)
+    expect(noop).toMatchObject({ success: true, queued: false, unchanged: true })
+    expect(noop.timestamp).toBeUndefined()
+    // 队列里不能多出待审（没有快照目录）
+    expect(existsSync(join(project, '.ocean', 'reviewQueue', 'nodes', 'noop-demo'))).toBe(false)
+
+    // 真改了内容则照旧入队（入队行为不变的反向断言）
+    const changed = await call('save-node-file', 'noop-demo', `${content}改过\n`)
+    expect(changed).toMatchObject({ success: true, queued: true })
+    expect(changed.unchanged).toBeUndefined()
+  })
 })

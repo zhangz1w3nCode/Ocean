@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AssetSaveOutcome, NodeDefinition } from '../types'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
   saveNodeFilesToLocal,
   saveSingleNodeFileToLocal,
@@ -33,6 +33,11 @@ export const useNodeStore = create<NodeState>((set, get) => ({
     // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
     const res = await saveSingleNodeFileToLocal(node)
     if (!res.success) return res
+    // 无内容变更（剥离审核字段后与线上一致）：什么都没入队，提示与 CLI 同一句，不再当新建/更新成功
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     // 入队：新资产要等审核通过才出现在列表（D1）
     if (res.queued) {
       notifyQueuedAsset('nodes', node.name)
@@ -52,6 +57,10 @@ export const useNodeStore = create<NodeState>((set, get) => ({
     if (!node) return { success: false }
     const updatedNode = { ...node, ...updates }
     const res = await saveSingleNodeFileToLocal(updatedNode)
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     if (res.queued) {
       notifyQueuedAsset('nodes', updatedNode.name)
       return res

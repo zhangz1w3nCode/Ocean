@@ -94,14 +94,33 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核 diff（子进程）', () => {
     expect(r.stdout).toMatch(/@@ -\d+,1 \+\d+,1 @@/)
   })
 
-  it('只改审核字段 → 「无内容变化（仅审核字段变化）」，且没有 @@', () => {
+  it('只改审核字段的快照 → 「无内容变化（仅审核字段变化）」，且没有 @@', () => {
     const ts = approveV1ThenUpdate()
-    // 先让 v2 通过（线上正文 = v2），再用同样正文 update：快照与线上只差 reviewStatus
+    // 先让 v2 通过（线上正文 = v2），再用同样正文 update
     expect(run(proj, ['review', 'approve', 'nodes', 'a', ts]).code, 'approve v2').toBe(0)
-    expect(run(proj, ['node', 'update', 'a', '--content', 'v2']).code).toBe(0)
-    const latest = pendingJson(proj)
-    expect(latest).toHaveLength(1)
-    const r = run(proj, ['review', 'diff', 'nodes', 'a', latest[0].timestamp])
+
+    // 新规则（owner 决策「无内容变更不入队」）：正文没变 → 不建快照、不入队，
+    // 输出与桌面端同一句。历史版本的此处会入队一条「只差 reviewStatus」的快照。
+    const noop = run(proj, ['node', 'update', 'a', '--content', 'v2'])
+    expect(noop.code, noop.stderr).toBe(0)
+    expect(noop.stdout).toContain('与线上无差异，未入队')
+    expect(pendingJson(proj)).toHaveLength(0)
+
+    // 老版本入队留下的「只差审核字段」快照仍然要能看（队列里可能还有存量）：
+    // 这里手工造一条等价快照（主文件 reviewStatus: pending），验 diff 只剥审核字段、不产 @@。
+    const legacyTs = '1796000000000'
+    const legacyDir = path.join(proj, '.ocean', 'reviewQueue', 'nodes', 'a', legacyTs)
+    fs.mkdirSync(legacyDir, { recursive: true })
+    const live = fs.readFileSync(path.join(proj, '.ocean', 'nodes', 'a.md'), 'utf-8')
+    expect(live).toContain('reviewStatus: approved')
+    fs.writeFileSync(
+      path.join(legacyDir, 'a.md'),
+      live.replace('reviewStatus: approved', 'reviewStatus: pending'),
+      'utf-8',
+    )
+    fs.writeFileSync(path.join(legacyDir, '.review.json'), JSON.stringify({ source: 'update' }, null, 2) + '\n', 'utf-8')
+
+    const r = run(proj, ['review', 'diff', 'nodes', 'a', legacyTs])
     expect(r.code, r.stderr).toBe(0)
     expect(r.stdout).toContain('无内容变化（仅审核字段变化）')
     expect(r.stdout).not.toContain('@@')

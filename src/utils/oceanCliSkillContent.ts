@@ -34,6 +34,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 约定：
 - 托管态下 \`create/update\` 输出 \`queued <kind>/<name>/<timestamp>\`，**线上文件不变**；未托管则直接落盘
+- **无内容变更不入队**：托管态下若提交内容剥离审核字段（\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`）后与线上已通过版本逐文件相同，则不建快照、**不入队**，输出「与线上无差异，未入队」（\`--json\` 为 \`{ action: "unchanged", kind, name }\`，没有时间戳）；**仅改审核字段的保存同样视为无内容变更**。工作流草稿 \`save\` / \`import\` 同此口径
 - 托管态下 \`delete\` / 工作流 \`rename\` / 知识 \`domain update\` 一律被拒绝（入队模型没有直写逃生口）
 - 同资产可有多条待审，按时间戳排队逐条通过；**后通过的快照会覆盖先通过的**（越序通过默认被拦，需 \`--force\`）
 - \`review diff\` / \`review show --diff\` 的 diff 口径：比较时**只剥离审核字段**（\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`），\`description\` / \`tags\` 等真实元信息变更仍可见（剥过时 stderr 提示一行）；二进制文件只标记不产 diff；线上没有该文件（新建资产）按空内容对比；无可见差异时输出「无内容变化（仅审核字段变化）」，多文件资产按 \`=== <relPath> ===\` 分节
@@ -79,6 +80,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 ### 工作流设计/绘制相关命令（草稿 → save 两段式，编辑期不入队）
 
 与桌面端一致：**编辑期只改草稿**（\`.ocean/reviewDraft/workflows/<name>.json\` + 同目录 \`nodes/*.md\`），不写盘、不入队；\`save\` 才生成 \`WORKFLOW.md\` + \`meta-data/flow.json\` 并**一次入队**（托管态恰好 1 条待审，未托管直接落盘）。
+
+草稿与线上已通过版本**无内容变更**（剥离审核字段后逐文件相同）时，\`save\` / \`import\` 同样**不入队**：输出「与线上无差异，未入队」，草稿照常删除、线上与队列都不动（这时不需要 \`review approve\`）。
 
 草稿期（不入队）：
 
@@ -213,8 +216,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 ## Agent 自循环
 
-1. 创建资产: \`ocean skill/agent/resource/knowledge/node create\`（托管态 create/update 只入队，输出 \`queued <kind>/<name>/<timestamp>\`，需 \`ocean review approve <kind> <name> <timestamp>\` 才落盘）
-2. 编排工作流（草稿 → 保存）: \`ocean workflow create\` -> \`add-node\` -> \`connect\` -> \`add-branch\` -> \`doctor\` -> \`generate\` -> **\`save\`**；托管态 \`save\` 后还需 \`ocean review approve workflows <name> <timestamp>\` 才落盘
+1. 创建资产: \`ocean skill/agent/resource/knowledge/node create\`（托管态 create/update 只入队，输出 \`queued <kind>/<name>/<timestamp>\`，需 \`ocean review approve <kind> <name> <timestamp>\` 才落盘；与线上无内容变更时直接输出「与线上无差异，未入队」、无需 approve）
+2. 编排工作流（草稿 → 保存）: \`ocean workflow create\` -> \`add-node\` -> \`connect\` -> \`add-branch\` -> \`doctor\` -> \`generate\` -> **\`save\`**；托管态 \`save\` 后还需 \`ocean review approve workflows <name> <timestamp>\` 才落盘（草稿与线上无内容变更时 \`save\` 不入队，提示「与线上无差异，未入队」，无需 approve）
 3. 实例化执行: \`ocean workflow instance <name>\` -> \`next\` -> \`complete\`/\`choose\`/\`fail\` 循环
 4. 查看详情: \`ocean workflow status\` + \`artifact list/view/diff/timeline\`
 5. 优化迭代: \`ocean node/knowledge update\` + \`workflow remove-node/disconnect/add-node/connect\`（改草稿） -> \`doctor\` -> \`generate\` -> **\`save\`** -> \`review approve\` -> 重新实例化
@@ -228,7 +231,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 - ocean knowledge update: \`--content\`/\`--summary\`/\`--tags\` 三项均可选（缺省保留原值），至少一项有效；正文仅 \`--content "$(cat 文件)"\` 且开头不得含 YAML frontmatter
 - 知识 frontmatter 已废弃 \`status\` 字段：读取端不依赖它，桌面/CLI 保存时会主动清掉旧值；审核状态只看 \`reviewStatus\`
 - 托管开启后：\`create/update\` 入队并输出 \`queued <kind>/<name>/<ts>\`，线上不变；\`review approve\` 才落盘 + 提交（每次通过 = 该资产一条 commit）；\`delete\`/\`rename\`/\`domain update\` 被拒绝
-- 工作流图编辑分两段：草稿期命令不入队，\`save\`/\`import\` 才提交；草稿在 \`.ocean/reviewDraft/workflows/<name>.json\`，不进 git
+- 工作流图编辑分两段：草稿期命令不入队，\`save\`/\`import\` 才提交；草稿在 \`.ocean/reviewDraft/workflows/<name>.json\`，不进 git；草稿与线上无内容变更时 \`save\`/\`import\` 同样不入队（输出「与线上无差异，未入队」）
+- 无内容变更（剥离审核字段后与线上一致）的保存一律不入队：输出「与线上无差异，未入队」，线上与队列都不动；仅改审核字段的保存也按无差异处理
 - 托管态下 \`workflow save\` 必须通过图校验（空图/缺 start/缺 end/孤立节点/决策分支未连全/不可达节点），失败保留草稿
 - ocean knowledge domain: domain 即知识所在文件夹（相对 .ocean/knowledges），create/update 知识时自动写入 YAML 头 domain 字段；\`domain list\` 树形表格展示全部 domain 层级（名称列含树形前缀，不含知识卡片，JSON 为完整路径数组）、\`domain list <name>\` 仅列其直接子 domain（表格显示名称本身，JSON 为完整路径数组，不递归）、\`domain create <name>\` 建文件夹、\`domain search <keyword>\` 匹配名称、\`domain update <old> <new>\` 重命名并同步下属知识 domain 字段
 - ocean task create/update/context save: 任务内容与上下文内容仅能用 \`--content "$(cat 文件)"\` 传入（禁用 --content-file / stdin，正文开头不得包含 YAML frontmatter）

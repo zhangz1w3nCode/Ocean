@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AssetSaveOutcome, ResourceFile } from '../types'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
   saveResourceFilesToLocal,
   saveSingleResourceFileToLocal,
@@ -32,6 +32,11 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
   addResourceFile: async (resource) => {
     // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
     const res = await saveSingleResourceFileToLocal(resource)
+    // 无内容变更（剥离审核字段后与线上一致）：什么都没入队，提示与 CLI 同一句
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     if (res.queued) {
       notifyQueuedAsset('resources', resource.name)
       return res
@@ -52,6 +57,10 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
     if (!resource) return { success: false }
     const updatedResource = { ...resource, ...updates }
     const res = await saveSingleResourceFileToLocal(updatedResource)
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     if (res.queued) {
       notifyQueuedAsset('resources', updatedResource.name)
       return res

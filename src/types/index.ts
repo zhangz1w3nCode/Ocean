@@ -632,6 +632,9 @@ export interface AssetSaveOutcome {
   queued?: boolean
   timestamp?: string
   error?: string
+  // 托管态下「剥离审核字段后与线上已通过内容完全一致」：什么都没入队，队列与线上都不动。
+  // UI 要提示「与线上无差异，未入队」（与 CLI 同一句），且不能再说成「已进入审核队列/保存成功」
+  unchanged?: boolean
   // 目录型资产里被丢弃的非文本文件（二进制 / 非 UTF-8 文本）：不写入、不进快照，磁盘原文件保持不变。
   // UI/CLI 必须提示，否则用户会以为编辑已保存（P1-A / P2-R2）
   skippedBinaryFiles?: string[]

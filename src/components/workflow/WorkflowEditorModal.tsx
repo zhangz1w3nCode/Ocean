@@ -446,8 +446,9 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
 
     if (result.success) {
       const managed = useReviewStore.getState().status.managed
-      // 托管开启时保存只进审核队列（store 已弹入队提示），不再谎报保存成功
-      if (shouldShowAssetWriteSuccessToast(managed)) {
+      // 托管开启时保存只进审核队列（store 已弹入队提示），不再谎报保存成功；
+      // 无内容变更时什么都没入队（store 已弹「与线上无差异，未入队」），同样不能报成功
+      if (!result.unchanged && shouldShowAssetWriteSuccessToast(managed)) {
         addToast('保存成功', 'success')
       }
       // 目录里被丢弃的非文本文件必须说出来（P1-A / P2-R2）：否则用户以为已保存

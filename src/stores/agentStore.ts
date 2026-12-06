@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AgentFile, AssetSaveOutcome } from '../types'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
   saveAgentFilesToLocal,
   saveSingleAgentFileToLocal,
@@ -32,6 +32,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   addAgentFile: async (agent) => {
     // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
     const res = await saveSingleAgentFileToLocal(agent)
+    // 无内容变更（剥离审核字段后与线上一致）：什么都没入队，提示与 CLI 同一句
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     if (res.queued) {
       notifyQueuedAsset('agents', agent.name)
       return res
@@ -52,6 +57,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (!agent) return { success: false }
     const updatedAgent = { ...agent, ...updates }
     const res = await saveSingleAgentFileToLocal(updatedAgent)
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     if (res.queued) {
       notifyQueuedAsset('agents', updatedAgent.name)
       return res

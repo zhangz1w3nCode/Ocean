@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
   saveKnowledgeFilesToLocal,
   saveSingleKnowledgeFileToLocal,
@@ -31,6 +31,11 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   addKnowledgeFile: async (knowledge) => {
     // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
     const res = await saveSingleKnowledgeFileToLocal(knowledge)
+    // 无内容变更（剥离审核字段后与线上一致）：什么都没入队，提示与 CLI 同一句
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
     if (res.queued) {
       notifyQueuedAsset('knowledges', knowledge.filepath || knowledge.name)
       return res
@@ -49,6 +54,10 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
     let res: AssetSaveOutcome = { success: true }
     if (updated) {
       res = await saveSingleKnowledgeFileToLocal(updated)
+    }
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
     }
     if (res.queued && updated) {
       notifyQueuedAsset('knowledges', updated.filepath || updated.name)

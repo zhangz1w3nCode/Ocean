@@ -31,7 +31,7 @@ declare global {
       saveWorkflowMd: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
       loadWorkflowFlowJson: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
-      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string; localNodes?: { name: string; content: string }[] }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
+      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string; localNodes?: { name: string; content: string }[] }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
       loadAllWorkflowFolders: () => Promise<{ success: boolean; folders?: string[]; error?: string }>
       loadLegacyWorkflows: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteWorkflowFolder: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -54,7 +54,7 @@ declare global {
       updateTask: (payload: UpdateTaskPayload) => Promise<{ success: boolean; task?: TaskSummary; error?: string }>
       saveTaskContext: (payload: { taskName: string; contextName: string; content: string }) => Promise<{ success: boolean; isUpdate?: boolean; error?: string }>
       // 节点文件相关（Markdown 格式，以名称命名文件）
-      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
+      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
       loadNodeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteNodeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllNodeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -64,17 +64,17 @@ declare global {
       loadAllLocalNodes: (workflowName: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteLocalNode: (workflowName: string, nodeName: string) => Promise<{ success: boolean; error?: string }>
       // 资源文件相关（Markdown 格式，以名称命名文件）
-      saveResourceFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveResourceFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; error?: string }>
       loadResourceFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteResourceFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllResourceFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 智能体文件相关（Markdown 格式，存储在 .ocean/agents/ 目录）
-      saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; error?: string }>
       loadAgentFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteAgentFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllAgentFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 知识库文件相关（Markdown 格式，存储在 knowledges 目录）
-      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
+      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
       loadKnowledgeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteKnowledgeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllKnowledgeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -1146,6 +1146,8 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
       success: true,
       queued: !!result.queued,
       timestamp: result.timestamp,
+      // 无内容变更（剥离审核字段后与线上一致）：没入队，调用方要提示「与线上无差异，未入队」
+      unchanged: !!result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
     }
   } catch (error) {
@@ -1558,6 +1560,8 @@ export const saveSingleNodeFileToLocal = async (node: any): Promise<AssetSaveOut
       success: result.success,
       queued: result.queued,
       timestamp: result.timestamp,
+      // 无内容变更（剥离审核字段后与线上一致）：没入队，调用方要提示「与线上无差异，未入队」
+      unchanged: !!result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
       error: result.error,
     }
@@ -2047,7 +2051,7 @@ export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<As
       console.error(`保存知识库文件 ${savePath} 失败:`, saveResult.error)
       return { success: false, error: saveResult.error }
     }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp, unchanged: !!saveResult.unchanged }
   } catch (error) {
     console.error('保存知识库文件失败:', error)
     return { success: false, error: String(error) }
@@ -4145,7 +4149,7 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<AssetSaveO
       console.error(`保存智能体文件 ${agent.name} 失败:`, saveResult.error)
       return { success: false, error: saveResult.error }
     }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp, unchanged: !!saveResult.unchanged }
   } catch (error) {
     console.error('保存智能体文件失败:', error)
     return { success: false, error: String(error) }
@@ -4254,7 +4258,7 @@ export const saveSingleResourceFileToLocal = async (resource: any): Promise<Asse
       console.error(`保存资源文件 ${resource.name} 失败:`, saveResult.error)
       return { success: false, error: saveResult.error }
     }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp }
+    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp, unchanged: !!saveResult.unchanged }
   } catch (error) {
     console.error('保存资源文件失败:', error)
     return { success: false, error: String(error) }

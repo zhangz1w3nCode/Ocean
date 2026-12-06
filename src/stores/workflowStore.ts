@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { AssetSaveOutcome, Workflow } from '../types'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import { newWorkflowId } from '../utils/workflow-generator'
 import {
   saveWorkflowToFolder,
@@ -111,8 +111,10 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         await get().loadWorkflows()
       }
 
+      // 无内容变更（剥离审核字段后与线上一致）：没入队、线上也不动，提示与 CLI 同一句
+      if (res.unchanged) notifyUnchangedAsset()
       // 入队：内容只进审核队列，线上保持已审版本（D1）
-      if (res.queued) notifyQueuedAsset('workflows', updatedWorkflow.name)
+      else if (res.queued) notifyQueuedAsset('workflows', updatedWorkflow.name)
       return res
     } catch (error) {
       console.error('保存工作流失败:', error)

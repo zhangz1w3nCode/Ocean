@@ -52,6 +52,25 @@ describe('ocean-cli skill 生成源', () => {
     expect(SKILL_CONTENT).toContain('--force')
   })
 
+  it('写明无内容变更不入队：审核与托管小节、工作流草稿 save 共用这一句', () => {
+    const sentence = '与线上无差异，未入队'
+    const review = indexOfSection('### 审核与托管（review）')
+    const diff = indexOfSection('### 版本对比（diff）')
+    const workflowDraft = indexOfSection('### 工作流设计/绘制相关命令')
+    // 审核与托管小节的约定里必须有（位置落在 review 与 diff 之间）
+    const first = SKILL_CONTENT.indexOf(sentence)
+    expect(first).toBeGreaterThan(review)
+    expect(first).toBeLessThan(diff)
+    // 工作流草稿 save 同样适用（不能只写在 review 小节）
+    expect(SKILL_CONTENT.indexOf(sentence, workflowDraft)).toBeGreaterThan(workflowDraft)
+    // 口径与实现一致：剥离审核字段后比较，仅改审核字段也算无差异
+    expect(SKILL_CONTENT).toContain('无内容变更不入队')
+    expect(SKILL_CONTENT).toContain('仅改审核字段的保存同样视为无内容变更')
+    for (const field of ['reviewStatus', 'reviewedAt', 'reviewReason']) {
+      expect(SKILL_CONTENT).toContain(field)
+    }
+  })
+
   it('写明 diff 口径：只剥离审核字段', () => {
     expect(SKILL_CONTENT).toContain('只剥离审核字段')
     for (const field of ['reviewStatus', 'reviewedAt', 'reviewReason']) {

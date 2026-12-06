@@ -193,9 +193,12 @@ const reviewCore = () => ({
 // extra 透传给 saveAsset（如 replaceScopes 表示这些目录的直接子文件以调用方为准）
 // skippedBinaryFiles：目录型资产里被丢弃的非文本文件（P1-A/P2-R2），必须透传到 UI/CLI，
 // 否则用户会以为「编辑已保存」而实际被跳过。
+// unchanged：托管态下剥离审核字段后与线上一致、什么都没入队（与 CLI 同一句提示），
+// 不透传的话桌面端会静默，用户看不到「与线上无差异，未入队」。
 const toIpcSaveResult = (res) => {
   if (!res.success) return { success: false, error: res.error }
   const out = { success: true, queued: !!res.queued, timestamp: res.timestamp }
+  if (res.unchanged) out.unchanged = true
   if (Array.isArray(res.skippedBinaryFiles) && res.skippedBinaryFiles.length > 0) {
     out.skippedBinaryFiles = res.skippedBinaryFiles
   }
