@@ -437,8 +437,9 @@ export const SkillModal: FC<SkillModalProps> = ({
     })
 
     if (outcome.success) {
-      // 托管开启时只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功
-      if (shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+      // 托管开启时只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功；
+      // 与线上无差异时更不能再报成功（store 已弹「与线上无差异，未入队」）
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
       }
       // 非文本文件没有写进快照：必须说出来，否则用户以为已经保存（P1-A / P2-R2）

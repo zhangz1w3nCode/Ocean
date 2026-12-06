@@ -95,13 +95,13 @@ declare global {
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; queued?: boolean; error?: string }>
-      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
-      saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
+      saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; error?: string }>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteSkillDirectory: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllSkillDirectories: () => Promise<{ success: boolean; directories?: string[]; error?: string }>
       // 技能资源文件操作
-      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; skippedBinaryFiles?: string[]; error?: string }>
+      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
       loadSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; content: string | null; error?: string }>
       deleteSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; error?: string }>
       listSkillResources: (skillName: string, resourceType: string) => Promise<{ success: boolean; files?: string[]; textFiles?: string[]; nonTextFiles?: string[]; error?: string }>
@@ -3751,6 +3751,8 @@ export const saveSkillDraftToLocal = async (input: SkillDraftInput): Promise<Ass
       success: result.success,
       queued: result.queued,
       timestamp: result.timestamp,
+      // 托管态下与线上一致：什么都没入队，store/弹窗要提示「与线上无差异，未入队」
+      unchanged: result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
       error: result.error,
     }
@@ -3948,6 +3950,8 @@ export const saveSkillResource = async (
       success: result.success,
       queued: result.queued,
       timestamp: result.timestamp,
+      // 托管态下与线上一致：什么都没入队，调用方要提示「与线上无差异，未入队」
+      unchanged: result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
       error: result.error,
     }

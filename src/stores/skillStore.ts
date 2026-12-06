@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { SkillFile, CreateSkillInput, AssetSaveOutcome } from '../types'
-import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import type { SkillDraftInput } from '../utils/skillDraft'
 import {
   saveSkillDraftToLocal,
@@ -67,7 +67,12 @@ export const useSkillStore = create<SkillState>((set, get) => ({
   saveSkillDraft: async (input) => {
     try {
       const outcome = await saveSkillDraftToLocal(input)
-      if (outcome.queued) notifyQueuedAsset('skills', input.name)
+      // 托管态下与线上一致：什么都没入队，提示与 CLI 同一句，绝不能再报「已进入审核队列」
+      if (outcome.unchanged) {
+        notifyUnchangedAsset()
+      } else if (outcome.queued) {
+        notifyQueuedAsset('skills', input.name)
+      }
       // 无论入队还是直写都以磁盘为准重载：托管=回到已通过版本，未托管=读回落盘结果
       if (outcome.success) await get().loadSkillFiles()
       return outcome
