@@ -6,7 +6,8 @@
  * 这里只按行定位「要改的键」并把它的整块（含后续缩进的行）替换掉，其余字节原样保留：
  * - 未提供的键：一个字节都不动；
  * - 未传 body：正文与 `---` 后的空行结构原样保留（空更新可做到逐字节幂等）；
- * - 替换多行字段（块标量 / 嵌套映射首行）时把后续缩进行一并吞掉，不留残行。
+ * - 替换多行字段（块标量 / 嵌套映射首行）时把后续缩进行一并吞掉，不留残行；
+ * - 传了 body：正文段落由 renderBodyBlock 唯一决定（create 侧写盘也走它，两侧逐字节一致）。
  */
 
 export interface FrontmatterParts {
@@ -20,7 +21,7 @@ export interface FrontmatterParts {
 }
 
 export interface FrontmatterPatchOptions {
-  // 省略 = 正文原样保留；给出 = 用新正文（首尾换行归一后补一个换行）
+  // 省略 = 正文原样保留；给出 = 用新正文（序列化口径见 renderBodyBlock）
   body?: string
 }
 
@@ -38,8 +39,45 @@ export function splitFrontmatter(raw: string): FrontmatterParts {
   return { hasFrontmatter: true, fields: m[1], body: rest.slice(separator.length), separator }
 }
 
+// 正文归一化：削掉首尾换行，中间的空行一个都不动（读-写往返不累积空行）
 export function normalizeBody(content: string): string {
   return String(content ?? '').replace(/^\n+/, '').replace(/\n+$/, '')
+}
+
+// 正文结尾的那一个换行：空正文一个都不补（原因见 renderBodyBlock，分隔串与空正文不可区分）
+function withTrailingNewline(body: string): string {
+  return body === '' ? '' : `${body}\n`
+}
+
+/**
+ * 正文段落（create 与 update 的**唯一**序列化口径）。
+ *
+ * create 侧写 `---\n<frontmatter>\n---<分隔串>` + 本函数，update 侧 patchFrontmatter 的 body 选项
+ * 也走本函数，于是同一份 content 经过一次 create 与一次 update 产出逐字节相同的正文段落 ——
+ * 「无内容变更不入队」才对**以换行结尾**的正文同样成立。
+ * （此前 create 侧拼 `\n${content}\n`、update 侧拼 `normalizeBody(content) + '\n'`，
+ * 以换行结尾的正文两侧差一个空行，snapshotMatchesLive 判为有差异 → 空保存也入队。）
+ *
+ * 规则：normalizeBody 削掉首尾换行 → 非空正文补且只补一个结尾 `\n` → 空正文不补。
+ * 空正文为什么不能补：`---` 之后的分隔串（`\n` 或 `\n\n`）与空正文在字节上不可区分，
+ * splitFrontmatter 会把整串换行都当分隔串。空正文若再补一个 `\n` 就并进分隔串，
+ * 读回来的正文依旧为空、下一轮写又补一个 —— 每轮读-写都会多出一行空行。
+ */
+export function renderBodyBlock(content: string): string {
+  return withTrailingNewline(normalizeBody(content))
+}
+
+/**
+ * SKILL.md 全文（frontmatter + 正文段落）。
+ *
+ * SKILL.md 的分隔串是单个换行（`---\n<正文>`，与 node/resource/knowledge 的空行不同），
+ * 正文段落同样走 renderBodyBlock。凡是写 SKILL.md 的地方都必须用本函数：
+ * CLI `ocean skill create`（core/skill.ts）、桌面端「新建技能」的 IPC（launch.cjs）、
+ * 桌面端技能编辑器（src/utils/skillDraft.ts 再导出）——update 侧的正文由 patchFrontmatter 负责，
+ * 两侧不同就会把「同内容再保存」误判为有变更。
+ */
+export function buildSkillMarkdown(name: string, description: string, content: string): string {
+  return `---\nname: ${name}\ndescription: ${description}\n---\n${renderBodyBlock(content)}`
 }
 
 // 只有「普通标量也能被 YAML 原样读回同一字符串」时才不加引号。
@@ -130,13 +168,14 @@ export function patchFrontmatter(
       if (value === undefined) continue
       lines.push(`${key}: ${renderValue(value)}`)
     }
+    // 未传 body 时正文按原文保留（只削掉开头的空行），与原行为逐字节一致
     const body = opts?.body !== undefined ? normalizeBody(opts.body) : raw.replace(/^\n+/, '')
-    return `---\n${lines.join('\n')}\n---\n\n${body}${body === '' ? '' : '\n'}`
+    return `---\n${lines.join('\n')}\n---\n\n${withTrailingNewline(body)}`
   }
 
   const lines = parts.fields === '' ? [] : parts.fields.split(/\r?\n/)
   for (const [key, value] of Object.entries(patch)) applyPatch(lines, key, value)
 
-  const body = opts?.body !== undefined ? `${normalizeBody(opts.body)}\n` : parts.body
+  const body = opts?.body !== undefined ? renderBodyBlock(opts.body) : parts.body
   return `---\n${lines.join('\n')}\n---${parts.separator}${body}`
 }

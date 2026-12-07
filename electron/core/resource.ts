@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { alignToBranchHead, isManaged } from './review-git'
-import { patchFrontmatter } from './frontmatter-patch'
+import { patchFrontmatter, renderBodyBlock } from './frontmatter-patch'
 
 export function dir(root: string): string {
   return assetDir(root, 'resources')
@@ -40,7 +40,8 @@ export function create(root: string, name: string, content: string, opts?: {
   const id = `${name}-${Date.now()}`
   let fm = `---\nid: ${id}\ntype: ${type}\n`
   if (opts?.description) fm += `description: ${opts.description}\n`
-  fm += `---\n\n${content}\n`
+  // 正文段落与 update 侧共用 renderBodyBlock（尾换行归一，create/update 逐字节一致）
+  fm += `---\n\n${renderBodyBlock(content)}`
   return assertSaved(saveAsset(root, {
     kind: 'resources',
     name,

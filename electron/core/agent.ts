@@ -5,6 +5,7 @@ import { resolveAssetDir } from './executor'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { alignToBranchHead, isManaged } from './review-git'
+import { renderBodyBlock } from './frontmatter-patch'
 
 export function dir(root: string): string {
   return assetDir(root, 'agents')
@@ -25,20 +26,15 @@ export function splitRaw(raw: string): { fm: string | null; body: string } {
 }
 
 /**
- * 归一化正文首尾换行。
- *
- * 写盘模板固定是 `---\n<fm>\n---\n\n<body>\n`，而 splitRaw 的 `\r?\n?` 只吃掉一个换行，
- * 读回来的 body 会带前后各一个换行（`\n正文\n`）。若把读到的 body 原样写回，
- * 每轮往返都会多一层空行：CLI `read` → `update` 就是这条路径。
- * 写入前统一削掉首尾换行，读-写往返才能稳定。
+ * 正文归一化的**唯一实现**在 frontmatter-patch.ts（normalizeBody / renderBodyBlock）：
+ * create 与 update 必须共用同一口径，否则「同内容再保存」会被判为有差异。
+ * 这里仅再导出，保留既有调用方（测试等）的 import 路径。
  */
-export function normalizeBody(content: string): string {
-  return content.replace(/^\n+/, '').replace(/\n+$/, '')
-}
+export { normalizeBody } from './frontmatter-patch'
 
-// 智能体文件正文模板：frontmatter + 归一化后的正文
+// 智能体文件正文模板：frontmatter + 归一化后的正文（正文段落与 patchFrontmatter 的 body 选项同一实现）
 function renderAgentFile(doc: Document, content: string): string {
-  return `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content)}\n`
+  return `---\n${doc.toString().trimEnd()}\n---\n\n${renderBodyBlock(content)}`
 }
 
 // 托管开启时先对齐 HEAD：读到的编辑基线必须等于托管分支最新（D3）

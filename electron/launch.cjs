@@ -2758,11 +2758,10 @@ ipcMain.handle('create-skill-directory', (_, name, input) => {
     }
 
     const data = input || {}
-    const skillMdContent = `---
-name: ${name}
-description: ${data.description || ''}
----
-${data.content || ''}`
+    // SKILL.md 与 CLI create / 桌面端技能编辑器共用同一个序列化器（正文尾换行归一，
+    // 否则「新建后原样再保存」会因多/少一个换行入队一条空快照）
+    const { buildSkillMarkdown } = require('./dist/core/frontmatter-patch.js')
+    const skillMdContent = buildSkillMarkdown(name, data.description || '', data.content || '')
     const files = [{ relPath: 'SKILL.md', content: skillMdContent }]
     for (const [subDir, key] of [['scripts', 'scripts'], ['references', 'references'], ['examples', 'examples']]) {
       for (const item of data[key] || []) {

@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { alignToBranchHead, isManaged } from './review-git'
-import { patchFrontmatter } from './frontmatter-patch'
+import { buildSkillMarkdown, patchFrontmatter } from './frontmatter-patch'
 
 export function baseDir(root: string): string {
   return assetDir(root, 'skills')
@@ -37,7 +37,8 @@ export function create(root: string, name: string, content: string, description:
   const skillDir = path.join(baseDir(root), name)
   if (fs.existsSync(skillDir)) throw new Error(`技能目录已存在: ${name}`)
 
-  const skillMd = `---\nname: ${name}\ndescription: ${description}\n---\n${content}\n`
+  // SKILL.md 与桌面端、CLI update 共用同一个序列化器（frontmatter-patch.buildSkillMarkdown）
+  const skillMd = buildSkillMarkdown(name, description, content)
   const res = assertSaved(saveAsset(root, {
     kind: 'skills',
     name,

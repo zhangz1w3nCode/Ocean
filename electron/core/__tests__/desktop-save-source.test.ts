@@ -71,4 +71,12 @@ describe('桌面端保存 source 推断（P2-1）', () => {
     expect(launch).not.toMatch(/,\s*'update'\s*[,)]/)
     expect(launch).toContain('saveAssetFromDesktop')
   })
+
+  // 「新建技能」是 SKILL.md 的另一个 create 入口：正文归一化必须与 CLI / 技能编辑器同一实现，
+  // 内联模板会让「新建后再原样保存」因多/少一个换行入队一条空快照（P2-T5-1）。
+  it('launch.cjs 的「新建技能」用共享的 SKILL.md 序列化器（静态守卫）', () => {
+    const launch = fs.readFileSync(path.resolve(__dirname, '..', '..', 'launch.cjs'), 'utf-8')
+    expect(launch).toContain('buildSkillMarkdown')
+    expect(launch).not.toMatch(/description: \$\{data\.description/)
+  })
 })

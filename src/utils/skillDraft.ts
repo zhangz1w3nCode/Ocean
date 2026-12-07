@@ -1,6 +1,7 @@
 // 技能草稿（会话内）纯函数：与工作流编辑器同模型——弹窗里所有操作只改内存草稿，
 // 点「保存」才把 SKILL.md 与全部资源文件一次性交给 saveAsset（一次入队/一次落盘）。
 import type { SkillResource } from '../types'
+import { buildSkillMarkdown } from '../../electron/core/frontmatter-patch'
 
 export type SkillResourceType = 'scripts' | 'references' | 'examples'
 
@@ -82,9 +83,9 @@ export const toSkillResources = (
     content: file.content,
   }))
 
-// SKILL.md 的 frontmatter 约定（与历史写入保持一致）
-export const buildSkillMarkdown = (name: string, description: string, content: string): string =>
-  `---\nname: ${name}\ndescription: ${description}\n---\n${content}`
+// SKILL.md 的序列化口径在 electron/core/frontmatter-patch（与 CLI create / update、桌面端新建 IPC 同一实现）：
+// 正文段落走 renderBodyBlock，否则桌面端存一次、CLI 再存一次就会因尾换行差异产生一条空快照。
+export { buildSkillMarkdown } from '../../electron/core/frontmatter-patch'
 
 // 草稿 → 一次 saveAsset 的完整文件清单：SKILL.md + 全部脚本/参考/示例
 export const buildSkillAssetFiles = (

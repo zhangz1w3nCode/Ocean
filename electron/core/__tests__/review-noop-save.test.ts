@@ -6,7 +6,11 @@ import { initReviewGit } from '../review-git'
 import { approveEntry } from '../review-actions'
 import { listQueue, readEntry } from '../review-queue'
 import { saveAsset } from '../asset-write'
+import { splitFrontmatter } from '../frontmatter-patch'
 import * as node from '../node'
+import * as resource from '../resource'
+import * as knowledge from '../knowledge'
+import * as agent from '../agent'
 import * as skill from '../skill'
 
 /**
@@ -281,12 +285,10 @@ describe('无内容变更的保存不入队（剥离审核字段后逐文件相�
 
 /**
  * 生产路径的 noop：内容不是「把线上原文逐字节喂回」，而是经 create / update 各自的
- * 序列化器重新生成一次（P2-T5-6 的缺口：create 写 `\n${content}\n`、update 写
- * `normalizeBody(content) + '\n'`，只喂原文测不到序列化器之间的差异）。
+ * 序列化器重新生成一次（P2-T5-6 的缺口：只喂原文测不到两个序列化器之间的差异）。
  *
- * 边界：这里的内容**不带结尾换行**。带结尾换行时 create 会多写一个空行
- * （`…正文 v1\n\n` vs update 的 `…正文 v1\n`），仍会被判为有变更、仍入队 —— 那是
- * P2-T5-1，属于 create/update 的正文归一化口径，不在本次修复范围。
+ * 正文归一化口径的唯一实现是 frontmatter-patch.ts 的 renderBodyBlock，create 与 update
+ * 共用它，所以下面这些用例（含以换行结尾的正文）都必须是 unchanged。
  */
 describe('noop 走真实序列化器（create 序列化 → approve → update 序列化同一份内容）', () => {
   it('node：create(v1) → approve → update(v1) == unchanged，队列 0 条', () => {
@@ -317,5 +319,125 @@ describe('noop 走真实序列化器（create 序列化 → approve → update �
     expect(again.queued).toBe(false)
     expect(again.unchanged).toBe(true)
     expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+})
+
+/**
+ * P2-T5-1：create 与 update 的正文归一化必须是同一口径（renderBodyBlock）。
+ *
+ * 真实输入几乎都以换行结尾（`--content-file` 指向的普通文本文件、编辑器里的正文），
+ * 旧实现 create 拼 `\n${content}\n`、update 拼 `normalizeBody(content) + '\n'`，
+ * 同一份以换行结尾的正文经两侧序列化后差一个空行，被 snapshotMatchesLive 判为有差异。
+ * 这里跑真实链路（真实 tmp 项目 + 真实 git），两种尾换行变体都必须「逐字节一致 → 不入队」。
+ */
+describe('正文尾换行不影响「无内容变更不入队」（create 与 update 共用同一归一化）', () => {
+  type Kind = 'node' | 'resource' | 'knowledge' | 'agent' | 'skill'
+
+  // 每类资产的 create / update 入口与线上文件路径（全部走生产函数，不构造 md）
+  const ADAPTERS: Record<Kind, {
+    create: (root: string, content: string) => { success: boolean; queued?: boolean; timestamp?: string }
+    update: (root: string, content: string) => { success: boolean; queued?: boolean; unchanged?: boolean }
+    live: string[]
+    queueKind: 'nodes' | 'resources' | 'knowledges' | 'agents' | 'skills'
+    name: string
+  }> = {
+    node: {
+      create: (root, content) => node.create(root, 'a', content),
+      update: (root, content) => node.update(root, 'a', content),
+      live: ['nodes', 'a.md'],
+      queueKind: 'nodes',
+      name: 'a',
+    },
+    resource: {
+      create: (root, content) => resource.create(root, 'r', content),
+      update: (root, content) => resource.update(root, 'r', content),
+      live: ['resources', 'r.md'],
+      queueKind: 'resources',
+      name: 'r',
+    },
+    knowledge: {
+      create: (root, content) => knowledge.create(root, 'k', content),
+      update: (root, content) => knowledge.update(root, 'k', content),
+      live: ['knowledges', 'k.md'],
+      queueKind: 'knowledges',
+      name: 'k',
+    },
+    agent: {
+      create: (root, content) => agent.create(root, 'ag', content, { description: 'd' }),
+      update: (root, content) => agent.update(root, 'ag', content),
+      live: ['agents', 'ag.md'],
+      queueKind: 'agents',
+      name: 'ag',
+    },
+    skill: {
+      create: (root, content) => skill.create(root, 'sk', content, 'd'),
+      update: (root, content) => skill.update(root, 'sk', content),
+      live: ['skills', 'sk', 'SKILL.md'],
+      queueKind: 'skills',
+      name: 'sk',
+    },
+  }
+
+  const VARIANTS: Array<{ label: string; content: string; hasBody: boolean }> = [
+    { label: '不带结尾换行', content: '正文 v1', hasBody: true },
+    { label: '带一个结尾换行', content: '正文 v1\n', hasBody: true },
+    { label: '带两个结尾空行', content: '正文 v1\n\n', hasBody: true },
+    { label: '带前导与结尾换行', content: '\n\n正文 v1\n', hasBody: true },
+    { label: '空正文', content: '', hasBody: false },
+  ]
+
+  const KINDS: Array<[Kind, string]> = [
+    ['node', '节点'],
+    ['resource', '资源'],
+    ['knowledge', '知识'],
+    ['agent', '智能体'],
+    ['skill', '技能'],
+  ]
+
+  for (const [kind, kindLabel] of KINDS) {
+    const adapter = ADAPTERS[kind]
+    for (const { label, content, hasBody } of VARIANTS) {
+      it(`${kindLabel}（${kind}）：${label} → unchanged，队列 0 条，线上逐字节不变`, () => {
+        const root = managed()
+        const created = adapter.create(root, content)
+        expect(created.success).toBe(true)
+        expect(created.queued).toBe(true)
+        expect(approveEntry(root, adapter.queueKind, adapter.name, created.timestamp!).success).toBe(true)
+
+        const before = readLive(root, ...adapter.live)
+        // 尾换行归一：非空正文段落只有一个结尾换行，不多出空行
+        if (hasBody) expect(before.endsWith('正文 v1\n')).toBe(true)
+
+        const again = adapter.update(root, content)
+        expect(again.success).toBe(true)
+        expect(again.queued).toBe(false)
+        expect(again.unchanged).toBe(true)
+        expect(listQueue(root, 'pending')).toHaveLength(0)
+        expect(readLive(root, ...adapter.live)).toBe(before)
+      })
+    }
+  }
+})
+
+/**
+ * 历史文件回归：仓库里已通过的真实 SKILL.md（`.ocean/skills/ocean-cli/SKILL.md`，
+ * `---` 后是空行 + 正文、以换行结尾）被「同内容再保存」时必须无差异。
+ */
+describe('既有已通过的技能文件原样再保存仍是 unchanged', () => {
+  const historical = path.resolve(__dirname, '..', '..', '..', '.ocean', 'skills', 'ocean-cli', 'SKILL.md')
+
+  it('ocean-cli/SKILL.md：读出的正文原样 update → unchanged', () => {
+    expect(fs.existsSync(historical)).toBe(true)
+    const raw = fs.readFileSync(historical, 'utf-8')
+    const body = splitFrontmatter(raw).body
+    expect(body.endsWith('\n')).toBe(true)
+
+    const root = managed((r) => writeLive(r, ['skills', 'ocean-cli', 'SKILL.md'], raw))
+    const res = skill.update(root, 'ocean-cli', body)
+    expect(res.success).toBe(true)
+    expect(res.queued).toBe(false)
+    expect(res.unchanged).toBe(true)
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+    expect(readLive(root, 'skills', 'ocean-cli', 'SKILL.md')).toBe(raw)
   })
 })

@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { alignToBranchHead, isManaged } from './review-git'
-import { type FrontmatterPatchValue, patchFrontmatter } from './frontmatter-patch'
+import { type FrontmatterPatchValue, patchFrontmatter, renderBodyBlock } from './frontmatter-patch'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
 
@@ -61,7 +61,8 @@ export function create(root: string, relPath: string, content: string, opts?: {
   if (opts?.tags && opts.tags.length > 0) {
     fm += `tags: [${opts.tags.join(', ')}]\n`
   }
-  fm += `---\n\n${content}\n`
+  // 正文段落与 update 侧共用 renderBodyBlock（尾换行归一，create/update 逐字节一致）
+  fm += `---\n\n${renderBodyBlock(content)}`
   return assertSaved(saveAsset(root, {
     kind: 'knowledges',
     name: path.relative(d, filePath).replace(/\.md$/, ''),
