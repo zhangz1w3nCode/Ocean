@@ -44,15 +44,35 @@ export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
   )
 }
 
-/** 快照之外的未跟踪文件：通过时保留（不删），只给一行说明，不新建 UI */
+/** 快照之外的线上文件：不会被删，只给一行说明，不新建 UI */
 export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
   if (files.length === 0) return null
   return (
     <div className="mb-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
       <span className="text-xs text-macos-text-secondary">
-        {files.length} 个未跟踪文件不在快照内，通过时保留（不删除）：
+        {`${files.length} 个文件不在快照内，通过时保留（不删除）：`}
       </span>
       <span className="text-xs text-macos-text-tertiary font-mono">{files.join('、')}</span>
+    </div>
+  )
+}
+
+/**
+ * 本次通过会删除的已跟踪文件：删除不可逆，点「通过」之前必须看得见（P1-T3-1）。
+ * 与通过时的 prune 同一份判定（getEntryDetail 的 deletedFiles）。
+ */
+export const DeleteFilesNote: FC<{ files: string[] }> = ({ files }) => {
+  if (files.length === 0) return null
+  return (
+    <div className="mb-3 rounded-lg border border-orange-100 bg-orange-50 px-3 py-2">
+      <div className="text-xs font-medium text-orange-700 mb-1">
+        {`本次通过会删除 ${files.length} 个文件（已跟踪、不在快照内）`}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {files.map((p) => (
+          <span key={p} className="text-xs text-orange-700 font-mono">{p}</span>
+        ))}
+      </div>
     </div>
   )
 }
@@ -131,8 +151,10 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
 }) => {
   const [files, setFiles] = useState<ReviewFileDiff[]>([])
   const [binaryFiles, setBinaryFiles] = useState<string[]>([])
-  // 快照之外未跟踪的线上文件：通过时保留（不删），只给一行说明
+  // 快照之内 → 会被写盘；快照之外不会被删的线上文件 → 一行说明；
+  // 快照之外且已跟踪 → 本次通过会被删除，点「通过」之前先列出
   const [keptFiles, setKeptFiles] = useState<string[]>([])
+  const [deletedFiles, setDeletedFiles] = useState<string[]>([])
   const [activePath, setActivePath] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [approving, setApproving] = useState(false)
@@ -144,12 +166,14 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
     setFiles([])
     setBinaryFiles([])
     setKeptFiles([])
+    setDeletedFiles([])
     loadReviewDetail(entry.kind, entry.name, entry.timestamp)
       .then((loaded) => {
         if (cancelled) return
         setFiles(loaded.files)
         setBinaryFiles(loaded.binaryFiles)
         setKeptFiles(loaded.skippedPruneFiles)
+        setDeletedFiles(loaded.deletedFiles)
         setActivePath(loaded.files[0]?.path || '')
       })
       .finally(() => {
@@ -277,8 +301,11 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
         </div>
       )}
 
-      {/* 未跟踪的线上文件：不在快照内，通过时保留（只删 git 里已跟踪的文件） */}
+      {/* 未跟踪的线上文件：不在快照内，通过时保留（只删 git 里已跟踪、且真在快照域内的文件） */}
       <KeptFilesNote files={keptFiles} />
+
+      {/* 本次通过会删除的文件：删除不可逆，审核前必须看得见 */}
+      <DeleteFilesNote files={deletedFiles} />
 
       {/* diff 区域 */}
       <div className="flex flex-col">

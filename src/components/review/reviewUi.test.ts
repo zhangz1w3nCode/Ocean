@@ -30,7 +30,7 @@ vi.mock('react-diff-viewer-continued', async () => {
 
 import { ReviewSidebar } from './ReviewSidebar'
 import { ReviewCard, ReviewCommitCard } from './ReviewCard'
-import { BinaryFilesNote, DIFF_SPLIT_MIN_WIDTH, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView, shouldUseSplitView } from './ReviewDetailModal'
+import { BinaryFilesNote, DeleteFilesNote, DIFF_SPLIT_MIN_WIDTH, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView, shouldUseSplitView } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
@@ -118,6 +118,15 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(note).toContain('通过时保留（不删除）')
     expect(note).toContain('nodes/遗留.md')
     expect(renderToString(createElement(KeptFilesNote, { files: [] }))).toBe('')
+  })
+
+  it('本次通过会删除的文件：点「通过」之前就列出（P1-T3-1）', () => {
+    const note = renderToString(createElement(DeleteFilesNote, { files: ['nodes/孤儿.md'] }))
+    expect(note).toContain('本次通过会删除 1 个文件')
+    expect(note).toContain('已跟踪、不在快照内')
+    expect(note).toContain('nodes/孤儿.md')
+    // 没有删除时不渲染占位
+    expect(renderToString(createElement(DeleteFilesNote, { files: [] }))).toBe('')
   })
 
   it('审核 diff 输入不含审核字段（与 CLI 共用 stripReviewFields）', () => {

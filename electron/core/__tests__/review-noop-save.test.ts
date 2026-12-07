@@ -6,6 +6,8 @@ import { initReviewGit } from '../review-git'
 import { approveEntry } from '../review-actions'
 import { listQueue, readEntry } from '../review-queue'
 import { saveAsset } from '../asset-write'
+import * as node from '../node'
+import * as skill from '../skill'
 
 /**
  * owner 决策「无内容变更的保存不入队」的行为回归。
@@ -274,5 +276,46 @@ describe('无内容变更的保存不入队（剥离审核字段后逐文件相�
     expect(listQueue(root, 'pending')).toHaveLength(0)
     // 原 GBK 文件没被动过
     expect(fs.readFileSync(gbkPath).equals(gbkBytes)).toBe(true)
+  })
+})
+
+/**
+ * 生产路径的 noop：内容不是「把线上原文逐字节喂回」，而是经 create / update 各自的
+ * 序列化器重新生成一次（P2-T5-6 的缺口：create 写 `\n${content}\n`、update 写
+ * `normalizeBody(content) + '\n'`，只喂原文测不到序列化器之间的差异）。
+ *
+ * 边界：这里的内容**不带结尾换行**。带结尾换行时 create 会多写一个空行
+ * （`…正文 v1\n\n` vs update 的 `…正文 v1\n`），仍会被判为有变更、仍入队 —— 那是
+ * P2-T5-1，属于 create/update 的正文归一化口径，不在本次修复范围。
+ */
+describe('noop 走真实序列化器（create 序列化 → approve → update 序列化同一份内容）', () => {
+  it('node：create(v1) → approve → update(v1) == unchanged，队列 0 条', () => {
+    const root = managed()
+    const created = node.create(root, 'a', 'v1')
+    expect(created.success).toBe(true)
+    expect(created.queued).toBe(true)
+    expect(approveEntry(root, 'nodes', 'a', created.timestamp!).success).toBe(true)
+    expect(readLive(root, 'nodes', 'a.md')).toContain('reviewStatus: approved')
+
+    const again = node.update(root, 'a', 'v1')
+    expect(again.success).toBe(true)
+    expect(again.queued).toBe(false)
+    expect(again.unchanged).toBe(true)
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+
+  it('skill：create(正文 v1) → approve → update(正文 v1) == unchanged，队列 0 条', () => {
+    const root = managed()
+    const created = skill.create(root, 'sk', '正文 v1', 'd')
+    expect(created.success).toBe(true)
+    expect(created.queued).toBe(true)
+    expect(approveEntry(root, 'skills', 'sk', created.timestamp!).success).toBe(true)
+    expect(readLive(root, 'skills', 'sk', 'SKILL.md')).toContain('reviewStatus: approved')
+
+    const again = skill.update(root, 'sk', '正文 v1')
+    expect(again.success).toBe(true)
+    expect(again.queued).toBe(false)
+    expect(again.unchanged).toBe(true)
+    expect(listQueue(root, 'pending')).toHaveLength(0)
   })
 })

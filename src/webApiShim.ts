@@ -88,7 +88,7 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   reviewGitBranchSet: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewGitLegacyRemove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewList: () => ({ success: false, error: '审核托管暂仅支持桌面端', pending: [], rejected: [], approved: [] }),
-  reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [], skippedPruneFiles: [] }),
+  reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [], binaryFiles: [], deletedFiles: [], skippedPruneFiles: [] }),
   reviewApprove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewReject: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewLlmOptions: () => ({ success: false, error: '审核托管暂仅支持桌面端', piProviders: [] }),

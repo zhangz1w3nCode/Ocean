@@ -862,7 +862,7 @@ flag:
   --status pending|approved|rejected   list 的状态筛选（默认 pending）
   --type <kind>                        按资产类型筛选（nodes|resources|agents|knowledges|skills|workflows）
   --message <text>                     approve 的自定义提交信息
-  --force                              approve 时允许用旧快照覆盖更新的待审快照（默认拒绝）
+  --force                              approve 时允许放过两类拦截：用旧快照覆盖更新的待审快照、快照基线已落后于线上（默认均拒绝），并于输出里列出放过的项
   --reason <text>                      reject 的拒绝原因（必填）
   --diff                               show 时追加逐文件 diff（与 review diff 同一份输出）
   --context N                          diff / show --diff 的上下文行数（默认 3）
@@ -872,6 +872,11 @@ flag:
 diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段不参与对比
 （stdout 不出现它们，被剔过时在 stderr 提示一行）。二进制文件只标记、不产 diff；
 新建资产（线上没有该文件）按空内容对比；无可见差异时输出「无内容变化」。
+
+通过时会从线上删除的已跟踪文件（不在快照内 = 作者在草稿里删掉的）会单独列一行，
+review diff / show --diff / approve 输出与 JSON（deletedFiles）都给；不在快照内且不会被删的
+文件（未跟踪手写文件、快照域之外的路径如 skills/<n>/**/instance/**）一律保留并列为
+skippedPruneFiles。
 
 资产写入一律入队，没有直写逃生口（内容与线上无差异时不入队：剥掉审核字段后逐文件相同即可）；
 托管开启时 delete 子命令不可用。`)

@@ -39,6 +39,7 @@ function printEntryDiff(res: ReviewEntryDiffResult): void {
   if (res.note) process.stderr.write(`提示: ${res.note}\n`)
   const changed = res.files.filter((file) => !file.binary && file.diff)
   const binaries = res.files.filter((file) => file.binary).map((file) => file.relPath)
+  const deleted = Array.isArray(res.deletedFiles) ? res.deletedFiles : []
 
   if (changed.length === 0) {
     rawOut(res.note ? '无内容变化（仅审核字段变化）' : '无内容变化')
@@ -52,6 +53,12 @@ function printEntryDiff(res: ReviewEntryDiffResult): void {
       }
       rawOut(file.diff.replace(/\n$/, ''))
     })
+  }
+
+  // 删除是集合差异，行级 diff 表达不出来：在 diff 后面单独列一行（P1-T3-1）
+  if (deleted.length > 0) {
+    if (changed.length > 0 || binaries.length > 0) rawOut('')
+    rawOut(`本次通过会删除 ${deleted.length} 个文件（已跟踪、不在快照内）: ${deleted.join(', ')}`)
   }
 
   if (binaries.length > 0) {
@@ -166,10 +173,15 @@ export function handleReview(root: string, args: Args): void {
       const force = args.flags.force === true
       const res = approveEntry(root, kind, name, timestamp, { message, force })
       if (!res.success) throw new Error(res.error || '审核通过失败')
-      // 快照之外未跟踪的文件一律保留（不删）；不说出来用户会以为它们被一起清理掉了
+      // 快照之外不会被删的文件（未跟踪的手写文件、快照域之外的路径）一律保留；不说出来用户会以为它们被清理了
       const keptFiles = Array.isArray(res.skippedPruneFiles) ? res.skippedPruneFiles : []
       const keptNote = keptFiles.length > 0
-        ? `${keptFiles.length} 个未跟踪文件不在快照内，已保留（未删除、未提交）: ${keptFiles.join(', ')}`
+        ? `${keptFiles.length} 个文件不在快照内，已保留（未删除、未提交）: ${keptFiles.join(', ')}`
+        : ''
+      // 本次通过实际删除了哪些文件：删除不可逆，必须可见（P1-T3-1）
+      const deletedFiles = Array.isArray(res.deletedFiles) ? res.deletedFiles : []
+      const deletedNote = deletedFiles.length > 0
+        ? `本次通过删除了 ${deletedFiles.length} 个文件（已跟踪、不在快照内）: ${deletedFiles.join(', ')}`
         : ''
       // 强制通过必须在结果里标明（否则与普通通过不可区分）
       const overrides = Array.isArray(res.forcedOverrides) ? res.forcedOverrides : []
@@ -178,6 +190,7 @@ export function handleReview(root: string, args: Args): void {
         : ''
       if (json) {
         if (keptNote) process.stderr.write(`提示: ${keptNote}\n`)
+        if (deletedNote) process.stderr.write(`提示: ${deletedNote}\n`)
         if (forcedNote) process.stderr.write(`提示: ${forcedNote}\n`)
         printJson({
           action: 'approved',
@@ -186,6 +199,7 @@ export function handleReview(root: string, args: Args): void {
           timestamp,
           hash: res.hash || null,
           message: res.message,
+          ...(deletedFiles.length > 0 ? { deletedFiles } : {}),
           ...(keptFiles.length > 0 ? { skippedPruneFiles: keptFiles } : {}),
           ...(res.forced ? { forced: true } : {}),
           ...(overrides.length > 0 ? { forcedOverrides: overrides } : {}),
@@ -193,6 +207,7 @@ export function handleReview(root: string, args: Args): void {
         break
       }
       printAction('approved', { hash: res.hash || '-', message: res.message || '-' })
+      if (deletedNote) rawOut(`提示: ${deletedNote}`)
       if (keptNote) rawOut(`提示: ${keptNote}`)
       if (forcedNote) rawOut(`提示: ${forcedNote}`)
       break

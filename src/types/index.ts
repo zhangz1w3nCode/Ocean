@@ -596,11 +596,14 @@ export interface ReviewFileDiff {
 }
 
 // 审核详情：逐文件 diff + 线上被排除在 diff 之外的二进制文件
+// + 通过时会被删除的文件 + 不会被删的线上文件
 export interface ReviewDetail {
   files: ReviewFileDiff[]
   // 二进制文件（不参与 diff）：进不了快照，通过时也不会被改写/删除
   binaryFiles: string[]
-  // 快照之外「git 未跟踪」的线上文本文件：通过时保留（不删），只给用户一行说明
+  // 不在快照内且已跟踪的线上文本文件：通过时会从线上删除（点「通过」之前就展示）
+  deletedFiles: string[]
+  // 快照之外的线上文本文件里不会被删的部分（未跟踪 + 快照域之外的路径）
   skippedPruneFiles: string[]
 }
 

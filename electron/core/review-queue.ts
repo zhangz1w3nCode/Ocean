@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import {
   type AssetKind,
   isAssetKind,
+  isSnapshotRelPath,
   normalizeAssetName,
   normalizeAssetNameForKind,
   reviewQueueEntryDir,
@@ -63,16 +64,7 @@ function entryDir(root: string, kind: AssetKind, name: string, ts: string): stri
   return reviewQueueEntryDir(root, kind, name, ts)
 }
 
-// 相对路径合法性：禁止绝对路径、反斜杠、空段、./..，并排除运行时目录
-function isUsableRelPath(relPath: string): boolean {
-  const p = String(relPath ?? '')
-  if (!p || p.startsWith('/') || p.includes('\\')) return false
-  const segs = p.split('/')
-  if (segs.some((s) => s === '' || s === '.' || s === '..')) return false
-  if (segs.includes('instance')) return false
-  if (segs.includes('.git')) return false
-  return true
-}
+// 相对路径合法性：唯一判定在 review-paths 的 isSnapshotRelPath（enqueue / readEntry / prune 共用）
 
 // 资产主 Markdown：技能 SKILL.md、工作流 WORKFLOW.md、其余取快照内第一个 .md
 function resolvePrimaryRelPath(kind: AssetKind, files: QueueFile[]): string | null {
@@ -131,7 +123,7 @@ export function enqueue(root: string, input: EnqueueInput): EnqueueResult {
   const name = normalizeAssetNameForKind(kind, input.name)
   if (!name) return { queued: false, error: `非法资产名: ${input.name}` }
 
-  const usable = (files || []).filter((f) => isUsableRelPath(f.relPath))
+  const usable = (files || []).filter((f) => isSnapshotRelPath(f.relPath))
   if (usable.length === 0) return { queued: false, error: '没有可写入的文件' }
 
   const assetDir = path.join(reviewQueueRoot(root), kind, name)
@@ -173,7 +165,7 @@ export function readEntry(root: string, kind: AssetKind, name: string, ts: strin
   const relPaths: string[] = []
   listFilesRecursive(dir, dir, relPaths)
   const files: QueueFile[] = relPaths
-    .filter((relPath) => isUsableRelPath(relPath))
+    .filter((relPath) => isSnapshotRelPath(relPath))
     .map((relPath) => ({
       relPath,
       content: fs.readFileSync(path.join(dir, ...relPath.split('/')), 'utf-8'),

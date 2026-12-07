@@ -101,6 +101,26 @@ export function readSnapshotTextFile(relPath: string, absolutePath: string): str
   }
 }
 
+/**
+ * 「快照内相对路径」的**唯一**判定：入队过滤 / 读回快照 / 通过时清理（prune）三处共用这一份。
+ *
+ * 历史上这条规则有两个实现：enqueue 拒绝任何含 `instance` 段的路径（本意是 workflows 的
+ * 运行期目录），而 approve 的 prune 只豁免 `workflows/<name>/instance/` 顶层，于是
+ * `skills/<name>/…/instance/…` 下的已跟踪文件永远进不了快照、每次通过都被判成
+ * 「作者在草稿里删掉了」而物理删除（P1-T5-1）。现在 prune 的删除候选必须先过这个谓词：
+ * **凡是 enqueue 不会写进快照的路径，prune 一律不得删除。**
+ */
+export function isSnapshotRelPath(relPath: string): boolean {
+  const p = String(relPath ?? '')
+  if (!p || p.startsWith('/') || p.includes('\\')) return false
+  const segs = p.split('/')
+  if (segs.some((seg) => seg === '' || seg === '.' || seg === '..')) return false
+  // 运行期目录（workflows/<name>/instance/）以及任何同名目录：只存在于线上，永不进快照
+  if (segs.includes('instance')) return false
+  if (segs.includes('.git')) return false
+  return true
+}
+
 // 归一化资产名：去 .md、去空白，拒绝绝对路径/反斜杠/空段/./..（与知识现有规则一致）
 export function normalizeAssetName(name: string): string | null {
   const n = String(name ?? '').replace(/\.md$/i, '').trim()
