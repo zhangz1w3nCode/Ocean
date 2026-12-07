@@ -1,8 +1,11 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { installWebApi, methodToChannel } from './webApiShim'
+import { installWebApi, methodToChannel, resolveWebToken } from './webApiShim'
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => {
+  vi.unstubAllGlobals()
+  delete (globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__
+})
 
 describe('methodToChannel', () => {
   it('5 个例外方法映射到正确的 channel 名（与 launch.cjs 注册名核对过）', () => {
@@ -22,12 +25,64 @@ describe('methodToChannel', () => {
   })
 })
 
-describe('installWebApi', () => {
-  const stubWindow = () => {
-    vi.stubGlobal('window', { location: { origin: 'http://api.test' } })
-    return (globalThis as unknown as { window: Record<string, unknown> }).window
-  }
+const stubWindow = (): Record<string, unknown> => {
+  vi.stubGlobal('window', { location: { origin: 'http://api.test' } })
+  return (globalThis as unknown as { window: Record<string, unknown> }).window
+}
 
+describe('resolveWebToken（token 解析顺序）', () => {
+  // 运行时实际读的是 import.meta.env，但 vitest 的 import.meta.env 是启动时的快照
+  // （不支持运行时新增 VITE_* 键），因此 env 参数在此显式注入。
+  const ENV = { VITE_OCEAN_WEB_TOKEN: 'env-token' }
+
+  it('window 注入优先：生产/预览由服务端首页注入', () => {
+    ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__ = 'window-token'
+    expect(resolveWebToken(ENV)).toBe('window-token')
+  })
+
+  it('无 window 注入时回退 VITE_OCEAN_WEB_TOKEN：dev 下页面由 vite 提供', () => {
+    expect(resolveWebToken(ENV)).toBe('env-token')
+  })
+
+  it('两者都无则为空串（桌面端 / 生产不设 env）', () => {
+    expect(resolveWebToken({})).toBe('')
+    expect(resolveWebToken()).toBe('')
+  })
+
+  it('window 上的非字符串（未注入时）不采信，继续走 env', () => {
+    ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: unknown }).__OCEAN_WEB_TOKEN__ = 123
+    expect(resolveWebToken(ENV)).toBe('env-token')
+  })
+
+  it('invoke 带上解析出的 token（生产 window 链路）', async () => {
+    const w = stubWindow()
+    ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__ = 'window-token'
+    const calls: Array<{ init: RequestInit | undefined }> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: any, init?: any) => {
+      calls.push({ init })
+      return { json: async () => ({ success: true }) }
+    }))
+    installWebApi()
+    const api = w.electronAPI as Record<string, (...a: unknown[]) => Promise<unknown>>
+    await api.getAppVersion()
+    expect((calls[0].init?.headers as Record<string, string>)['x-ocean-token']).toBe('window-token')
+  })
+
+  it('invoke 在两个来源都空时不带 x-ocean-token（桌面端）', async () => {
+    const w = stubWindow()
+    const calls: Array<{ init: RequestInit | undefined }> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: any, init?: any) => {
+      calls.push({ init })
+      return { json: async () => ({ success: true }) }
+    }))
+    installWebApi()
+    const api = w.electronAPI as Record<string, (...a: unknown[]) => Promise<unknown>>
+    await api.getAppVersion()
+    expect((calls[0].init?.headers as Record<string, string>)['x-ocean-token']).toBeUndefined()
+  })
+})
+
+describe('installWebApi', () => {
   it('桌面端已注入 electronAPI 时不覆盖', () => {
     const w = stubWindow()
     w.electronAPI = { fromDesktop: true }

@@ -208,10 +208,14 @@ ocean task read <任务名>
 ```bash
 pnpm web:build   # 构建前端（= pnpm build）
 pnpm web:serve   # 手动启动 http://127.0.0.1:8787（托管 dist/ + API + SSE）
-pnm web:dev     # 开发模式：vite(5273) + API(8787)，前端改动热更新
+pnpm web:dev     # 开发模式：vite(5273) + API(8787)，前端改动热更新
 ```
 
-也可以在桌面端「设置 → 通用 → 网页端访问」用开关托管。开关状态是项目级的，持久化在 `<项目>/.ocean/setting/general.json`。注意：开关托管与手动 `pnpm web:serve` 共用 8787 端口，二者不可同时开启。服务只监听 `127.0.0.1`，无鉴权，仅限个人本机使用；不要暴露到公网。
+也可以在桌面端「设置 → 通用 → 网页端访问」用开关托管。开关状态是项目级的，持久化在 `<项目>/.ocean/setting/general.json`。注意：开关托管与手动 `pnpm web:serve` 共用 8787 端口，二者不可同时开启。
+
+鉴权：`/api/*` 与 `/api/events` 没有正确 token 一律 401，静态页面不需要 token。正常 `pnpm web:serve` 时 token 每次启动随机，只注入到它自己托管的首页 HTML（`window.__OCEAN_WEB_TOKEN__`），网页端自动带上。脚本直连 API 需固定 token：`OCEAN_WEB_TOKEN=<值> pnpm web:serve`，请求带 `x-ocean-token: <值>`（SSE 用 `?token=<值>`）。
+
+`pnpm web:dev` 的页面由 vite(5273) 提供，没有 HTML 注入点，所以同一个固定 dev token 同时传给两侧（server 的 `OCEAN_WEB_TOKEN` 与 vite 的 `VITE_OCEAN_WEB_TOKEN`），shim 在拿不到 window 注入时回退到 `import.meta.env.VITE_OCEAN_WEB_TOKEN`。解析顺序为 `window.__OCEAN_WEB_TOKEN__` → 该 env 变量，生产不设该变量，故行为不变。服务只监听 `127.0.0.1`，仅限个人本机使用；不要暴露到公网。
 
 ## 技术栈
 

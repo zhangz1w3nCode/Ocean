@@ -24,10 +24,30 @@ const CHANNEL_OVERRIDES: Record<string, string> = {
 export const methodToChannel = (method: string): string =>
   CHANNEL_OVERRIDES[method] ?? method.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 
-// 服务端注入到首页的 token（桌面端没有该全局变量）
-function webToken(): string {
+// 网页端 API token。两种来源，优先级从高到低：
+// 1. 生产/预览：electron/server 托管 dist 时在首页 HTML 注入 window.__OCEAN_WEB_TOKEN__
+//    （桌面端没有该全局变量，取到空串 → invoke 不带 header）
+// 2. dev：页面由 vite(5273) 提供，拿不到服务端注入，改由 `pnpm web:dev` 同时给 vite
+//    与 server 传同一固定值（VITE_OCEAN_WEB_TOKEN / OCEAN_WEB_TOKEN）。
+// 生产构建不设该变量，故生产仍走第 1 条，行为不变。
+function windowToken(): string {
   const g = globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }
   return typeof g.__OCEAN_WEB_TOKEN__ === 'string' ? g.__OCEAN_WEB_TOKEN__ : ''
+}
+
+function importMetaEnv(): Record<string, string | undefined> {
+  return (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {}
+}
+
+// env 参数仅供单测注入；运行时恒为 import.meta.env（vite 把 VITE_* 变量放进去）
+function envToken(env: Record<string, string | undefined> = importMetaEnv()): string {
+  const fromEnv = env.VITE_OCEAN_WEB_TOKEN
+  return typeof fromEnv === 'string' ? fromEnv : ''
+}
+
+// window 注入优先，env 兜底（dev），都无则空串（桌面端）
+export function resolveWebToken(env: Record<string, string | undefined> = importMetaEnv()): string {
+  return windowToken() || envToken(env)
 }
 
 // preload.dev.cjs 的 invoke 方法全集（顺序与 preload 保持一致，便于比对）
@@ -67,8 +87,8 @@ const EVENT_METHODS: Record<string, string> = {
 
 async function invoke(method: string, ...args: unknown[]): Promise<unknown> {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
-  // 服务端启动时随机生成 token 并注入首页 HTML；没有 token 的跨站请求一律 401
-  const token = webToken()
+  // 没有 token 的跨站请求一律 401：token 来自服务端首页注入（生产）或 dev 固定值（见 resolveWebToken）
+  const token = resolveWebToken()
   if (token) headers['x-ocean-token'] = token
   const res = await fetch(`${apiBase()}/api/ipc/${methodToChannel(method)}`, {
     method: 'POST',
@@ -101,7 +121,7 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
 function ensureEventSource(): void {
   if (evtSource) return
   // EventSource 不能自定义 header：token 走查询参数
-  const token = webToken()
+  const token = resolveWebToken()
   const url = `${apiBase()}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`
   evtSource = new EventSource(url)
   evtSource.onmessage = (ev: MessageEvent<string>) => {

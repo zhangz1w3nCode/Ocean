@@ -207,11 +207,15 @@ Without changing a line of `electron/launch.cjs`, a plain node process loads the
 
 ```bash
 pnpm web:build   # build the frontend (= pnpm build)
-pnm web:serve   # start http://127.0.0.1:8787 manually (dist/ + API + SSE)
-pnm web:dev     # dev mode: vite(5273) + API(8787), hot reload on frontend changes
+pnpm web:serve   # start http://127.0.0.1:8787 manually (dist/ + API + SSE)
+pnpm web:dev     # dev mode: vite(5273) + API(8787), hot reload on frontend changes
 ```
 
-You can also toggle hosting from the desktop app (Settings > General > Web Access). The toggle is project-level, persisted in `<project>/.ocean/setting/general.json`. Note: the toggle and a manual `pnpm web:serve` share port 8787 -- never enable both at once. The server binds to `127.0.0.1` only, with no authentication: strictly for personal local use; do not expose it to the public internet.
+You can also toggle hosting from the desktop app (Settings > General > Web Access). The toggle and a manual `pnpm web:serve` share port 8787 -- never enable both at once.
+
+Auth: the server rejects every `/api/*` and `/api/events` request without a matching token; static pages are open. On a normal `pnpm web:serve` the token is random per start and injected only into the served HTML (`window.__OCEAN_WEB_TOKEN__`), so the browser shell picks it up automatically. Scripts calling the API directly must pin it: `OCEAN_WEB_TOKEN=<value> pnpm web:serve`, then send it as `x-ocean-token: <value>` (or `?token=<value>` for SSE).
+
+`pnpm web:dev` serves the page from vite (5273) instead, where there is no HTML injection point, so the same fixed dev token is passed to both sides (`OCEAN_WEB_TOKEN` to the server, `VITE_OCEAN_WEB_TOKEN` to vite) and the shim falls back to `import.meta.env.VITE_OCEAN_WEB_TOKEN`. The resolution order is `window.__OCEAN_WEB_TOKEN__` then that env var, so production behavior is unchanged; a production build never sets it. The server binds to `127.0.0.1` only: strictly for personal local use; do not expose it to the public internet.
 
 ## Tech Stack
 
