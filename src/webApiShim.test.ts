@@ -31,27 +31,27 @@ const stubWindow = (): Record<string, unknown> => {
 }
 
 describe('resolveWebToken（token 解析顺序）', () => {
-  // 运行时实际读的是 import.meta.env，但 vitest 的 import.meta.env 是启动时的快照
-  // （不支持运行时新增 VITE_* 键），因此 env 参数在此显式注入。
-  const ENV = { VITE_OCEAN_WEB_TOKEN: 'env-token' }
+  // 运行时读的是 import.meta.env.VITE_OCEAN_WEB_TOKEN，但 vitest 的 import.meta.env 是启动时的
+  // 快照（不支持运行时新增 VITE_* 键），因此 env 参数在此显式注入。
+  const ENV = { VITE_OCEAN_WEB_TOKEN: 'dev-random-token' }
 
   it('window 注入优先：生产/预览由服务端首页注入', () => {
     ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__ = 'window-token'
     expect(resolveWebToken(ENV)).toBe('window-token')
   })
 
-  it('无 window 注入时回退 VITE_OCEAN_WEB_TOKEN：dev 下页面由 vite 提供', () => {
-    expect(resolveWebToken(ENV)).toBe('env-token')
+  it('无 window 注入时回退 dev token：pnpm web:dev 的随机值', () => {
+    expect(resolveWebToken(ENV)).toBe('dev-random-token')
   })
 
-  it('两者都无则为空串（桌面端 / 生产不设 env）', () => {
+  it('两者都无则为空串（桌面端 / 生产构建里该变量被 define 成空串）', () => {
     expect(resolveWebToken({})).toBe('')
     expect(resolveWebToken()).toBe('')
   })
 
   it('window 上的非字符串（未注入时）不采信，继续走 env', () => {
     ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: unknown }).__OCEAN_WEB_TOKEN__ = 123
-    expect(resolveWebToken(ENV)).toBe('env-token')
+    expect(resolveWebToken(ENV)).toBe('dev-random-token')
   })
 
   it('invoke 带上解析出的 token（生产 window 链路）', async () => {

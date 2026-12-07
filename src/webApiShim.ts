@@ -27,9 +27,9 @@ export const methodToChannel = (method: string): string =>
 // 网页端 API token。两种来源，优先级从高到低：
 // 1. 生产/预览：electron/server 托管 dist 时在首页 HTML 注入 window.__OCEAN_WEB_TOKEN__
 //    （桌面端没有该全局变量，取到空串 → invoke 不带 header）
-// 2. dev：页面由 vite(5273) 提供，拿不到服务端注入，改由 `pnpm web:dev` 同时给 vite
-//    与 server 传同一固定值（VITE_OCEAN_WEB_TOKEN / OCEAN_WEB_TOKEN）。
-// 生产构建不设该变量，故生产仍走第 1 条，行为不变。
+// 2. dev：页面由 vite(5273) 提供，拿不到服务端注入，改由 `pnpm web:dev`（scripts/dev-web.mjs）
+//    每次启动生成一个随机 token 给两侧，vite 侧以 VITE_OCEAN_WEB_TOKEN 进入 import.meta.env。
+//    vite.config 在 build 时强制把它 define 成空串并清掉同名环境变量，所以不会被烘焙进 dist。
 function windowToken(): string {
   const g = globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }
   return typeof g.__OCEAN_WEB_TOKEN__ === 'string' ? g.__OCEAN_WEB_TOKEN__ : ''
@@ -87,7 +87,7 @@ const EVENT_METHODS: Record<string, string> = {
 
 async function invoke(method: string, ...args: unknown[]): Promise<unknown> {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
-  // 没有 token 的跨站请求一律 401：token 来自服务端首页注入（生产）或 dev 固定值（见 resolveWebToken）
+  // 没有 token 的跨站请求一律 401：token 来自服务端首页注入（生产）或 dev 注入（见 resolveWebToken）
   const token = resolveWebToken()
   if (token) headers['x-ocean-token'] = token
   const res = await fetch(`${apiBase()}/api/ipc/${methodToChannel(method)}`, {
