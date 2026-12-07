@@ -92,4 +92,3 @@ export const generateKnowledgeIndex = (knowledgeFiles: { name: string; category?
 
   return result
 }
-

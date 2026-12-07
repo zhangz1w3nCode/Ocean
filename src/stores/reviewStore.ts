@@ -1,12 +1,11 @@
 import { create } from 'zustand'
-import type { AssetKind, ReviewCommitEntry, ReviewEntry, ReviewGitStatus } from '../types'
+import type { ReviewCommitEntry, ReviewEntry, ReviewGitStatus } from '../types'
 import {
   approveReview,
   loadReviewGitStatus,
   loadReviewList,
   rejectReview,
 } from '../utils/storage'
-import { buildPendingIndex, pendingCountOf } from '../utils/reviewFilters'
 import { reloadAssetStores } from '../utils/assetReload'
 
 export const EMPTY_REVIEW_STATUS: ReviewGitStatus = {
@@ -23,8 +22,6 @@ interface ReviewState {
   pending: ReviewEntry[]
   rejected: ReviewEntry[]
   approved: ReviewCommitEntry[]
-  // { 'kind/name': 待审条数 }，供资产列表角标
-  pendingIndex: Record<string, number>
   loading: boolean
   loaded: boolean
   loadStatus: () => Promise<void>
@@ -32,7 +29,6 @@ interface ReviewState {
   load: () => Promise<void>
   approve: (entry: ReviewEntry, message?: string) => Promise<{ success: boolean; hash?: string; error?: string }>
   reject: (entry: ReviewEntry, reason: string) => Promise<{ success: boolean; error?: string }>
-  pendingCount: (kind: AssetKind, name: string) => number
 }
 
 export const useReviewStore = create<ReviewState>((set, get) => ({
@@ -40,7 +36,6 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   pending: [],
   rejected: [],
   approved: [],
-  pendingIndex: {},
   loading: false,
   loaded: false,
 
@@ -57,7 +52,6 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         pending: lists.pending,
         rejected: lists.rejected,
         approved: lists.approved,
-        pendingIndex: buildPendingIndex(lists.pending),
         loaded: true,
       })
     } finally {
@@ -84,6 +78,4 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
     if (res.success) await get().load()
     return res
   },
-
-  pendingCount: (kind, name) => pendingCountOf(get().pendingIndex, kind, name),
 }))

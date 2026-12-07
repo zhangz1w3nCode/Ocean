@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ReviewCommitEntry, ReviewEntry } from '../types'
 import {
-  buildPendingIndex,
   isValidRejectReason,
   entryFileCount,
   filterApprovedCommits,
   filterReviewEntries,
   formatRelativeTime,
   matchesQuery,
-  pendingCountOf,
-  reviewEntryKey,
 } from './reviewFilters'
 
 const entry = (overrides: Partial<ReviewEntry>): ReviewEntry => ({
@@ -33,18 +30,6 @@ const commit = (overrides: Partial<ReviewCommitEntry>): ReviewCommitEntry => ({
 })
 
 describe('reviewFilters', () => {
-  it('角标索引按 kind/name 聚合待审条数', () => {
-    const index = buildPendingIndex([
-      entry({ name: '巡检', timestamp: '1000' }),
-      entry({ name: '巡检', timestamp: '1001' }),
-      entry({ kind: 'knowledges', name: 'entities/foo', timestamp: '1002' }),
-    ])
-    expect(index).toEqual({ 'nodes/巡检': 2, 'knowledges/entities/foo': 1 })
-    expect(pendingCountOf(index, 'nodes', '巡检')).toBe(2)
-    expect(pendingCountOf(index, 'nodes', '不存在')).toBe(0)
-    expect(reviewEntryKey('knowledge' as never, 'x')).toBe('knowledge/x')
-  })
-
   it('待审按时间戳升序，支持类型与搜索筛选', () => {
     const entries = [
       entry({ name: 'b', timestamp: '2000' }),

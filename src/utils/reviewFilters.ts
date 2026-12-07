@@ -1,4 +1,4 @@
-// 审核页的纯函数：类型筛选、状态筛选、搜索、待审角标索引、时间展示。
+// 审核页的纯函数：类型筛选、状态筛选、搜索、时间展示。
 // 不依赖 React / store，便于单测；store 与页面只做数据装配。
 import type { AssetKind, ReviewCommitEntry, ReviewEntry } from '../types'
 
@@ -12,23 +12,6 @@ export const REVIEW_KIND_LABELS: Record<AssetKind, string> = {
   knowledges: '知识',
   skills: '技能',
   workflows: '工作流',
-}
-
-/** 资产唯一键：kind/name（name 可能含子目录，如 entities/foo） */
-export const reviewEntryKey = (kind: AssetKind, name: string): string => `${kind}/${name}`
-
-/** 待审索引：{ 'nodes/巡检': 2 }，供资产列表角标使用 */
-export function buildPendingIndex(entries: ReviewEntry[]): Record<string, number> {
-  const index: Record<string, number> = {}
-  for (const entry of entries) {
-    const key = reviewEntryKey(entry.kind, entry.name)
-    index[key] = (index[key] || 0) + 1
-  }
-  return index
-}
-
-export function pendingCountOf(index: Record<string, number>, kind: AssetKind, name: string): number {
-  return index[reviewEntryKey(kind, name)] || 0
 }
 
 /** 关键字匹配：任意字段包含即命中，大小写不敏感，空查询恒为 true */
