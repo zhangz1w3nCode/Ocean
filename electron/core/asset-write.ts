@@ -1,0 +1,319 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import {
+  type AssetKind,
+  isAssetKind,
+  isDirKind,
+  isSnapshotTextFile,
+  liveAssetBaseDir,
+  liveAssetPath,
+  normalizeAssetNameForKind,
+  readSnapshotTextFile,
+} from './review-paths'
+import { alignToBranchHead, type ManagedState, managedStateDetail } from './review-git'
+import { type DiffFileInput, diffReviewFiles, hasVisibleDiff } from './review-diff'
+import { type QueueFile, type QueueSource, enqueue } from './review-queue'
+
+export interface SaveAssetInput {
+  kind: AssetKind
+  name: string
+  files: QueueFile[]
+  // 不传时按线上是否已存在推断（只影响审核卡展示）
+  source?: QueueSource
+  // 这些目录下的「直接子文件」由调用方（技能编辑器草稿）全权代表：
+  // - 托管入队：线上有、files 里没有的直接子文件不进快照（= 草稿里删掉了）；
+  // - 未托管直写：保存时从磁盘删掉这些文件。
+  // 只动直接子文件：草稿读不到的子目录内容（如 scripts/lib/*.mjs）与其它文件按线上保留，避免误删
+  replaceScopes?: string[]
+}
+
+export interface SaveAssetResult {
+  success: boolean
+  queued?: boolean
+  timestamp?: string
+  error?: string
+  // 托管态下「待入队快照」与线上已通过内容完全一致（剥离审核字段后），什么都没入队：
+  // 调用方（CLI）直接提示「与线上无差异，未入队」，不应再说成保存/入队成功
+  unchanged?: boolean
+  // 目录型资产里被丢弃的非文本文件（快照/审核 diff 只支持文本，二进制不参与写入但也不会被删除）
+  // 包括：二进制扩展名（png/pdf…）与「扩展名是文本但内容不是合法 UTF-8」的文件（如 GBK 编码的 .md）
+  skippedBinaryFiles?: string[]
+}
+
+// 是否已开启审核托管（未托管时写入直落盘，保持现有可用性）。
+// 仓库不可用（error）时按「托管」处理：宁可拦住写入，也不能当作未托管直写线上。
+export function isReviewManaged(root: string): boolean {
+  return reviewManagedState(root).state !== 'none'
+}
+
+// 供写路径与结构性守卫使用：区分 none / managed / error（带 git stderr）
+export function reviewManagedState(root: string): { state: ManagedState; error?: string } {
+  return managedStateDetail(root)
+}
+
+// 结构性操作（删除/重命名/建目录）的守卫：托管中或仓库不可用都返回错误文案，null 表示可以执行
+export function structuralWriteBlock(root: string, action: string): string | null {
+  const detail = managedStateDetail(root)
+  if (detail.state === 'none') return null
+  if (detail.state === 'error') {
+    return `资产托管仓库不可用，已拒绝${action}（避免绕过审核直写线上）: ${detail.error}`
+  }
+  return `审核托管中暂不支持${action}`
+}
+
+// 线上写入：目录型资产按快照相对路径镜像，单文件资产落在 <name>.md
+// replaceScopes 存在时删掉这些目录下「线上有、files 里没有」的文本直接子文件（技能编辑器草稿的删除）。
+// 二进制/非文本文件永远不删（它们本来就不在快照里，删了就是丢用户数据）。
+function pruneLiveFiles(root: string, kind: AssetKind, name: string, files: QueueFile[], scopes: string[]): void {
+  const base = liveAssetBaseDir(root, kind, name)
+  if (!fs.existsSync(base)) return
+  const keep = new Set(files.map((file) => file.relPath))
+  for (const scope of scopes) {
+    const dir = path.join(base, ...scope.split('/'))
+    if (!fs.existsSync(dir)) continue
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!item.isFile()) continue
+      const relPath = `${scope}/${item.name}`
+      if (keep.has(relPath)) continue
+      if (item.name === '.review.json') continue
+      // 唯一判定：扩展名不是已知二进制且内容是合法 UTF-8 才删（非文本文件的编辑不会被覆盖/删除）
+      if (!isSnapshotTextFile(relPath, path.join(dir, item.name))) continue
+      fs.unlinkSync(path.join(dir, item.name))
+    }
+  }
+}
+
+// 快照文件按文本写入（快照只收文本文件，见 collectLiveAssetFiles）
+export function writeLiveFiles(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  files: QueueFile[],
+  opts?: { replaceScopes?: string[] },
+): void {
+  const base = liveAssetBaseDir(root, kind, name)
+  for (const file of files) {
+    const target = path.join(base, ...file.relPath.split('/'))
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, file.content, 'utf-8')
+  }
+  if (opts?.replaceScopes?.length && isDirKind(kind)) pruneLiveFiles(root, kind, name, files, opts.replaceScopes)
+}
+
+// 校验：单文件资产只接受 <name>.md；目录型资产必须有相对路径且不允许越界
+function validateFiles(kind: AssetKind, name: string, files: QueueFile[]): string | null {
+  if (!Array.isArray(files) || files.length === 0) return '没有可写入的文件'
+  for (const file of files) {
+    const rel = String(file?.relPath ?? '')
+    if (!rel || rel.startsWith('/') || rel.includes('\\')) return `非法的文件路径: ${rel}`
+    const segs = rel.split('/')
+    if (segs.some((s) => s === '' || s === '.' || s === '..')) return `非法的文件路径: ${rel}`
+  }
+  if (!isDirKind(kind)) {
+    const expected = `${name}.md`
+    if (files.length !== 1 || files[0].relPath !== expected) {
+      return `单文件资产只接受 ${expected}`
+    }
+  }
+  return null
+}
+
+// 目录型资产的主 Markdown（快照必须包含它，否则是"无主"快照）
+const PRIMARY_FILE: Partial<Record<AssetKind, string>> = {
+  skills: 'SKILL.md',
+  workflows: 'WORKFLOW.md',
+}
+
+// 读取线上资产目录下的现有文件（递归）；workflows 排除运行期 instance/，忽略队列元数据。
+// 只收「文本文件」（唯一判定 isSnapshotTextFile：扩展名不是已知二进制 + 内容合法 UTF-8）：
+// 二进制不进快照，通过时也不会被写坏/删除（P1-1）；Makefile/.env/无扩展名脚本按内容收（P1-A）。
+export function collectLiveAssetFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
+  if (!isDirKind(kind)) return []
+  const base = liveAssetBaseDir(root, kind, name)
+  if (!fs.existsSync(base)) return []
+  const out: QueueFile[] = []
+  const walk = (dir: string): void => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.name === '.review.json' || item.name === '.git') continue
+      if (kind === 'workflows' && item.name === 'instance') continue
+      const full = path.join(dir, item.name)
+      if (item.isDirectory()) {
+        walk(full)
+        continue
+      }
+      const relPath = path.relative(base, full).split(path.sep).join('/')
+      const content = readSnapshotTextFile(relPath, full)
+      if (content === null) continue
+      out.push({ relPath, content })
+    }
+  }
+  walk(base)
+  return out
+}
+
+// 目录型资产：线上现有文件 + 本次改动 = 一个完整快照（文件夹型资产必须整体同步）
+// replaceScopes 里的目录直接子文件由 provided 全权代表：未提供的线上文件不进快照（= 已删除）
+export function mergeDirSnapshot(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  provided: QueueFile[],
+  opts?: { replaceScopes?: string[] },
+): { files?: QueueFile[]; error?: string } {
+  const merged = new Map<string, QueueFile>()
+  const keep = new Set(provided.map((file) => file.relPath))
+  const scopes = opts?.replaceScopes || []
+  const ownedByCaller = (relPath: string): boolean =>
+    scopes.some((scope) => relPath.startsWith(`${scope}/`) && !relPath.slice(scope.length + 1).includes('/'))
+  for (const file of collectLiveAssetFiles(root, kind, name)) {
+    if (scopes.length > 0 && ownedByCaller(file.relPath) && !keep.has(file.relPath)) continue
+    merged.set(file.relPath, file)
+  }
+  for (const file of provided) merged.set(file.relPath, file)
+  const primary = PRIMARY_FILE[kind]
+  if (primary && !merged.has(primary)) {
+    return { error: `目录型资产快照缺少主文件 ${primary}（线上也不存在），拒绝入队` }
+  }
+  return { files: [...merged.values()] }
+}
+
+// 资产线上是否已存在（用于推断来源：新建 / 更新）
+export function assetExistsLive(root: string, kind: AssetKind, name: string): boolean {
+  return fs.existsSync(liveAssetPath(root, kind, name))
+}
+
+// 线上当前内容的快照形态（键是快照内相对路径，与 enqueue 收到的 files 同一坐标系）。
+// 目录型资产走 collectLiveAssetFiles（跳过 instance/、二进制）；单文件资产就一个 <name>.md
+function liveSnapshotFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
+  if (isDirKind(kind)) return collectLiveAssetFiles(root, kind, name)
+  const livePath = liveAssetPath(root, kind, name)
+  if (!fs.existsSync(livePath)) return []
+  return [{ relPath: `${name}.md`, content: fs.readFileSync(livePath, 'utf-8') }]
+}
+
+/**
+ * 待入队快照与「线上已通过内容」是否逐文件相同（= 无需入队）。
+ *
+ * 口径与 `ocean review diff` / 审核弹窗**完全一致**：逐文件先剥离审核字段
+ * （reviewStatus / reviewedAt / reviewReason）再比，复用 review-diff 的 diffReviewFiles。
+ * 因此「什么都没改直接保存」「只改了 reviewStatus」都算无差异 —— 它们通过后只会产生一条
+ * 只改审核字段的空提交（owner 决定：不入队）。
+ *
+ * 三个不能漏的边界：
+ * - 文件新增/删除本身就是内容变化（空文件的新建与删除零行差异，diff 表达不出来，单独判）；
+ * - 目录型资产里「线上有、快照里没有」的文本文件 = 本次保存要删掉的文件，也算变化；
+ * - 二进制/非 UTF-8 文件两边都不参与（collectLiveAssetFiles 与写入门禁同一判定）。
+ */
+export function snapshotMatchesLive(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  files: readonly QueueFile[],
+): boolean {
+  const live = new Map(liveSnapshotFiles(root, kind, name).map((file) => [file.relPath, file.content]))
+  const snapshot = new Map(files.map((file) => [file.relPath, file.content]))
+  const relPaths = [...new Set([...live.keys(), ...snapshot.keys()])].sort()
+  const inputs: DiffFileInput[] = []
+  for (const relPath of relPaths) {
+    const before = live.get(relPath) ?? null
+    const after = snapshot.get(relPath) ?? null
+    // 一侧不存在 = 新增/删除，这是内容变化（不能交给行级 diff 去判）
+    if ((before === null) !== (after === null)) return false
+    inputs.push({ relPath, before, after })
+  }
+  return !hasVisibleDiff(diffReviewFiles(inputs).files)
+}
+
+// 统一写入入口：未托管直写；已托管先检查基线未被改动，再进审核队列
+// 有 .ocean/.git 但 git 不可用/仓库损坏时返回失败（带 git stderr），绝不直写线上（P1-2）
+export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult {
+  const { kind, files } = input
+  if (!isAssetKind(String(kind))) return { success: false, error: `未知资产类型: ${kind}` }
+  const name = normalizeAssetNameForKind(kind, input.name)
+  if (!name) {
+    const hint = kind === 'knowledges' ? '' : '（除知识外的资产名不能包含 /）'
+    return { success: false, error: `非法资产名: ${input.name}${hint}` }
+  }
+  const invalid = validateFiles(kind, name, files || [])
+  if (invalid) return { success: false, error: invalid }
+
+  // 单文件资产（<name>.md）：线上文件不是合法 UTF-8 文本时拒绝覆盖。
+  // 编辑器把它读成字符串时已经是替换字符，写回去就是不可逆损坏（与目录型资产同一个判定）。
+  // 这里不静默跳过：单文件资产只有一个文件，跳过等于什么都没存，必须报错才能被发现。
+  if (!isDirKind(kind)) {
+    const livePath = liveAssetPath(root, kind, name)
+    if (fs.existsSync(livePath) && !isSnapshotTextFile(path.basename(livePath), livePath)) {
+      return {
+        success: false,
+        error: `${kind}/${name}.md 不是合法 UTF-8 文本（可能是其它编码或二进制），已拒绝覆盖，原文件保持不变`,
+      }
+    }
+  }
+
+  // 目录型资产的调用方（技能编辑器草稿）会把目录里的文件当文本读回来再提交：
+  // 二进制文件在这里被换成替换字符，若照写就是不可逆的损坏（P1-1）。
+  // 判定用唯一的 isSnapshotTextFile（扩展名 + 线上同名文件的内容）：
+  // - 非文本项一律丢弃，线上原文件保持不变（collectLiveAssetFiles / prune 用同一判定）；
+  // - 扩展名是文本但线上内容是非法 UTF-8（GBK 的 .md）：同样丢弃并计入 skippedBinaryFiles（P1-A）。
+  const liveBase = liveAssetBaseDir(root, kind, name)
+  const skippedBinaryFiles = isDirKind(kind)
+    ? (files || [])
+        .map((f) => f.relPath)
+        .filter((relPath) => !isSnapshotTextFile(relPath, path.join(liveBase, ...relPath.split('/'))))
+    : []
+  const skippedSet = new Set(skippedBinaryFiles)
+  const writableFiles = skippedBinaryFiles.length > 0
+    ? (files || []).filter((f) => !skippedSet.has(f.relPath))
+    : (files || [])
+  const skipped = skippedBinaryFiles.length > 0 ? { skippedBinaryFiles } : {}
+
+  const managed = managedStateDetail(root)
+  if (managed.state === 'error') {
+    return {
+      success: false,
+      error: `资产托管仓库不可用，已拒绝写入（不会直写线上）: ${managed.error}`,
+    }
+  }
+
+  if (managed.state === 'none') {
+    try {
+      writeLiveFiles(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
+      return { success: true, queued: false, ...skipped }
+    } catch (e: any) {
+      return { success: false, error: `写入失败: ${e?.message ?? String(e)}` }
+    }
+  }
+
+  // D3：入队基线必须等于托管分支 HEAD，先做工作区检查（有脏改动/未跟踪文件则中止）
+  const aligned = alignToBranchHead(root)
+  if (!aligned.success) return { success: false, error: aligned.error || '无法对齐托管分支 HEAD' }
+
+  // 目录型资产：默认把线上现有文件合并进快照，避免"只带一个文件"的不完整快照；
+  // replaceScopes 里的目录按草稿为准（草稿删掉的文件不进快照，通过时从线上删掉）
+  const snapshot = isDirKind(kind)
+    ? mergeDirSnapshot(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
+    : { files }
+  if (snapshot.error) return { success: false, error: snapshot.error }
+
+  // 无内容变更的保存不入队（owner 决定）：剥离审核字段后与线上已通过内容完全相同 → 不建快照。
+  // 否则「打开已通过资产、什么都不改直接保存」会入队，通过后留下一条只改 reviewStatus 的提交。
+  // 注意位置：这里的「线上」= 刚对齐过 HEAD 的工作区（alignToBranchHead 已保证 live == HEAD），
+  // 与 review diff 取的是同一份内容。未托管态在上面已直写返回，不受影响。
+  if (snapshotMatchesLive(root, kind, name, snapshot.files!)) {
+    return { success: true, queued: false, unchanged: true, ...skipped }
+  }
+
+  const queued = enqueue(root, {
+    kind,
+    name,
+    files: snapshot.files!,
+    source: input.source || (assetExistsLive(root, kind, name) ? 'update' : 'create'),
+  })
+  if (!queued.queued) return { success: false, error: queued.error || '入队失败' }
+  return { success: true, queued: true, timestamp: queued.timestamp, ...skipped }
+}
+// 域模块用：写入失败直接抛错（CLI 的错误出口是异常，IPC 直接返回结果对象）
+export function assertSaved(res: SaveAssetResult): SaveAssetResult {
+  if (!res.success) throw new Error(res.error || '资产写入失败')
+  return res
+}

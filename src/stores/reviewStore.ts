@@ -1,0 +1,81 @@
+import { create } from 'zustand'
+import type { ReviewCommitEntry, ReviewEntry, ReviewGitStatus } from '../types'
+import {
+  approveReview,
+  loadReviewGitStatus,
+  loadReviewList,
+  rejectReview,
+} from '../utils/storage'
+import { reloadAssetStores } from '../utils/assetReload'
+
+export const EMPTY_REVIEW_STATUS: ReviewGitStatus = {
+  managed: false,
+  branch: null,
+  hasCommits: false,
+  pendingCommits: 0,
+  pendingReviews: 0,
+  legacyKnowledgeRepo: false,
+}
+
+interface ReviewState {
+  status: ReviewGitStatus
+  pending: ReviewEntry[]
+  rejected: ReviewEntry[]
+  approved: ReviewCommitEntry[]
+  loading: boolean
+  loaded: boolean
+  loadStatus: () => Promise<void>
+  loadLists: () => Promise<void>
+  load: () => Promise<void>
+  approve: (entry: ReviewEntry, message?: string) => Promise<{ success: boolean; hash?: string; error?: string }>
+  reject: (entry: ReviewEntry, reason: string) => Promise<{ success: boolean; error?: string }>
+}
+
+export const useReviewStore = create<ReviewState>((set, get) => ({
+  status: EMPTY_REVIEW_STATUS,
+  pending: [],
+  rejected: [],
+  approved: [],
+  loading: false,
+  loaded: false,
+
+  loadStatus: async () => {
+    const status = await loadReviewGitStatus()
+    set({ status })
+  },
+
+  loadLists: async () => {
+    set({ loading: true })
+    try {
+      const lists = await loadReviewList()
+      set({
+        pending: lists.pending,
+        rejected: lists.rejected,
+        approved: lists.approved,
+        loaded: true,
+      })
+    } finally {
+      set({ loading: false })
+    }
+  },
+
+  load: async () => {
+    await Promise.all([get().loadStatus(), get().loadLists()])
+  },
+
+  approve: async (entry, message) => {
+    const res = await approveReview(entry.kind, entry.name, entry.timestamp, message)
+    if (res.success) {
+      await get().load()
+      // 线上内容已变：六个资产 store 重新读盘，保证资产页立刻是「最近一次通过的版本」
+      await reloadAssetStores()
+    }
+    return res
+  },
+
+  reject: async (entry, reason) => {
+    const res = await rejectReview(entry.kind, entry.name, entry.timestamp, reason)
+    if (res.success) await get().load()
+    return res
+  },
+}))

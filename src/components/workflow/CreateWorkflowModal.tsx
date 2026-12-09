@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from 'react'
 import { FileText, Type, PenLine, Upload } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { isElectron } from '../../utils/storage'
@@ -87,12 +89,8 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     // 清除验证失败状态
     setInvalidFields(new Set())
 
-    // 提交
+    // 提交：只是打开画布的编辑会话，真正写盘/入队发生在编辑器「保存」
     onConfirm(name.trim(), description.trim())
-
-    // 显示成功提示
-    addToast('工作流创建成功', 'success')
-
     handleClose(true)
   }
 

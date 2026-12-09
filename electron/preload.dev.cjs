@@ -5,19 +5,15 @@ const { ipcRenderer } = require('electron')
 const electronAPI = {
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
 
-  // 工作流文件数据持久化（Markdown 格式，以名称命名文件）
-  saveWorkflowFile: (name, content) => ipcRenderer.invoke('save-workflow-file', name, content),
-  loadWorkflowFile: (name) => ipcRenderer.invoke('load-workflow-file', name),
-  deleteWorkflowFile: (name) => ipcRenderer.invoke('delete-workflow-file', name),
-  loadAllWorkflowFiles: () => ipcRenderer.invoke('load-all-workflow-files'),
-
   // 工作流文件夹操作 API（新版文件夹结构）
   createWorkflowFolder: (name) => ipcRenderer.invoke('create-workflow-folder', name),
   loadWorkflowMd: (name) => ipcRenderer.invoke('load-workflow-md', name),
   saveWorkflowMd: (name, content) => ipcRenderer.invoke('save-workflow-md', name, content),
   loadWorkflowFlowJson: (name) => ipcRenderer.invoke('load-workflow-flow-json', name),
   saveWorkflowFlowJson: (name, content) => ipcRenderer.invoke('save-workflow-flow-json', name, content),
+  saveWorkflowAsset: (name, payload) => ipcRenderer.invoke('save-workflow-asset', name, payload),
   loadAllWorkflowFolders: () => ipcRenderer.invoke('load-all-workflow-folders'),
+  loadLegacyWorkflows: () => ipcRenderer.invoke('load-legacy-workflows'),
   deleteWorkflowFolder: (name) => ipcRenderer.invoke('delete-workflow-folder', name),
   renameWorkflowFolder: (oldName, newName) => ipcRenderer.invoke('rename-workflow-folder', oldName, newName),
 
@@ -73,18 +69,11 @@ const electronAPI = {
   deleteKnowledgeFile: (name) => ipcRenderer.invoke('delete-knowledge-file', name),
   loadAllKnowledgeFiles: () => ipcRenderer.invoke('load-all-knowledge-files'),
   listKnowledgeFolders: () => ipcRenderer.invoke('list-knowledge-folders'),
-  loadKnowledgeBaseline: (name) => ipcRenderer.invoke('get-knowledge-baseline', name),
-  knowledgeGitStatus: () => ipcRenderer.invoke('knowledge-git-status'),
-  knowledgeGitInit: () => ipcRenderer.invoke('knowledge-git-init'),
-  knowledgeGitLog: (name) => ipcRenderer.invoke('knowledge-git-log', name),
-  knowledgeGitShow: (name, rev) => ipcRenderer.invoke('knowledge-git-show', name, rev),
-  knowledgeGitCommit: (name, message) => ipcRenderer.invoke('knowledge-git-commit', name, message),
-  knowledgeGitRollback: (name) => ipcRenderer.invoke('knowledge-git-rollback', name),
-  loadKnowledgeGitConfig: () => ipcRenderer.invoke('load-knowledge-git-config'),
-  saveKnowledgeGitConfig: (config) => ipcRenderer.invoke('save-knowledge-git-config', config),
 
   // 技能文件数据持久化（目录结构，存储在 skills 目录）
   createSkillDirectory: (name, input) => ipcRenderer.invoke('create-skill-directory', name, input),
+  // 技能编辑器草稿一次提交：SKILL.md + 全部资源文件（一次入队/一次落盘）
+  saveSkillDirectory: (name, files) => ipcRenderer.invoke('save-skill-directory', name, files),
   saveSkillFile: (name, content) => ipcRenderer.invoke('save-skill-file', name, content),
   loadSkillFile: (name) => ipcRenderer.invoke('load-skill-file', name),
   deleteSkillDirectory: (name) => ipcRenderer.invoke('delete-skill-directory', name),
@@ -163,6 +152,23 @@ const electronAPI = {
     ipcRenderer.invoke('save-knowledge-template-file', templateType, content),
   loadKnowledgeTemplateFile: (templateType) =>
     ipcRenderer.invoke('load-knowledge-template-file', templateType),
+
+  // 审核托管 API（.ocean/.git + 审核队列；P1 只暴露内核能力，页面属 P2）
+  reviewGitStatus: () => ipcRenderer.invoke('review-git-status'),
+  reviewGitInit: () => ipcRenderer.invoke('review-git-init'),
+  reviewGitBranchSet: (branch) => ipcRenderer.invoke('review-git-branch-set', branch),
+  reviewGitLegacyRemove: () => ipcRenderer.invoke('review-git-legacy-remove'),
+  reviewList: () => ipcRenderer.invoke('review-list'),
+  reviewDetail: (kind, name, timestamp) => ipcRenderer.invoke('review-detail', kind, name, timestamp),
+  reviewApprove: (kind, name, timestamp, message) =>
+    ipcRenderer.invoke('review-approve', kind, name, timestamp, message),
+  reviewReject: (kind, name, timestamp, reason) =>
+    ipcRenderer.invoke('review-reject', kind, name, timestamp, reason),
+  reviewLlmOptions: () => ipcRenderer.invoke('review-llm-options'),
+  reviewAssetHistory: (kind, name) => ipcRenderer.invoke('review-asset-history', kind, name),
+  reviewAssetDiff: (kind, name, hash) => ipcRenderer.invoke('review-asset-diff', kind, name, hash),
+  loadReviewConfig: () => ipcRenderer.invoke('load-review-config'),
+  saveReviewConfig: (config) => ipcRenderer.invoke('save-review-config', config),
 
 }
 

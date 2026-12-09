@@ -6,11 +6,15 @@ import { useAgentStore } from '../stores/agentStore'
 import { useState, useEffect } from 'react'
 import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
+import { useReviewStore } from '../stores/reviewStore'
 
 export const AgentsPage: FC = () => {
   const { agentFiles, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
     useAgentStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -94,11 +98,16 @@ export const AgentsPage: FC = () => {
         updatedAt: now,
       })
     }
-    return false
+    return { success: false }
   }
 
   // 点击删除
   const handleDeleteClick = (agentId: string) => {
+    // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
+    if (useReviewStore.getState().status.managed) {
+      addToast('审核托管中暂不支持删除', 'warning')
+      return
+    }
     setDeletingAgentId(agentId)
     setDeleteConfirmOpen(true)
   }
@@ -183,6 +192,7 @@ export const AgentsPage: FC = () => {
                     onClick={() => handleCardClick(agent)}
                     onEdit={() => handleEditClick(agent)}
                     onDelete={() => handleDeleteClick(agent.id)}
+                    onHistory={() => setHistoryTarget({ name: agent.name })}
                   />
                 ))}
               </div>
@@ -225,6 +235,14 @@ export const AgentsPage: FC = () => {
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
         agent={viewingAgent}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="agents"
+        name={historyTarget?.name || ''}
       />
     </div>
   )

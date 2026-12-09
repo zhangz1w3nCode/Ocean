@@ -6,6 +6,7 @@ import * as node from '../node'
 import * as resource from '../resource'
 import * as agent from '../agent'
 import * as skill from '../skill'
+import * as knowledge from '../knowledge'
 
 let root: string
 
@@ -164,5 +165,122 @@ describe('skill.update 正文与描述语义', () => {
     const raw = readRaw('skills', 's1', 'SKILL.md')
     expect(raw).toContain('新正文乙')
     expect(raw).not.toContain('旧正文甲')
+  })
+})
+describe('P1-4 update 是无损字段级补丁（嵌套/块标量/注释/键序）', () => {
+  const RICH = [
+    '---',
+    'name: n1',
+    'type: business',
+    '# 人工维护的注释',
+    'owner:',
+    '  team: alpha',
+    '  contact: x',
+    'description: |',
+    '  line1',
+    '  line2',
+    'custom: keep-me',
+    '---',
+    '',
+    '正文第一行',
+    '',
+    '正文第二行',
+    '',
+  ].join('\n')
+
+  function write(relative: string[], content: string) {
+    const full = path.join(root, '.ocean', ...relative)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, content, 'utf-8')
+    return full
+  }
+
+  it('node.update(name, null, {}) 逐字节不变', () => {
+    const full = write(['nodes', 'n1.md'], RICH)
+    node.update(root, 'n1', null, {})
+    expect(fs.readFileSync(full, 'utf-8')).toBe(RICH)
+    // 再跑三次仍然稳定（回归：旧实现每轮都会拍平嵌套 / 丢块标量内容）
+    node.update(root, 'n1', null, {})
+    node.update(root, 'n1', null, {})
+    expect(fs.readFileSync(full, 'utf-8')).toBe(RICH)
+  })
+
+  it('node.update 改 type/description 时保留嵌套映射、注释、未知键与键序', () => {
+    const full = write(['nodes', 'n1.md'], RICH)
+    node.update(root, 'n1', null, { type: 'decision', description: '新描述' })
+    const raw = fs.readFileSync(full, 'utf-8')
+    expect(raw).toContain('type: decision')
+    expect(raw).toContain('description: 新描述')
+    expect(raw).toContain('owner:\n  team: alpha\n  contact: x')
+    expect(raw).toContain('# 人工维护的注释')
+    expect(raw).toContain('custom: keep-me')
+    expect(raw).not.toContain('line1')
+    // 键序：name 在 type 前，owner 在 description 前，custom 在 description 后
+    expect(raw.indexOf('name: n1')).toBeLessThan(raw.indexOf('type: decision'))
+    expect(raw.indexOf('owner:')).toBeLessThan(raw.indexOf('description:'))
+    expect(raw.indexOf('custom: keep-me')).toBeGreaterThan(raw.indexOf('description:'))
+  })
+
+  it('node.update 传新正文时只替换正文，frontmatter 原样保留', () => {
+    const full = write(['nodes', 'n1.md'], RICH)
+    node.update(root, 'n1', '新正文', {})
+    const raw = fs.readFileSync(full, 'utf-8')
+    expect(raw).toContain('owner:\n  team: alpha')
+    expect(raw).toContain('custom: keep-me')
+    expect(raw).toContain('新正文')
+    expect(raw).not.toContain('正文第一行')
+  })
+
+  it('resource.update 与 skill.update 同样无损', () => {
+    const resourceFile = write(['resources', 'r1.md'], RICH)
+    resource.update(root, 'r1', null, { type: 'doc' })
+    expect(fs.readFileSync(resourceFile, 'utf-8')).toContain('owner:\n  team: alpha')
+    expect(fs.readFileSync(resourceFile, 'utf-8')).toContain('type: doc')
+
+    const skillFile = write(['skills', 's1', 'SKILL.md'], RICH)
+    skill.update(root, 's1', null, { description: '技能新描述' })
+    const skillRaw = fs.readFileSync(skillFile, 'utf-8')
+    expect(skillRaw).toContain('description: 技能新描述')
+    expect(skillRaw).toContain('owner:\n  team: alpha')
+    expect(skillRaw).toContain('# 人工维护的注释')
+    expect(skillRaw).toContain('custom: keep-me')
+  })
+
+  it('knowledge.update 只改 summary/tags：嵌套与块标量字段原样保留', () => {
+    const KNOW = [
+      '---',
+      'name: foo',
+      'domain: entities',
+      'summary: 旧摘要',
+      'owner:',
+      '  team: alpha',
+      'notes: |',
+      '  line1',
+      '  line2',
+      'custom: keep-me',
+      '---',
+      '',
+      '正文',
+      '',
+    ].join('\n')
+    const full = write(['knowledges', 'entities', 'foo.md'], KNOW)
+    knowledge.update(root, 'entities/foo', '正文', { summary: '新摘要', tags: ['a', 'b'] })
+    const raw = fs.readFileSync(full, 'utf-8')
+    expect(raw).toContain('summary: 新摘要')
+    expect(raw).toContain('tags: [a, b]')
+    expect(raw).toContain('owner:\n  team: alpha')
+    expect(raw).toContain('notes: |\n  line1\n  line2')
+    expect(raw).toContain('custom: keep-me')
+    expect(raw).toContain('domain: entities')
+  })
+
+  it('knowledge.update 清空 summary 时连带删除历史 description，但不动其它嵌套字段', () => {
+    const KNOW = '---\nname: foo\ndomain: entities\nsummary: 旧\ndescription: 历史\nowner:\n  team: alpha\n---\n\n正文\n'
+    const full = write(['knowledges', 'entities', 'foo.md'], KNOW)
+    knowledge.update(root, 'entities/foo', '正文', { summary: '' })
+    const raw = fs.readFileSync(full, 'utf-8')
+    expect(raw).not.toContain('summary:')
+    expect(raw).not.toContain('description:')
+    expect(raw).toContain('owner:\n  team: alpha')
   })
 })

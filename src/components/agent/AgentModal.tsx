@@ -3,13 +3,15 @@ import { useState, useEffect, useRef } from 'react'
 import { Type, Bot, Cpu, Palette, Eye, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
-import type { AgentFile } from '../../types'
+import type { AgentFile, AssetSaveOutcome } from '../../types'
 
 interface AgentModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (agent: Omit<AgentFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => Promise<boolean>
+  onConfirm: (agent: Omit<AgentFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => Promise<AssetSaveOutcome>
   mode: 'create' | 'edit'
   initialData?: AgentFile
   existingNames?: string[]
@@ -129,7 +131,7 @@ export const AgentModal: FC<AgentModalProps> = ({
     setInvalidFields(new Set())
 
     // 提交
-    const success = await onConfirm({
+    const outcome = await onConfirm({
       name: name.trim(),
       description: description.trim(),
       model: model,
@@ -137,11 +139,16 @@ export const AgentModal: FC<AgentModalProps> = ({
       content: content.trim(),
     })
 
-    if (success) {
-      addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+    if (outcome.success) {
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功；
+      // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+      }
       handleClose(true)
     } else {
-      addToast(mode === 'create' ? '智能体创建失败，请重试' : '智能体更新失败，请重试', 'error')
+      // 后端原文优先（例如入队基线被脏改动拦住的具体文件清单），异常时才用兜底文案
+      addToast(outcome.error || (mode === 'create' ? '智能体创建失败，请重试' : '智能体更新失败，请重试'), 'error')
     }
   }
 

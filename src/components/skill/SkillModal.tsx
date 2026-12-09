@@ -5,15 +5,25 @@ import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownR
 import { SkillResourceDetailModal } from './SkillResourceDetailModal'
 import { SkillResourceEditModal } from './SkillResourceEditModal'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
-import { useSkillStore } from '../../stores/skillStore'
 import { generateWithLLM, parseLlmContent } from '../../services/llmService'
-import { getDefaultLLMProvider, isElectron, loadSkillTemplateFile } from '../../utils/storage'
+import { getDefaultLLMProvider, isElectron, loadSkillTemplateFile, loadSkillResourcesDetailed } from '../../utils/storage'
 import { useAgentLoop } from '../../hooks/useAgentLoop'
 import { AgentLoopLogger } from '../agent/AgentLoopLogger'
-import type { SkillFile, SkillResource } from '../../types'
+import type { AssetSaveOutcome, SkillFile, SkillResource } from '../../types'
 import { getAssetDirName } from '../../utils/asset-config'
+import {
+  type SkillDraftResources,
+  emptySkillDraftResources,
+  toSkillDraftResources,
+  upsertSkillDraftFile,
+  removeSkillDraftFile,
+  toSkillResources,
+  type SkillDraftInput,
+} from '../../utils/skillDraft'
 
 // 创建模式类型
 type CreateMode = 'select' | 'manual' | 'smart' | 'agentic'
@@ -21,7 +31,8 @@ type CreateMode = 'select' | 'manual' | 'smart' | 'agentic'
 interface SkillModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (skill: Omit<SkillFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'scripts' | 'references' | 'examples'>) => Promise<boolean>
+  // 草稿一次提交：技能内容 + 全部资源文件（托管态只产生 1 条待审）
+  onConfirm: (draft: Omit<SkillDraftInput, 'source'>) => Promise<AssetSaveOutcome>
   mode: 'create' | 'edit'
   initialData?: SkillFile
   existingNames?: string[]
@@ -67,7 +78,6 @@ export const SkillModal: FC<SkillModalProps> = ({
   const { addToast } = useToastStore()
   const { agenticConfig, loadAgenticConfig } = useSettingsStore()
   const { currentProject } = useProjectStore()
-  const { loadResources, saveResource, deleteResource } = useSkillStore()
 
   // 创建模式
   const [createMode, setCreateMode] = useState<CreateMode>('select')
@@ -116,13 +126,10 @@ export const SkillModal: FC<SkillModalProps> = ({
   // 标签页状态
   const [activeTab, setActiveTab] = useState<TabType>('content')
 
-  // 资源文件状态
-  const [resources, setResources] = useState<Record<TabType, SkillResource[]>>({
-    scripts: [],
-    references: [],
-    examples: [],
-    content: [],
-  })
+  // 草稿里的资源文件（只在内存：新增/编辑/删除都不写盘、不入队）
+  const [draftResources, setDraftResources] = useState<SkillDraftResources>(emptySkillDraftResources)
+  // 未纳入草稿的非文本文件（二进制 / 非 UTF-8 文本）：磁盘原文件保持不变，必须显式告知用户
+  const [skippedDraftFiles, setSkippedDraftFiles] = useState<string[]>([])
 
   // 资源详情弹窗状态
   const [isResourceDetailOpen, setIsResourceDetailOpen] = useState(false)
@@ -148,13 +155,13 @@ export const SkillModal: FC<SkillModalProps> = ({
   // 初始数据快照（用于检测是否有修改）
   const initialSnapshot = useRef<string>('')
 
-  // 生成当前数据快照
+  // 生成当前数据快照（含草稿文件）
   const getSnapshot = () => {
     return JSON.stringify({
       name,
       description,
       content,
-      resources,
+      draftResources,
       createMode,
       userDescription,
     })
@@ -165,19 +172,22 @@ export const SkillModal: FC<SkillModalProps> = ({
     return getSnapshot() !== initialSnapshot.current
   }
 
-  // 加载资源文件
+  // 打开弹窗时把该技能现有的 SKILL.md 与 scripts/·references/·examples/ 下的文本文件读进草稿。
+  // 非文本文件（二进制 / 非 UTF-8 文本，判定在主进程 isSnapshotTextFile）不进草稿：
+  // 读成字符串会得到替换字符，写回就是不可逆损坏（P1-A）。原文件不会被写、也不会被删。
   const loadAllResources = async (skillName: string) => {
     const [scripts, references, examples] = await Promise.all([
-      loadResources(skillName, 'scripts'),
-      loadResources(skillName, 'references'),
-      loadResources(skillName, 'examples'),
+      loadSkillResourcesDetailed(skillName, 'scripts'),
+      loadSkillResourcesDetailed(skillName, 'references'),
+      loadSkillResourcesDetailed(skillName, 'examples'),
     ])
-    setResources({
-      content: [],
-      scripts,
-      references,
-      examples,
-    })
+    setDraftResources(toSkillDraftResources({
+      scripts: scripts.files,
+      references: references.files,
+      examples: examples.files,
+    }))
+    const skipped = [...scripts.skipped, ...references.skipped, ...examples.skipped]
+    setSkippedDraftFiles(skipped)
   }
 
   // 当弹窗打开或 initialData 变化时，重置表单
@@ -200,12 +210,8 @@ export const SkillModal: FC<SkillModalProps> = ({
         setContent('')
         setUserDescription('')
         setCreateMode('select')
-        setResources({
-          content: [],
-          scripts: [],
-          references: [],
-          examples: [],
-        })
+        setDraftResources(emptySkillDraftResources())
+        setSkippedDraftFiles([])
       }
       setInvalidFields(new Set())
       setViewMode('edit')
@@ -422,18 +428,30 @@ export const SkillModal: FC<SkillModalProps> = ({
     // 清除验证失败状态
     setInvalidFields(new Set())
 
-    // 提交
-    const success = await onConfirm({
+    // 提交：一个调用带 SKILL.md + 全部草稿文件（托管态 = 恰好 1 条待审）
+    const outcome = await onConfirm({
       name: name.trim(),
       description: description.trim(),
       content: content.trim(),
+      resources: draftResources,
     })
 
-    if (success) {
-      addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
+    if (outcome.success) {
+      // 托管开启时只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功；
+      // 与线上无差异时更不能再报成功（store 已弹「与线上无差异，未入队」）
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
+      }
+      // 非文本文件没有写进快照：必须说出来，否则用户以为已经保存（P1-A / P2-R2）
+      if (outcome.skippedBinaryFiles && outcome.skippedBinaryFiles.length > 0) {
+        addToast(
+          `${outcome.skippedBinaryFiles.length} 个非文本文件未纳入审核快照（原文件保持不变）：${outcome.skippedBinaryFiles.join(', ')}`,
+          'warning'
+        )
+      }
       handleClose(true)
     } else {
-      addToast(mode === 'create' ? '技能创建失败，请重试' : '技能更新失败，请重试', 'error')
+      addToast(outcome.error || (mode === 'create' ? '技能创建失败，请重试' : '技能更新失败，请重试'), 'error')
     }
   }
 
@@ -451,6 +469,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     setInvalidFields(new Set())
     setActiveTab('content')
     setCreateMode('select')
+    setDraftResources(emptySkillDraftResources())
     closeResourceModals()
     clearAgenticSteps()
     onClose()
@@ -470,12 +489,13 @@ export const SkillModal: FC<SkillModalProps> = ({
   // 确认返回选择
   const handleConfirmBack = () => {
     setShowBackConfirm(false)
-    // 清空当前创建方式的内容
+    // 清空当前创建方式的内容（含草稿文件）
     setUserDescription('')
     clearAgenticSteps()
     setName('')
     setDescription('')
     setContent('')
+    setDraftResources(emptySkillDraftResources())
     setCreateMode('select')
   }
 
@@ -492,8 +512,8 @@ export const SkillModal: FC<SkillModalProps> = ({
     setEditingResource(null)
   }
 
-  // 创建模式下不能编辑资源
-  const canEditResources = mode === 'edit' && initialData
+  // 资源标签页：编辑态与手动创建态都可用（新建技能也能先加脚本/文档，保存时一次性创建）
+  const canEditResources = mode === 'edit' || createMode === 'manual'
 
   // 新建资源文件
   const handleCreateResource = () => {
@@ -525,44 +545,26 @@ export const SkillModal: FC<SkillModalProps> = ({
     }
   }
 
-  // 资源编辑保存回调
+  // 资源编辑保存回调：只改内存草稿（不写盘、不入队），保存技能时一并提交
   const handleSaveResourceCallback = async (fileName: string, fileContent: string) => {
-    if (!initialData) return false
-    const success = await saveResource(
-      initialData.name,
-      activeTab as 'scripts' | 'references' | 'examples',
-      fileName,
-      fileContent
-    )
-    if (success) {
-      await loadAllResources(initialData.name)
-    }
-    return success
+    if (activeTab === 'content') return false
+    setDraftResources((current) => upsertSkillDraftFile(current, activeTab, fileName, fileContent))
+    addToast('已加入草稿，保存技能后生效', 'info')
+    return true
   }
 
-  // 点击删除资源
+  // 点击删除资源：草稿里删除就是普通编辑（不调 IPC、不提示「暂不支持」）
   const handleDeleteResourceClick = (name: string) => {
     setDeletingFileName(name)
     setDeleteConfirmOpen(true)
   }
 
-  // 确认删除资源
+  // 确认删除资源：只改草稿；保存后由审核通过把快照之外的线上文件删掉
   const handleConfirmDeleteResource = async () => {
-    if (!initialData || !deletingFileName) return
-
-    const success = await deleteResource(
-      initialData.name,
-      activeTab as 'scripts' | 'references' | 'examples',
-      deletingFileName
-    )
-
-    if (success) {
-      addToast('文件删除成功', 'success')
-      // 重新加载资源列表
-      await loadAllResources(initialData.name)
-    } else {
-      addToast('删除失败', 'error')
-    }
+    if (activeTab === 'content' || !deletingFileName) return
+    const removing = deletingFileName
+    setDraftResources((current) => removeSkillDraftFile(current, activeTab, removing))
+    addToast('已从草稿移除，保存技能后生效', 'info')
     setDeleteConfirmOpen(false)
     setDeletingFileName(null)
   }
@@ -832,8 +834,8 @@ export const SkillModal: FC<SkillModalProps> = ({
         />
       </div>
 
-      {/* 标签页切换 - 仅编辑模式显示 */}
-      {mode === 'edit' && (
+      {/* 标签页切换 - 编辑模式与手动创建模式（可在保存前先把文件放进草稿） */}
+      {canEditResources && (
         <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1.5">
           {(Object.keys(tabConfig) as TabType[]).map((tab) => {
             const config = tabConfig[tab]
@@ -960,6 +962,13 @@ export const SkillModal: FC<SkillModalProps> = ({
             </div>
           </div>
 
+          {/* 未纳入草稿的非文本文件：明确告知，避免用户以为文件丢了或编辑已生效 */}
+          {skippedDraftFiles.length > 0 && (
+            <div className="text-xs bg-amber-50 text-amber-700 rounded-lg p-3">
+              {skippedDraftFiles.length} 个非文本文件未纳入草稿（原文件保持不变）：{skippedDraftFiles.join(', ')}
+            </div>
+          )}
+
           {/* 文件列表 */}
           <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-[300px] overflow-y-auto">
             {currentResources.length > 0 ? (
@@ -1016,7 +1025,7 @@ export const SkillModal: FC<SkillModalProps> = ({
       {mode === 'create' && createMode === 'manual' && (
         <div className="text-xs text-macos-text-tertiary bg-violet-50 rounded-lg p-3">
           <p className="font-medium text-violet-700 mb-1">创建提示</p>
-          <p>先创建技能，保存后可以在编辑界面管理 scripts、references、examples 等资源文件。</p>
+          <p>可以在各标签页先添加脚本、参考文档、示例文件，点「创建」时一次性提交（托管时只产生一条审核记录）。</p>
         </div>
       )}
     </div>
@@ -1026,7 +1035,7 @@ export const SkillModal: FC<SkillModalProps> = ({
   const showFooter = mode === 'edit' || createMode === 'manual'
 
   // 获取当前 tab 的资源列表
-  const currentResources = resources[activeTab] || []
+  const currentResources = activeTab === 'content' ? [] : toSkillResources(draftResources, activeTab)
   const currentTabConfig = tabConfig[activeTab]
 
   return (
@@ -1100,7 +1109,7 @@ export const SkillModal: FC<SkillModalProps> = ({
       <ConfirmModal
         isOpen={deleteConfirmOpen}
         title="确认删除"
-        message={`确定要删除文件 "${deletingFileName}" 吗？此操作不可恢复。`}
+        message={`确定要从草稿中删除文件 "${deletingFileName}" 吗？保存并审核通过后才会从技能目录删除。`}
         confirmText="删除"
         cancelText="取消"
         onConfirm={handleConfirmDeleteResource}
@@ -1125,7 +1134,7 @@ export const SkillModal: FC<SkillModalProps> = ({
         />
       )}
       {/* 资源详情弹窗 */}
-      {mode === 'edit' && (
+      {canEditResources && (
         <SkillResourceDetailModal
           isOpen={isResourceDetailOpen}
           onClose={() => {
@@ -1141,7 +1150,7 @@ export const SkillModal: FC<SkillModalProps> = ({
       )}
 
       {/* 资源编辑弹窗 */}
-      {mode === 'edit' && (
+      {canEditResources && (
         <SkillResourceEditModal
           isOpen={isResourceEditOpen}
           onClose={() => {

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { KnowledgeFile } from '../types'
+import type { AssetSaveOutcome, KnowledgeFile } from '../types'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
   saveKnowledgeFilesToLocal,
   saveSingleKnowledgeFileToLocal,
@@ -11,8 +12,8 @@ interface KnowledgeState {
   knowledgeFiles: KnowledgeFile[]
   isLoaded: boolean
   setKnowledgeFiles: (knowledges: KnowledgeFile[]) => void
-  addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<boolean>
-  updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<boolean>
+  addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<AssetSaveOutcome>
+  updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<AssetSaveOutcome>
   deleteKnowledgeFile: (id: string) => Promise<boolean>
   loadKnowledgeFiles: () => Promise<void>
 }
@@ -28,11 +29,21 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   },
 
   addKnowledgeFile: async (knowledge) => {
-    const success = await saveSingleKnowledgeFileToLocal(knowledge)
-    if (success) {
+    // 保存的真实 error 原样返回给调用方播报（不能吞成 boolean，P2）
+    const res = await saveSingleKnowledgeFileToLocal(knowledge)
+    // 无内容变更（剥离审核字段后与线上一致）：什么都没入队，提示与 CLI 同一句
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
+    if (res.queued) {
+      notifyQueuedAsset('knowledges', knowledge.filepath || knowledge.name)
+      return res
+    }
+    if (res.success) {
       set({ knowledgeFiles: [knowledge, ...get().knowledgeFiles] })
     }
-    return success
+    return res
   },
 
   updateKnowledgeFile: async (id, updates) => {
@@ -40,14 +51,22 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
       knowledge.id === id ? { ...knowledge, ...updates } : knowledge
     )
     const updated = newKnowledges.find((k) => k.id === id)
-    let success = true
+    let res: AssetSaveOutcome = { success: true }
     if (updated) {
-      success = await saveSingleKnowledgeFileToLocal(updated)
+      res = await saveSingleKnowledgeFileToLocal(updated)
     }
-    if (success) {
+    if (res.unchanged) {
+      notifyUnchangedAsset()
+      return res
+    }
+    if (res.queued && updated) {
+      notifyQueuedAsset('knowledges', updated.filepath || updated.name)
+      return res
+    }
+    if (res.success) {
       set({ knowledgeFiles: newKnowledges })
     }
-    return success
+    return res
   },
 
   deleteKnowledgeFile: async (id) => {

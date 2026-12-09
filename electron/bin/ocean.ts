@@ -16,7 +16,11 @@ import * as agentCrud from '../core/agent'
 import * as skillCrud from '../core/skill'
 import { handleTask } from '../source/cli/task'
 import * as wfGraph from '../core/workflow'
+import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
+import { handleReview } from '../source/cli/review'
+import { handleAssetDiff } from '../source/cli/diff'
+import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
 
@@ -108,6 +112,62 @@ function stripFrontmatter(text: string): string {
 
 // （readContent/rawOut/out/printDataTable/printList/printJson/printAction/UsageError
 //  已提取至 ../source/cli/common.ts；显宽/换行/框/表/树在 ../source/cli/ui.ts）
+
+// 写入结果输出：托管开启时内容只进队列 → 输出 queued <kind>/<name>/<ts>；未托管沿用 created/updated
+// 托管态但内容与线上无差异（剥离审核字段后逐文件相同）→ 「与线上无差异，未入队」，没有快照时间戳。
+function printWriteResult(
+  json: boolean,
+  kind: string,
+  name: string,
+  res: { queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[] },
+  action: 'created' | 'updated' | 'generated' | 'saved' | 'imported',
+  label?: string,
+): void {
+  // 目录型资产里被丢掉的非文本文件必须说出来：否则用户以为编辑已保存（P1-A/P2-R2）
+  const skipped = Array.isArray(res.skippedBinaryFiles) ? res.skippedBinaryFiles : []
+  const skippedNote = skipped.length > 0
+    ? `${skipped.length} 个非文本文件未纳入审核快照（原文件保持不变）: ${skipped.join(', ')}`
+    : ''
+  if (res.unchanged) {
+    if (json) {
+      if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
+      printJson({ action: 'unchanged', kind, name })
+    } else {
+      rawOut('与线上无差异，未入队')
+      if (skippedNote) rawOut(`提示: ${skippedNote}`)
+    }
+    return
+  }
+  if (res.queued) {
+    if (json) {
+      if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
+      printJson({ action: 'queued', kind, name, timestamp: res.timestamp })
+    } else {
+      rawOut(`queued ${kind}/${name}/${res.timestamp}`)
+      if (skippedNote) rawOut(`提示: ${skippedNote}`)
+    }
+    return
+  }
+  const fields: Record<string, string> = label === 'path' ? { path: name } : { name }
+  if (json) {
+    if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)
+    printJson({ action, ...fields })
+  } else {
+    printAction(action, fields)
+    if (skippedNote) rawOut(`提示: ${skippedNote}`)
+  }
+}
+
+// 托管开启时拒绝直接改线上目录的结构性操作（入队模型下没有直写逃生口，D6）
+// 仓库存在但 git 不可用（error）时同样拒绝，并带上 git stderr（P1-2）
+function assertStructuralWritable(root: string, action: string): void {
+  const blocked = structuralWriteBlock(root, action)
+  if (blocked) throw new Error(blocked)
+}
+
+const assertDeletable = (root: string): void => assertStructuralWritable(root, '删除')
+const assertRenamable = (root: string): void => assertStructuralWritable(root, '重命名')
+const assertDomainWritable = (root: string): void => assertStructuralWritable(root, '调整知识 domain')
 
 // 无表头单列细线框，用于包裹树形展示（左对齐保留缩进，行间无分隔线）
 function printDomainBox(lines: string[]): void {
@@ -202,6 +262,8 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   resource    资源 CRUD
   agent       智能体 CRUD
   skill       技能 CRUD
+  review      资产审核队列与本地托管（list | show [--diff] | diff | approve | reject）
+  diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   config      配置管理
 
@@ -354,6 +416,55 @@ flag:
   --json                       JSON 格式输出（get 专用）
   --root <path>               覆盖项目根目录`)
             break
+          case 'save':
+            out(`ocean workflow save — 提交草稿（唯一提交入口）
+
+用法: ocean workflow save <name>
+
+先校验草稿图（空图 / 缺 start / 缺 end / start 未连出 / end 未连入 / 孤立节点 /
+decision 分支未连全 / 不可达），通过后由草稿生成 WORKFLOW.md 与 meta-data/flow.json，
+一次写入（托管态 = 恰好 1 条待审快照），成功后删除草稿。
+校验失败会报错并保留草稿。
+
+flag:
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
+          case 'import':
+            out(`ocean workflow import — 一次性导入整张图并提交（不产生草稿）
+
+用法: ocean workflow import <name> --graph-file <path> [--description <text>]
+
+--graph-file 是整张图的 JSON：{ nodes, edges }（也接受 { flow: { nodes, edges } } 的草稿文件）。
+校验通过后一次写入（托管态 = 恰好 1 条待审快照）。若该工作流已存在未提交草稿，
+会拒绝导入（先 save 或 discard），避免与草稿分叉。
+
+flag:
+  --graph-file <path>         图 JSON 文件（必填）
+  --description <text>        覆盖图里的 description
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
+          case 'draft':
+            out(`ocean workflow draft — 查看草稿状态
+
+用法: ocean workflow draft <name>
+
+输出：是否有草稿、节点/边数量、baseCommit（派生时的托管分支 HEAD）、是否已前移、草稿文件路径。
+
+flag:
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
+          case 'discard':
+            out(`ocean workflow discard — 丢弃草稿（不影响线上）
+
+用法: ocean workflow discard <name>
+
+flag:
+  --json                       JSON 格式输出
+  --root <path>               覆盖项目根目录`)
+            break
           default:
             out(`未知的 workflow 子命令: ${subcommand}
 运行 'ocean workflow --help' 查看可用子命令。`)
@@ -365,7 +476,7 @@ flag:
 用法: ocean workflow <subcommand> [positional...] [--flags...]
 
 执行子命令:
-  list                          列出可用工作流
+  list                          列出可用工作流（有草稿的名字后加 *；--json 为 { name, draft, id }，id 取自 WORKFLOW.md）
   instance <name>              创建工作流实例，返回 instance-id
   instance list                 列出实例（--workflow 按工作流名过滤，--keyword 支持逗号分隔多关键词 AND 搜索）
   next                          拉取下一个节点内容
@@ -376,22 +487,38 @@ flag:
   artifact list/view/search/timeline/diff    产物操作
   context set/get               上下文操作
 
-图编辑子命令:
-  create <name>                创建工作流（初始化 start + end）
-  add-node <name>              添加节点，返回 node ID
-  connect <name>               连接节点
-  add-branch <name>             添加分支（自动追加"其他"兜底）
-  remove-node <name>           删除节点 + 关联边
-  disconnect <name>            删除边
-  list-nodes <name>            列出节点表格
-  list-edges <name>            列出边表格
-  read <name>                  读 WORKFLOW.md
-  read-flow <name>             读 flow.json
-  generate <name>              dagre 自动布局 + 生成 WORKFLOW.md
-  doctor <name>                检查工作流完整性（11 项检查）
-  delete <name>                删除工作流
-  rename <old> <new>           重命名工作流
-  local-node list/read/create/delete <wf> [name]   局部节点 CRUD
+图编辑（草稿 → 保存 两段式，与桌面端一致）：
+  草稿期（只改 .ocean/reviewDraft/workflows/<name>.json，不写盘、不入队）：
+    create <name> [--description <text>]   新建草稿（start + end + 一条边）
+    add-node <name> --type/--label/--node-ref/--content/--condition
+                                 加节点；无草稿时先从线上已通过版本派生
+    connect <name> --from <id> --to <id> [--branch <name>]      连线
+    add-branch <name> --node <id> --name <name>                  加分支（自动追加"其他"兜底）
+    remove-node <name> --node <id>                               删节点 + 关联边
+    disconnect <name> --from <id> --to <id> [--branch <name>]    删边
+    generate <name>              dagre 自动布局（只作用于草稿）
+    draft <name>                 查看草稿状态（节点/边数量、baseCommit）
+    discard <name>               丢弃草稿（不影响线上）
+  提交：
+    save <name>                  校验草稿 → 生成 WORKFLOW.md + meta-data/flow.json → 一次提交并删草稿
+    import <name> --graph-file <path> [--description <text>]
+                                 一次性导入整张图并直接提交（不产生草稿，自动化用）
+  读取（草稿存在时读草稿，否则读线上已通过版本）：
+    list-nodes <name> / list-edges <name> / read-flow <name> / doctor <name>
+    read <name>                  读线上 WORKFLOW.md
+
+  这是破坏性变更：旧的 create → add-node → generate 流程必须在末尾补
+  『ocean workflow save <name>』，否则不会落盘/入队。
+  （旧流程在托管态下每一步立即入队，后续命令仍读未变动的线上图：
+    add-node 后 connect 找不到新节点、generate 会覆盖并丢掉先前节点。编辑期只改草稿后该问题不再存在。）
+
+其它子命令:
+  delete <name>                删除工作流（连带删除草稿）
+  rename <old> <new>           重命名工作流（草稿跟着改名）
+  migrate-legacy               把旧的单文件工作流（.ocean/workflows/<name>.md）迁移成文件夹结构
+                               （md 原样保留 + 由 frontmatter 的 flowData 生成 meta-data/flow.json）
+  local-node list/read/create/update/delete <wf> [name]   局部节点 CRUD
+                               （托管中只改草稿：create/update/delete 随 workflow save 一次入队）
 
 常用 flag:
   --instance <id>              实例 ID
@@ -430,7 +557,7 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
   create <path>                创建知识
   update <path>                更新知识
   delete <path>                删除知识
-  search <keyword>             检索已审核知识（仅 status=validated，不返回原文）
+  search <keyword>             检索线上全部知识（不返回原文）
   domain list [name]            列出 domain 结构
   domain create <name>          创建 domain
   domain search <keyword>       按 keyword 匹配 domain 名称
@@ -712,6 +839,78 @@ flag:
 
 存储: .ocean/codebases/{name}/（README.md）`)
       break
+    case 'review':
+      out(`ocean review — 资产审核队列与本地托管（.ocean/.git，仅本地分支）
+
+用法: ocean review <subcommand>
+
+子命令:
+  list    列出待审/已拒绝/已通过（已通过来自 git log）
+  show    查看某条待审的文件与主文件内容（--diff 追加逐文件对比）
+  diff    待审快照 vs 线上已通过版本的逐文件 unified diff
+  approve 通过：落盘 + 该资产一条提交 + 删除队列快照
+  reject  拒绝：原因必填，只改队列快照，不动线上与 git
+  status  托管状态（是否托管、分支、待审数、未提交变更数）
+  init    开启托管：git init + 白名单 .gitignore + 现有资产基线提交
+  branch  切换托管分支（不存在则新建，保留历史）
+
+用法:
+  ocean review diff <type> <name> <timestamp> [--context N] [--json]
+  ocean review show <type> <name> <timestamp> [--diff]
+
+flag:
+  --status pending|approved|rejected   list 的状态筛选（默认 pending）
+  --type <kind>                        按资产类型筛选（nodes|resources|agents|knowledges|skills|workflows）
+  --message <text>                     approve 的自定义提交信息
+  --force                              approve 时允许放过两类拦截：用旧快照覆盖更新的待审快照、快照基线已落后于线上（默认均拒绝），并于输出里列出放过的项
+  --reason <text>                      reject 的拒绝原因（必填）
+  --diff                               show 时追加逐文件 diff（与 review diff 同一份输出）
+  --context N                          diff / show --diff 的上下文行数（默认 3）
+  --json                               JSON 格式输出（show --json --diff 时 diff 作为 JSON 字段；show --json 带 stale / deletedFiles / skippedPruneFiles）
+  --root <path>                        覆盖项目根目录
+
+diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段不参与对比
+（stdout 不出现它们，被剔过时在 stderr 提示一行）。二进制文件只标记、不产 diff；
+新建资产（线上没有该文件）按空内容对比；无可见差异时输出「无内容变化」。
+
+通过时会从线上删除的已跟踪文件（不在快照内 = 作者在草稿里删掉的）会单独列一行，
+review diff / show --diff / approve 输出与 JSON（deletedFiles）都给；不在快照内且不会被删的
+文件（未跟踪手写文件、快照域之外的路径如 skills/<n>/**/instance/**）一律保留并列为
+skippedPruneFiles。删除清单是按当前线上算的：条目已过时（stale = 基线已落后于线上）时
+通过会被拒绝，删除只会在 --force 强过时发生，因此那一行写「该条目已过时，通过会被拒绝；
+若用 --force 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」。
+
+资产写入一律入队，没有直写逃生口（内容与线上无差异时不入队：剥掉审核字段后逐文件相同即可）；
+托管开启时 delete 子命令不可用。`)
+      break
+    case 'diff':
+      out(`ocean diff — 同一已通过资产在两个 git 版本（ref）之间的差异
+
+用法:
+  ocean diff <kind> <name> --from <ref> [--to <ref>] [--context N] [--json]
+
+参数:
+  <kind>               nodes | resources | agents | knowledges | skills | workflows
+  <name>               资产名（与 list / review 里一致，不带 .md）
+  --from <ref>         必填。起始版本：短 SHA / HEAD / HEAD~2 / tag
+  --to <ref>           目标版本（缺省 HEAD）
+  --context N          diff 上下文行数（默认 3，同时作用于文本与 --json 的 diff 字段）
+  --json               JSON 输出（{ success, from, to, files: [{ relPath, status, binary, adds, dels, diff }] }）
+  --root <path>        覆盖项目根目录
+
+与 ocean review diff 的区别（别混用）:
+  ocean review diff <type> <name> <timestamp>   审核队列里的**待审快照** vs 线上（还没通过的内容）
+  ocean diff <kind> <name> --from <ref>         **两个已通过版本之间**的差异（只读 git 历史，不看队列）
+
+语义:
+  - 只读 git 历史，不读工作区：未提交的改动不会出现在结果里
+  - 目录型资产（skills / workflows）逐文件比较，运行期目录 instance/ 不参与
+  - 一侧不存在的文件标 A（新增）/ D（删除）；二进制文件只标记 binary，不产 diff
+  - 文本先剥审核字段（reviewStatus / reviewedAt / reviewReason）再比：两条版本只差审核字段
+    不算内容差异（stderr 提示一行）；完全没有差异时输出「两个版本之间没有内容差异」
+  - 未开启托管 / ref 非法 / 资产在两个版本里都不存在 → 退出码非 0；
+    --json 下错误也是合法 JSON（{ success: false, error }）`)
+      break
     case 'config':
       out(`ocean config — 配置管理
 
@@ -723,7 +922,7 @@ flag:
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | task | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -782,6 +981,20 @@ async function main(): Promise<void> {
       case 'skill':
         handleSkill(root, args)
         break
+      case 'review':
+        if (!args.subcommand) {
+          printHelp('review')
+          break
+        }
+        handleReview(root, args)
+        break
+      case 'diff':
+        if (!args.subcommand) {
+          printHelp('diff')
+          break
+        }
+        handleAssetDiff(root, args)
+        break
       case 'task':
         if (!args.subcommand) {
           printHelp('task')
@@ -823,10 +1036,27 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
   switch (cmd) {
     // --- execution commands (ported from workflow.ts) ---
-    case 'list':
-      if (args.flags.json) printJson(listWorkflows(root).split('\n').filter(Boolean))
-      else printList(listWorkflows(root).split('\n').filter(Boolean), '工作流')
+    case 'list': {
+      // 草稿也是一条真实存在的工作流（create 后尚未 save）：线上列表 + 草稿的并集
+      const live = listWorkflows(root).split('\n').filter(Boolean)
+      const drafts = new Set(listDraftNames(root))
+      const names = [...new Set([...live, ...drafts])].sort()
+      // 旧单文件工作流不在列表里（只认文件夹结构），必须显式提示，否则用户以为资产丢了（P2-24）
+      const legacy = wfGraph.legacyWorkflowNames(root)
+      const legacyHint = legacy.length > 0
+        ? `检测到 ${legacy.length} 个旧单文件工作流（.ocean/workflows/*.md）: ${legacy.join(', ')}；运行 ocean workflow migrate-legacy 迁移`
+        : ''
+      // id 是工作流的稳定标识（来自 WORKFLOW.md frontmatter，旧文件退化为名字；仅草稿用草稿 id）
+      if (args.flags.json) {
+        // JSON 输出保持数组结构（脚本依赖），提示走 stderr
+        if (legacyHint) process.stderr.write(`提示: ${legacyHint}\n`)
+        printJson(names.map((name) => ({ name, draft: drafts.has(name), id: wfGraph.workflowId(root, name) })))
+      } else {
+        printList(names.map((name) => (drafts.has(name) ? `${name} *` : name)), '工作流')
+        if (legacyHint) rawOut(`\n提示: ${legacyHint}`)
+      }
       break
+    }
 
     case 'instance': {
       if (args.positional[0] === 'list') {
@@ -987,11 +1217,13 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
       break
     }
 
-    // --- design commands ---
+    // --- design commands（草稿 → save 两段式） ---
     case 'create': {
       const name = args.positional[0]
-      wfGraph.create(root, name)
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
+      const res = wfGraph.create(root, name, { description })
+      if (args.flags.json) printJson({ action: 'created', name: res.name, draft: res.draftPath, nodes: res.nodes, edges: res.edges })
+      else printAction('created', { name: res.name, draft: res.draftPath })
       break
     }
 
@@ -1077,10 +1309,79 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
     case 'generate': {
       const name = args.positional[0]
-      wfGraph.generate(root, name)
-      args.flags.json ? printJson({ action: 'generated', workflow: name }) : printAction('generated', { workflow: name })
+      const res = wfGraph.generate(root, name)
+      if (args.flags.json) printJson({ action: 'generated', name: res.name, draft: res.draftPath, nodes: res.nodes, edges: res.edges })
+      else printAction('generated', { name: res.name, draft: res.draftPath })
       break
     }
+
+    case 'save': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('save 需要指定工作流名称：ocean workflow save <name>')
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.save(root, name), 'saved')
+      break
+    }
+
+    case 'import': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('import 需要指定工作流名称：ocean workflow import <name> --graph-file <path>')
+      const graphFile = args.flags['graph-file']
+      if (typeof graphFile !== 'string') throw new UsageError('import 需要 --graph-file <path>（整张图的 JSON：{ nodes, edges }）')
+      const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.importWorkflow(root, name, graphFile, { description }), 'imported')
+      break
+    }
+
+    case 'discard': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('discard 需要指定工作流名称：ocean workflow discard <name>')
+      wfGraph.discard(root, name)
+      args.flags.json ? printJson({ action: 'discarded', name }) : printAction('discarded', { name })
+      break
+    }
+
+    case 'draft': {
+      const name = args.positional[0]
+      if (!name) throw new UsageError('draft 需要指定工作流名称：ocean workflow draft <name>')
+      const status = wfGraph.draftStatus(root, name)
+      if (args.flags.json) {
+        printJson(status)
+        break
+      }
+      printDataTable(['项', '值'], [
+        ['工作流', status.name],
+        ['草稿', status.hasDraft ? '是' : '否'],
+        ['节点数', status.hasDraft ? String(status.nodes) : '-'],
+        ['边数', status.hasDraft ? String(status.edges) : '-'],
+        ['baseCommit', status.baseCommit || '-'],
+        ['基线已前移', status.hasDraft ? (status.stale ? '是（草稿基于较早的通过版本）' : '否') : '-'],
+        ['更新时间', status.updatedAt || '-'],
+        ['草稿文件', status.draftPath],
+      ])
+      break
+    }
+    case 'migrate-legacy': {
+      // 结构性写盘：托管态下没有直写入口（先退出托管或迁移完再 init）
+      assertStructuralWritable(root, '迁移旧单文件工作流')
+      const res = wfGraph.migrateLegacyWorkflows(root)
+      if (args.flags.json) {
+        printJson(res)
+      } else {
+        if (res.migrated.length === 0 && res.failed.length === 0) rawOut('没有需要迁移的旧单文件工作流')
+        if (res.migrated.length > 0) {
+          printDataTable(['已迁移', 'flow.json'], res.migrated.map((m) => [m.name, m.flowJsonPath]))
+        }
+        if (res.failed.length > 0) {
+          printDataTable(['未迁移', '原因'], res.failed.map((f) => [f.name, f.reason]))
+        }
+      }
+      // 部分失败也算失败退出（成功项已完成，失败项原文件保留，可修复后重跑）
+      if (res.failed.length > 0) {
+        throw new Error(`有 ${res.failed.length} 个旧工作流未迁移（其余已完成），请按上表修复后重跑`)
+      }
+      break
+    }
+
     case 'doctor': {
       const name = args.positional[0]
       // 不传工作流名时 doctor 内部会在 path.join 处抛裸 TypeError（"The \"path\" argument
@@ -1093,6 +1394,7 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       wfGraph.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1101,6 +1403,7 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     case 'rename': {
       const oldName = args.positional[0]
       const newName = args.positional[1]
+      assertRenamable(root)
       wfGraph.rename(root, oldName, newName)
       args.flags.json ? printJson({ action: 'renamed', from: oldName, to: newName }) : printAction('renamed', { from: oldName, to: newName })
       break
@@ -1125,6 +1428,14 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
           const content = readContent(args.flags)
           wfGraph.createLocalNode(root, wfName, nodeName, content)
           args.flags.json ? printJson({ action: 'created', name: nodeName }) : printAction('created', { name: nodeName })
+          break
+        }
+        case 'update': {
+          const nodeName = args.positional[2] || ''
+          const content = readUpdateContent(args.flags, 'ocean workflow local-node update')
+          if (content === null) throw new UsageError('local-node update 需要正文：--content "..." 或 --content-file <path>')
+          wfGraph.updateLocalNode(root, wfName, nodeName, content)
+          args.flags.json ? printJson({ action: 'updated', name: nodeName }) : printAction('updated', { name: nodeName })
           break
         }
         case 'delete': {
@@ -1169,8 +1480,8 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
       const content = readContent(args.flags)
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      nodeCrud.create(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const res = nodeCrud.create(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'nodes', name, res, 'created')
       break
     }
     case 'update': {
@@ -1178,12 +1489,13 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
       const content = readUpdateContent(args.flags, 'ocean node update')
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      nodeCrud.update(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      const res = nodeCrud.update(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'nodes', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       nodeCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1256,7 +1568,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         throw new UsageError('创建知识必须通过 --content 传入正文（长内容可 --content "$(cat file.md)"），不支持 --content-file / stdin')
       }
       if (content.trimStart().startsWith('---')) {
-        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags/status 由系统自动生成')
+        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags 由系统自动生成')
       }
       const summary = typeof args.flags.summary === 'string' ? args.flags.summary : undefined
       if (!summary || summary.trim() === '') {
@@ -1267,8 +1579,8 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         throw new UsageError('创建知识时 --tags <tag1,tag2> 为必填参数，不可为空')
       }
       const tags = tagsStr.split(',').map(t => t.trim())
-      knowledgeCrud.create(root, relPath, content, { summary, tags })
-      args.flags.json ? printJson({ action: 'created', path: relPath }) : printAction('created', { path: relPath })
+      const res = knowledgeCrud.create(root, relPath, content, { summary, tags })
+      printWriteResult(args.flags.json === true, 'knowledges', relPath, res, 'created', 'path')
       break
     }
     case 'update': {
@@ -1282,7 +1594,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
       const contentFlag = typeof args.flags.content === 'string' ? args.flags.content : undefined
       const content = contentFlag !== undefined && contentFlag.trim() !== '' ? contentFlag : undefined
       if (content !== undefined && content.trimStart().startsWith('---')) {
-        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags/status 由系统自动生成')
+        throw new UsageError('知识正文开头不能包含 YAML frontmatter（检测到以 --- 开头）。请传入纯正文，name/summary/tags 由系统自动生成')
       }
       const summaryFlag = typeof args.flags.summary === 'string' ? args.flags.summary : undefined
       const summary = summaryFlag !== undefined && summaryFlag.trim() !== '' ? summaryFlag : undefined
@@ -1302,12 +1614,13 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
           throw e
         }
       }
-      knowledgeCrud.update(root, relPath, body, { summary, tags })
-      args.flags.json ? printJson({ action: 'updated', path: relPath }) : printAction('updated', { path: relPath })
+      const res = knowledgeCrud.update(root, relPath, body, { summary, tags })
+      printWriteResult(args.flags.json === true, 'knowledges', relPath, res, 'updated', 'path')
       break
     }
     case 'delete': {
       const relPath = args.positional[0]
+      assertDeletable(root)
       knowledgeCrud.del(root, relPath)
       args.flags.json ? printJson({ action: 'deleted', path: relPath }) : printAction('deleted', { path: relPath })
       break
@@ -1336,6 +1649,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         case 'create': {
           const name = args.positional[1]
           if (!name) throw new UsageError('用法: ocean knowledge domain create <name>')
+          assertDomainWritable(root)
           knowledgeCrud.createDomain(root, name)
           args.flags.json ? printJson({ action: 'created', domain: name }) : printAction('created', { domain: name })
           break
@@ -1353,6 +1667,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
           const oldName = args.positional[1]
           const newName = args.positional[2]
           if (!oldName || !newName) throw new UsageError('用法: ocean knowledge domain update <old> <new>')
+          assertDomainWritable(root)
           knowledgeCrud.updateDomain(root, oldName, newName)
           args.flags.json ? printJson({ action: 'updated', from: oldName, to: newName }) : printAction('updated', { from: oldName, to: newName })
           break
@@ -1371,7 +1686,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
       if (args.flags.json) {
         printJson(results)
       } else if (results.length === 0) {
-        rawOut('未找到匹配的已审核知识（仅检索 status=validated）')
+        rawOut('未找到匹配的知识')
       } else {
         const lines: string[] = []
         for (const r of results) {
@@ -1424,8 +1739,8 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
       const content = readContent(args.flags)
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      resourceCrud.create(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const res = resourceCrud.create(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'resources', name, res, 'created')
       break
     }
     case 'update': {
@@ -1433,12 +1748,13 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
       const content = readUpdateContent(args.flags, 'ocean resource update')
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      resourceCrud.update(root, name, content, { type, description })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      const res = resourceCrud.update(root, name, content, { type, description })
+      printWriteResult(args.flags.json === true, 'resources', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       resourceCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1517,7 +1833,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     case 'create': {
       const name = args.positional[0]
       const content = readContent(args.flags)
-      agentCrud.create(root, name, content, {
+      const res = agentCrud.create(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
         color: typeof args.flags.color === 'string' ? args.flags.color : undefined,
@@ -1526,13 +1842,13 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
         inheritProjectContext: args.flags['inherit-project-context'] === true,
         inheritSkills: args.flags['inherit-skills'] === true,
       })
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      printWriteResult(args.flags.json === true, 'agents', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean agent update')
-      agentCrud.update(root, name, content, {
+      const res = agentCrud.update(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
         color: typeof args.flags.color === 'string' ? args.flags.color : undefined,
@@ -1541,11 +1857,12 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
         inheritProjectContext: args.flags['inherit-project-context'] === true ? true : undefined,
         inheritSkills: args.flags['inherit-skills'] === true ? true : undefined,
       })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      printWriteResult(args.flags.json === true, 'agents', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       agentCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break
@@ -1579,20 +1896,21 @@ function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
       const name = args.positional[0]
       const content = readContent(args.flags)
       const description = args.flags.description as string
-      skillCrud.create(root, name, content, description)
-      args.flags.json ? printJson({ action: 'created', name }) : printAction('created', { name })
+      const res = skillCrud.create(root, name, content, description)
+      printWriteResult(args.flags.json === true, 'skills', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean skill update')
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      skillCrud.update(root, name, content, { description })
-      args.flags.json ? printJson({ action: 'updated', name }) : printAction('updated', { name })
+      const res = skillCrud.update(root, name, content, { description })
+      printWriteResult(args.flags.json === true, 'skills', name, res, 'updated')
       break
     }
     case 'delete': {
       const name = args.positional[0]
+      assertDeletable(root)
       skillCrud.del(root, name)
       args.flags.json ? printJson({ action: 'deleted', name }) : printAction('deleted', { name })
       break

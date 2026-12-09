@@ -3,14 +3,16 @@ import { useState, useEffect, useRef } from 'react'
 import { Type, Layers, MessageSquare, Eye, Edit3 } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
-import type { NodeDefinition } from '../../types'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
+import type { AssetSaveOutcome, NodeDefinition } from '../../types'
 
 type NodeType = 'process' | 'business'
 
 interface NodeModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (node: Omit<NodeDefinition, 'id' | 'createdAt' | 'updatedAt'>) => Promise<boolean>
+  onConfirm: (node: Omit<NodeDefinition, 'id' | 'createdAt' | 'updatedAt'>) => Promise<AssetSaveOutcome>
   mode: 'create' | 'edit'
   initialData?: NodeDefinition
   existingNames?: string[]
@@ -112,18 +114,23 @@ export const NodeModal: FC<NodeModalProps> = ({
     setInvalidFields(new Set())
 
     // 提交
-    const success = await onConfirm({
+    const outcome = await onConfirm({
       name: name.trim(),
       type: nodeType,
       description: description.trim(),
       content: content.trim(),
     })
 
-    if (success) {
-      addToast(mode === 'create' ? '节点创建成功' : '节点更新成功', 'success')
+    if (outcome.success) {
+      // 托管开启时内容只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功；
+      // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '节点创建成功' : '节点更新成功', 'success')
+      }
       handleClose(true)
     } else {
-      addToast(mode === 'create' ? '节点创建失败，请重试' : '节点更新失败，请重试', 'error')
+      // 后端原文优先（例如入队基线被脏改动拦住的具体文件清单），异常时才用兜底文案
+      addToast(outcome.error || (mode === 'create' ? '节点创建失败，请重试' : '节点更新失败，请重试'), 'error')
     }
   }
 
