@@ -30,7 +30,7 @@ vi.mock('react-diff-viewer-continued', async () => {
 
 import { ReviewSidebar } from './ReviewSidebar'
 import { ReviewCard, ReviewCommitCard } from './ReviewCard'
-import { BinaryFilesNote, DeleteFilesNote, DIFF_SPLIT_MIN_WIDTH, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView, shouldUseSplitView } from './ReviewDetailModal'
+import { BinaryFilesNote, DeleteFilesNote, DIFF_SPLIT_MIN_WIDTH, FileListNote, KeptFilesNote, ReviewDetailModal, ReviewFileDiffView, shouldUseSplitView } from './ReviewDetailModal'
 import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
@@ -101,8 +101,23 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(detail).not.toMatch(/flex-1 min-h-0 flex flex-col select-text overflow-hidden/)
   })
 
-  it('基线已过时（stale）：卡片与详情都标「已过时」并给原因（不是静默禁用通过）', () => {
-    const staleEntry = { ...entry, stale: true }
+  // owner 反馈（第二轮）：body 可滚不能当解法——“能滚到”不等于“一打开就看得见 diff”。
+  // 详情弹窗改为请求 min(视口高 - 80, 760)：SSR 桩视口 1200×800 → 720px（size="xl" 档位是 600）。
+  it('审核详情弹窗请求更大初始高度（min(视口-80, 760)），其它弹窗档位不变', () => {
+    const detail = renderToString(createElement(ReviewDetailModal, {
+      isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
+    }))
+    // 800 - 80 = 720，且小于 760 上限
+    expect(detail).toContain('height:720px')
+    // 没改 size 档位，也没打开 autoHeight（autoHeight 会改 body overflow 语义）
+    const reject = renderToString(createElement(ReviewRejectModal, {
+      isOpen: true, onClose: () => {}, onConfirm: () => {},
+    }))
+    expect(reject).toContain('height:280px')
+    expect(reject).not.toContain('height:720px')
+  })
+
+  it('基线已过时（stale）：卡片与详情都标「已过时」并给原因（不是静默禁用通过）', () => {    const staleEntry = { ...entry, stale: true }
     const card = renderToString(createElement(ReviewCard, { entry: staleEntry }))
     expect(card).toContain('已过时')
     expect(card).toContain('待审核')
@@ -118,19 +133,23 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(detail).toContain('通过')
   })
 
-  it('二进制文件提示：标出「不参与 diff」并列出路径（P1-1）', () => {
-    const note = renderToString(createElement(BinaryFilesNote, { files: ['logo.png', 'docs/manual.pdf'] }))
-    expect(note).toContain('二进制文件（不参与 diff）')
-    expect(note).toContain('logo.png')
-    expect(note).toContain('docs/manual.pdf')
+  it('二进制文件提示：标出「不参与 diff」，折叠只露首个文件名，展开后列全（P1-1）', () => {
+    const collapsed = renderToString(createElement(BinaryFilesNote, { files: ['logo.png', 'docs/manual.pdf'] }))
+    expect(collapsed).toContain('二进制文件（不参与 diff）')
+    expect(collapsed).toContain('logo.png')
+    expect(collapsed).toContain('等 2 个')
+    expect(collapsed).toContain('展开')
+    expect(collapsed).toContain('aria-expanded="false"')
     // 没有二进制文件时不渲染占位
     expect(renderToString(createElement(BinaryFilesNote, { files: [] }))).toBe('')
   })
 
-  it('未跟踪文件提示：说明「通过时保留（不删除）」并列出路径', () => {
+  it('未跟踪文件提示：说明「通过时保留（不删除）」并给出路径（单文件直接显示）', () => {
     const note = renderToString(createElement(KeptFilesNote, { files: ['nodes/遗留.md'] }))
     expect(note).toContain('通过时保留（不删除）')
     expect(note).toContain('nodes/遗留.md')
+    // 单个文件没有可展开的内容，不渲染「展开」按钮
+    expect(note).not.toContain('展开')
     expect(renderToString(createElement(KeptFilesNote, { files: [] }))).toBe('')
   })
 
@@ -141,6 +160,21 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(note).toContain('nodes/孤儿.md')
     // 没有删除时不渲染占位
     expect(renderToString(createElement(DeleteFilesNote, { files: [] }))).toBe('')
+  })
+
+  // 提示块单行摘要（弹窗高度有限，多块提示会把 diff 挤没）：折叠只看一行，展开必须能看全。
+  it('提示块折叠/展开：多文件折叠为一行摘要，展开后完整清单都不少', () => {
+    const files = ['instance/run.json', 'references/r.md', 'scripts/c.mjs']
+    const collapsed = renderToString(createElement(FileListNote, { tone: 'neutral', summary: '3 个文件不在快照内：', files }))
+    expect(collapsed).toContain('展开')
+    expect(collapsed).toContain('instance/run.json')
+    expect(collapsed).toContain('等 3 个')
+    for (const f of files.slice(1)) expect(collapsed).not.toContain(f)
+
+    const expanded = renderToString(createElement(FileListNote, { tone: 'neutral', summary: '3 个文件不在快照内：', files, defaultExpanded: true }))
+    expect(expanded).toContain('收起')
+    expect(expanded).toContain('aria-expanded="true"')
+    for (const f of files) expect(expanded).toContain(f)
   })
 
   it('审核 diff 输入不含审核字段（与 CLI 共用 stripReviewFields）', () => {

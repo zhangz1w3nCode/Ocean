@@ -27,20 +27,82 @@ const kindTone: Record<AssetKind, string> = {
   workflows: 'bg-indigo-50 text-indigo-600',
 }
 
+/**
+ * 文件清单提示块的统一形状：默认**单行摘要**（标题 + 数量 + 首个文件名 + 「展开」）。
+ * 弹窗 body 高度有限，多条提示块把 diff 挤到看不见了（1280×800 实测只剩 118px），
+ * 这四项改为一句话一行；展开后才是完整清单（内容不被藏起来，只是默认收起）。
+ */
+type NoteTone = 'neutral' | 'warning'
+
+const noteToneStyles: Record<NoteTone, { box: string; title: string; file: string }> = {
+  neutral: {
+    box: 'border-gray-100 bg-gray-50',
+    title: 'text-macos-text-secondary',
+    file: 'text-macos-text-tertiary',
+  },
+  warning: {
+    box: 'border-orange-100 bg-orange-50',
+    title: 'text-orange-700',
+    file: 'text-orange-700',
+  },
+}
+
+/** 单行摘要 + 可展开清单（折叠时只露出首个文件名）。defaultExpanded 供单测渲染展开态。 */
+export const FileListNote: FC<{
+  tone: NoteTone
+  summary: string
+  files: string[]
+  defaultExpanded?: boolean
+}> = ({ tone, summary, files, defaultExpanded = false }) => {
+  const [expanded, setExpanded] = useState(defaultExpanded)
+  if (files.length === 0) return null
+  const toneStyles = noteToneStyles[tone]
+  const multi = files.length > 1
+  return (
+    <div className={`mb-1.5 rounded-lg border px-2.5 py-1.5 ${toneStyles.box}`}>
+      <div className="flex items-center gap-2 min-w-0 leading-4">
+        <span className={`text-xs font-medium whitespace-nowrap shrink-0 ${toneStyles.title}`}>
+          {summary}
+        </span>
+        {/* 折叠态：只列首个文件名（过长则截断），一行高度 */}
+        {!expanded && (
+          <span className={`flex-1 min-w-0 truncate text-xs font-mono ${toneStyles.file}`}>
+            {multi ? `${files[0]} 等 ${files.length} 个` : files[0]}
+          </span>
+        )}
+        {expanded && <span className="flex-1" />}
+        {multi && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className={`shrink-0 text-xs underline decoration-dotted underline-offset-2 ${toneStyles.file}`}
+          >
+            {expanded ? '收起' : '展开'}
+          </button>
+        )}
+      </div>
+      {/* 展开态：完整清单（不截断，过长换行） */}
+      {expanded && (
+        <div className={`mt-1 flex flex-col gap-0.5 text-xs font-mono break-all ${toneStyles.file}`}>
+          {files.map((p) => (
+            <span key={p}>{p}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** 二进制文件提示：不进快照、不参与 diff，通过时也不会被改写或删除 */
 export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
   if (files.length === 0) return null
   return (
-    <div className="mb-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
-      <div className="text-xs font-medium text-macos-text-secondary mb-1">
-        二进制文件（不参与 diff）
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {files.map((p) => (
-          <span key={p} className="text-xs text-macos-text-tertiary font-mono">{p}</span>
-        ))}
-      </div>
-    </div>
+    <FileListNote
+      tone="neutral"
+      summary="二进制文件（不参与 diff）"
+      files={files}
+    />
   )
 }
 
@@ -48,12 +110,11 @@ export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
 export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
   if (files.length === 0) return null
   return (
-    <div className="mb-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
-      <span className="text-xs text-macos-text-secondary">
-        {`${files.length} 个文件不在快照内，通过时保留（不删除）：`}
-      </span>
-      <span className="text-xs text-macos-text-tertiary font-mono">{files.join('、')}</span>
-    </div>
+    <FileListNote
+      tone="neutral"
+      summary={`${files.length} 个文件不在快照内，通过时保留（不删除）：`}
+      files={files}
+    />
   )
 }
 
@@ -64,16 +125,11 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
 export const DeleteFilesNote: FC<{ files: string[] }> = ({ files }) => {
   if (files.length === 0) return null
   return (
-    <div className="mb-3 rounded-lg border border-orange-100 bg-orange-50 px-3 py-2">
-      <div className="text-xs font-medium text-orange-700 mb-1">
-        {`本次通过会删除 ${files.length} 个文件（已跟踪、不在快照内）`}
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {files.map((p) => (
-          <span key={p} className="text-xs text-orange-700 font-mono">{p}</span>
-        ))}
-      </div>
-    </div>
+    <FileListNote
+      tone="warning"
+      summary={`本次通过会删除 ${files.length} 个文件（已跟踪、不在快照内）：`}
+      files={files}
+    />
   )
 }
 
@@ -196,6 +252,12 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       onClose={onClose}
       title=""
       size="xl"
+      // 审核详情需要看足量 diff：不再用 size="xl" 的 600px 档位，改为 min(视口高 - 80, 760)。
+      // 1280×800 下 = 720（body 从 432 → 592），四类提示块全齐时 diff 仍有 ≥240px；
+      // 用户手动拖过/最大化过的高度优先，其它弹窗行为不变。（80 而非 96：实测 96 时最挤场景
+      // diff 卡片只有 235px，差 5px 不到 240 的目标，而 80 上下各留 40px 仍不贴屏幕边）
+      initialMaxHeight={760}
+      initialViewportGap={80}
       bodyScroll
       footer={
         <div className="flex justify-between">
@@ -245,7 +307,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
           （二进制 / 已过时 / 保留 / 删除）多起来时，固定高度的 diff 会把 body 撑破，
           下沿被直接裁掉。bodyScroll 让 body 自己可滚（先让 diff 收缩到 min-h-[120px]，
           极端情况下仍放不下就整块滚动），不允许出现被切掉的下沿。 */}
-      <div className="flex items-center gap-4 pb-4 mb-4 border-b border-gray-100">
+      <div className="flex items-center gap-4 pb-3 mb-3 border-b border-gray-100">
         <div className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 bg-amber-50">
           <FileText size={28} className="text-amber-500" />
         </div>
@@ -297,11 +359,10 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       {/* 二进制文件：不进快照、不参与 diff，通过时也不会被改写或删除 */}
       <BinaryFilesNote files={binaryFiles} />
 
-      {/* 基线已落后：给出原因，不把「点了没反应」当交互 */}
+      {/* 基线已落后：给出原因，不把「点了没反应」当交互。文案压到两行以内（原来三行左右，白吃 diff 的高度） */}
       {entry.stale && (
-        <div className="mb-3 rounded-lg border border-orange-100 bg-orange-50 px-3 py-2 text-xs text-orange-700">
-          该快照入队早于线上最近一次通过，现在通过会被拒绝：它会把线上内容回退到旧版本。
-          请基于最新线上内容重新编辑后再提交审核。
+        <div className="mb-1 rounded-lg border border-orange-100 bg-orange-50 px-2.5 py-1.5 text-xs leading-4 text-orange-700">
+          已过时：通过会被拒绝（会把线上内容回退到旧版本），请基于最新线上内容重新编辑后再提交。
         </div>
       )}
 

@@ -17,6 +17,14 @@ interface ModalProps {
   autoHeight?: boolean
   /** 内容区自身可纵向滚动（定高弹窗用）：内容高于 body 时滚动，而不是被 overflow-hidden 裁掉 */
   bodyScroll?: boolean
+  /**
+   * 该弹窗请求的初始高度上限（px）。给出后初始高度 = min(视口高度 - initialViewportGap, 该值)，
+   * 而不是 size 档位高度。不传则完全沿用 size 档位（其它弹窗零影响）。
+   * 只影响「没有用户手动调整过尺寸」的情况：用户拖拽 resize 或双击最大化过的高度优先，不被覆盖。
+   */
+  initialMaxHeight?: number
+  /** 请求初始高度时与视口上下各留出的合计边距（px，默认 96）；只有给 initialMaxHeight 时生效 */
+  initialViewportGap?: number
 }
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -79,37 +87,48 @@ export const Modal: FC<ModalProps> = ({
   persistLayout = true,
   autoHeight = false,
   bodyScroll = false,
+  initialMaxHeight,
+  initialViewportGap,
 }) => {
   const _layoutKey = layoutKey || title
   const shouldPersist = persistLayout !== false
-  const [position, setPosition] = useState(() => {
+  const hasPreferredHeight = typeof initialMaxHeight === 'number' && initialMaxHeight > 0
+
+  // 初始高度：给了 initialMaxHeight 的弹窗按 min(视口 - 边距, 上限) 取，确保开窗即有足够内容高度；
+  // 没给的弹窗保持原来的 size 档位公式（行为一字未变）
+  const defaultHeight = (viewportHeight: number): number => {
+    if (!hasPreferredHeight) return Math.min(sizeHeights[size], Math.round(viewportHeight * 0.7))
+    const usable = viewportHeight - (initialViewportGap ?? 96)
+    return Math.max(MIN_HEIGHT, Math.min(initialMaxHeight as number, usable))
+  }
+
+  // 打开弹窗时的初始位置与尺寸。
+  // 持久化布局（persistLayout）仍然生效，但**用户手动调整过高度**（resize / 双击最大化）时优先用
+  // 用户的高度；只有「声明了初始高度偏好、且用户没手动调过」的弹窗才会按当前视口重算高度，
+  // 避免 1280×800 上第二次打开又缩回 560px。
+  const initialLayout = () => {
     const pl = shouldPersist ? persistedLayoutMap.get(_layoutKey) : undefined
-    if (pl) return pl.pos
+    const userDimPinned = userAdjustedHeights.has(_layoutKey)
+    if (pl && (!hasPreferredHeight || userDimPinned)) return { pos: pl.pos, dim: pl.dim }
     const w = shouldPersist
       ? Math.min(sizeWidths[size], window.innerWidth - 32)
       : Math.max(360, Math.min(500, Math.round(window.innerWidth * 0.35)))
     const h = shouldPersist
-      ? Math.min(sizeHeights[size], Math.round(window.innerHeight * 0.7))
+      ? defaultHeight(window.innerHeight)
       : Math.max(250, Math.min(400, Math.round(window.innerHeight * 0.32)))
-    // 自适应高度的实际高度未知，顶部对齐避免内容高于估算值时溢出屏幕底部
-    const y = autoHeight ? 40 : Math.max(16, Math.round((window.innerHeight - h) / 2))
+    // 自适应高度的实际高度未知，顶部对齐避免内容高于估算值时溢出屏幕底部；
+    // 用户此前只拖动过位置（没 resize）时保留其横向位移，但把纵向夹回视口内
+    const y = pl
+      ? Math.min(Math.max(40, pl.pos.y), Math.max(40, window.innerHeight - h - 16))
+      : autoHeight ? 40 : Math.max(16, Math.round((window.innerHeight - h) / 2))
     return {
-      x: Math.max(16, Math.round((window.innerWidth - w) / 2)),
-      y,
+      pos: { x: pl ? pl.pos.x : Math.max(16, Math.round((window.innerWidth - w) / 2)), y },
+      dim: { width: w, height: h },
     }
-  })
-  const [dimensions, setDimensions] = useState(() => {
-    const pl = shouldPersist ? persistedLayoutMap.get(_layoutKey) : undefined
-    if (pl) return pl.dim
-    return {
-      width: shouldPersist
-        ? Math.min(sizeWidths[size], window.innerWidth - 32)
-        : Math.max(360, Math.min(500, Math.round(window.innerWidth * 0.35))),
-      height: shouldPersist
-        ? Math.min(sizeHeights[size], Math.round(window.innerHeight * 0.7))
-        : Math.max(250, Math.min(400, Math.round(window.innerHeight * 0.32))),
-    }
-  })
+  }
+
+  const [position, setPosition] = useState(() => initialLayout().pos)
+  const [dimensions, setDimensions] = useState(() => initialLayout().dim)
   const [isDragging, setIsDragging] = useState(false)
   const [isResizing, setIsResizing] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
@@ -169,26 +188,11 @@ export const Modal: FC<ModalProps> = ({
   // 打开弹窗：继承上次持久化的布局（预览↔编辑切换时保持位置与缩放），否则居中
   useLayoutEffect(() => {
     if (isOpen) {
-      const pl = shouldPersist ? persistedLayoutMap.get(_layoutKey) : undefined
-      if (pl) {
-        setDimensions(pl.dim)
-        setPosition(pl.pos)
-      } else {
-        const w = shouldPersist
-          ? Math.min(sizeWidths[size], window.innerWidth - 32)
-          : Math.max(360, Math.min(500, Math.round(window.innerWidth * 0.35)))
-        const h = shouldPersist
-          ? Math.min(sizeHeights[size], Math.round(window.innerHeight * 0.7))
-          : Math.max(250, Math.min(400, Math.round(window.innerHeight * 0.32)))
-        setDimensions({ width: w, height: h })
-        // 自适应高度的实际高度未知，顶部对齐避免内容高于估算值时溢出屏幕底部
-        const y = autoHeight ? 40 : Math.max(16, Math.round((window.innerHeight - h) / 2))
-        setPosition({
-          x: Math.max(16, Math.round((window.innerWidth - w) / 2)),
-          y,
-        })
-      }
+      const next = initialLayout()
+      setDimensions(next.dim)
+      setPosition(next.pos)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, shouldPersist, _layoutKey, size])
 
   // 持久化当前布局（含全屏状态），供预览↔编辑切换时继承
