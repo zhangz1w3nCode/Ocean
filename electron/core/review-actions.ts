@@ -67,6 +67,9 @@ function baseRefLabel(ref: string): string {
  *
  * 只比对「该资产在 HEAD 里的标识」（单文件 blob、目录型 tree），而不是整个 commit：
  * 其它资产、INDEX.md 重算导致的 HEAD 前进不应该秒杀一条本来正确的快照。
+ *
+ * 三处共用这一份判定，口径必须一致：审核通过时的拦截（approveEntry）、单条详情（getEntryDetail
+ * 的 stale）、审核列表批量标注（review-queue 的 markStale）。
  */
 function checkBaseRef(
   root: string,
@@ -332,6 +335,8 @@ function collectLiveKnowledgeEntries(root: string): Array<{ name: string; catego
 // 它们不进快照、不参与 diff，也不会在通过时被改写（P1-1）。
 // deletedFiles：快照之外、git 已跟踪的线上文本文件——**通过就会被删掉**。审核页必须在点「通过」之前
 // 把它们列出来（P1-T3-1：删除可以发生，但不能静默）。
+// 注意：这里的「会删」是按当前线上算出的假设结果。条目 stale（基线已落后）时现在通过会被拒绝，
+// 删除只在 --force 强过时发生 —— 所以本函数一并给出 stale，调用方不得把「会删」当成「点通过就删」。
 // skippedPruneFiles：快照之外的线上文本文件里「不会被删」的部分（未跟踪的手写文件，
 // 与快照域之外的路径如 skills/<n>/…/instance/…）——通过时保留，审核页用一行说明告知用户。
 export function getEntryDetail(
@@ -346,11 +351,16 @@ export function getEntryDetail(
   binaryFiles?: string[]
   deletedFiles?: string[]
   skippedPruneFiles?: string[]
+  // 快照基线已落后于线上（与通过时的拦截同一份判定，也与 review list --json 的 stale 同源）：
+  // true 时该条目现在通过会被拒绝，deletedFiles 只在 --force 强过时才会真的发生
+  stale: boolean
 } {
   const norm = normalizeAssetName(name)
-  if (!norm) return { success: false, error: `非法资产名: ${name}` }
+  // 失败分支的 stale 恒为 false：读不到条目时不给「已过时」结论（与 review-queue 的 markStale
+  // 同一取舍：读不到就不误报，真正的拦截在通过时）
+  if (!norm) return { success: false, error: `非法资产名: ${name}`, stale: false }
   const entry = readEntry(root, kind, norm, ts)
-  if (!entry) return { success: false, error: '待审条目不存在' }
+  if (!entry) return { success: false, error: '待审条目不存在', stale: false }
 
   const liveBase = liveAssetBaseDir(root, kind, norm)
   const snapshotRelPaths = new Set(entry.files.map((f) => f.relPath))
@@ -371,8 +381,12 @@ export function getEntryDetail(
     ? classifyLiveFilesOutsideSnapshot(root, kind, liveBase, snapshotRelPaths, `${kind}/${norm}`)
     : { deletable: [] as string[], preserved: [] as string[] }
 
+  // 删除清单是按当前线上算的；这条快照能不能通过是另一件事（基线闸）
+  const stale = checkBaseRef(root, entry).stale
+
   return {
     success: true,
+    stale,
     files,
     binaryFiles: listBinaryLiveFiles(kind, liveBase, snapshotRelPaths),
     ...(outside.deletable.length > 0 ? { deletedFiles: outside.deletable } : {}),
@@ -390,6 +404,9 @@ export interface ReviewEntryDiffResult {
   files: ReviewEntryDiffFile[]
   // 本次通过会从线上删除的文件（集合差异，diff 正文表达不出来）：与审核详情同一份判定
   deletedFiles?: string[]
+  // 该条目基线已落后于线上（与通过时的拦截、review list 的 stale 同一份判定）：
+  // true 时通过会被拒绝，deletedFiles 只描述「--force 强过会发生什么」，文本输出必须带上限定语
+  stale: boolean
 }
 
 // 待审快照 vs 线上已通过版本的逐文件 diff（CLI `ocean review diff` / `show --diff` 的数据源）。
@@ -402,7 +419,7 @@ export function reviewEntryDiff(
   opts?: { context?: number },
 ): ReviewEntryDiffResult {
   const detail = getEntryDetail(root, kind, name, ts)
-  if (!detail.success) return { success: false, error: detail.error, files: [] }
+  if (!detail.success) return { success: false, error: detail.error, files: [], stale: false }
   const res = diffReviewFiles(
     (detail.files ?? []).map((file) => ({
       relPath: file.path,
@@ -414,6 +431,7 @@ export function reviewEntryDiff(
   )
   return {
     success: true,
+    stale: detail.stale,
     files: res.files,
     ...(res.note ? { note: res.note } : {}),
     ...(detail.deletedFiles && detail.deletedFiles.length > 0 ? { deletedFiles: detail.deletedFiles } : {}),

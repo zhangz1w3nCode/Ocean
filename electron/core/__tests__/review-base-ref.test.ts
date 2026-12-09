@@ -4,7 +4,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { ABSENT_ASSET_REF, headAssetRef, headAssetRefs, initReviewGit } from '../review-git'
 import { enqueue, listQueue, readEntry } from '../review-queue'
-import { approveEntry } from '../review-actions'
+import { approveEntry, getEntryDetail, reviewEntryDiff } from '../review-actions'
+import { deletedFilesSummary } from '../review-text'
 import { saveAsset } from '../asset-write'
 
 /**
@@ -200,6 +201,92 @@ describe('P1 越序通过：先过新快照、再过旧快照必须被拒', () =
     // b 的提交让 HEAD 前进，但 a 的 blob 没变 → a 的快照仍然可以正常通过
     expect(approveEntry(root, 'nodes', 'a', ta).success).toBe(true)
     expect(liveNode(root, 'a')).toContain('a2')
+  })
+})
+
+describe('详情里的删除清单必须与 stale 对齐（过时的条目不是「通过就删」）', () => {
+  /**
+   * 场景（与真实 CLI 复现一致）：
+   * 1. 线上 v1（只有 SKILL.md）
+   * 2. tOld：SKILL.md 改一版（不加文件）
+   * 3. tNew：SKILL.md 再改一版 + 新增 scripts/extra.md
+   * 4. 通过 tNew（后入队的先过）→ 线上多了 scripts/extra.md，tOld 成为 stale
+   * 5. tOld 的删除清单里仍会出现 scripts/extra.md（按当前线上算的），
+   *    但它现在通过会被基线闸拒绝：删除只可能发生在 --force 强过时，文案必须带这个限定语
+   */
+  const seedSkill = (root: string): void => {
+    const dir = path.join(root, '.ocean', 'skills', 'demo')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: demo\n---\n\nv1\n', 'utf-8')
+  }
+
+  it('stale 条目的 detail.stale=true，删除清单只描述「--force 强过才会删」', () => {
+    const root = tmpRoot()
+    seedSkill(root)
+    expect(initReviewGit(root).success).toBe(true)
+
+    // 用 enqueue 直入队（不用 saveAsset）：saveAsset 会把线上现有文件合并进快照，
+    // 这里要的正是「快照里没有那份文件」精确控制
+    const tOld = enqueue(root, {
+      kind: 'skills',
+      name: 'demo',
+      files: [{ relPath: 'SKILL.md', content: '---\nname: demo\n---\n\nv2\n' }],
+    }).timestamp!
+    const tNew = enqueue(root, {
+      kind: 'skills',
+      name: 'demo',
+      files: [
+        { relPath: 'SKILL.md', content: '---\nname: demo\n---\n\nv3\n' },
+        { relPath: 'scripts/extra.md', content: '# extra\n' },
+      ],
+    }).timestamp!
+    expect(approveEntry(root, 'skills', 'demo', tNew).success).toBe(true)
+
+    const detail = getEntryDetail(root, 'skills', 'demo', tOld)
+    expect(detail.stale).toBe(true)
+    // 删除清单口径不变（仍基于当前线上）：scripts/extra.md 已跟踪、不在 tOld 快照内
+    expect(detail.deletedFiles).toEqual(['scripts/extra.md'])
+    // 这条快照现在真的过不去（提示不能暗示「点通过就会删」）
+    expect(approveEntry(root, 'skills', 'demo', tOld).success).toBe(false)
+
+    // 文案：同一句常量给 CLI 与桌面用，stale 时必须带 --force 限定语
+    const staleNote = deletedFilesSummary(detail.deletedFiles!.length, detail.stale)
+    expect(staleNote).toContain('已过时')
+    expect(staleNote).toContain('通过会被拒绝')
+    expect(staleNote).toContain('--force')
+    expect(staleNote).toContain('将删除 1 个文件')
+    // 不能出现「本次通过会删除」这种无条件断言
+    expect(staleNote).not.toContain('本次通过会删除')
+
+    // diff 结果与详情同一份判定（CLI 文本输出依赖它）
+    expect(reviewEntryDiff(root, 'skills', 'demo', tOld).stale).toBe(true)
+  })
+
+  it('非 stale 条目：stale=false，文案逐字保持原样', () => {
+    const root = tmpRoot()
+    seedSkill(root)
+    const dir = path.join(root, '.ocean', 'skills', 'demo')
+    fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'scripts', 'orphan.md'), '# orphan\n', 'utf-8')
+    // 基线提交把 SKILL.md + scripts/orphan.md 一起纳入跟踪
+    expect(initReviewGit(root).success).toBe(true)
+
+    // enqueue（而不是 saveAsset）：快照只含 SKILL.md，orphan.md 才是「作者在草稿里删掉的文件」
+    const ts = enqueue(root, {
+      kind: 'skills',
+      name: 'demo',
+      files: [{ relPath: 'SKILL.md', content: '---\nname: demo\n---\n\nv9\n' }],
+    }).timestamp!
+
+    const detail = getEntryDetail(root, 'skills', 'demo', ts)
+    expect(detail.stale).toBe(false)
+    // scripts/orphan.md 已跟踪、不在快照内 → 通过时确实会删
+    expect(detail.deletedFiles).toEqual(['scripts/orphan.md'])
+    expect(reviewEntryDiff(root, 'skills', 'demo', ts).stale).toBe(false)
+
+    // 文案与改动前逐字一致
+    expect(deletedFilesSummary(detail.deletedFiles!.length, detail.stale))
+      .toBe('本次通过会删除 1 个文件（已跟踪、不在快照内）')
   })
 })
 

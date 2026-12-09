@@ -27,8 +27,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean review init\` | 开启托管：\`git init\` + 白名单 \`.gitignore\` + 现有资产基线提交 |
 | \`ocean review branch <name>\` | 切换托管分支（不存在则新建，历史保留，不重建仓库） |
 | \`ocean review list [--status pending\\|approved\\|rejected] [--type <kind>] [--json]\` | 待审/已拒绝读队列，已通过读 git log |
-| \`ocean review show <type> <name> <timestamp> [--diff] [--json]\` | 查看某条待审的文件与主文件内容；\`--diff\` 追加与线上已通过版本的逐文件对比（与 \`review diff\` 同一份输出，\`--json\` 时 diff 作为 JSON 字段） |
-| \`ocean review diff <type> <name> <timestamp> [--context N] [--json]\` | 待审快照 vs 线上已通过版本的逐文件 unified diff（\`@@\` 分块，context 默认 3）；\`--json\` 输出 \`{ success, files: [{ relPath, binary, adds, dels, diff }], note?, deletedFiles? }\` |
+| \`ocean review show <type> <name> <timestamp> [--diff] [--json]\` | 查看某条待审的文件与主文件内容；\`--diff\` 追加与线上已通过版本的逐文件对比（与 \`review diff\` 同一份输出，\`--json\` 时 diff 作为 JSON 字段）；\`--json\` 必带 \`stale\` / \`deletedFiles\` / \`skippedPruneFiles\`（无内容时为空数组） |
+| \`ocean review diff <type> <name> <timestamp> [--context N] [--json]\` | 待审快照 vs 线上已通过版本的逐文件 unified diff（\`@@\` 分块，context 默认 3）；\`--json\` 输出 \`{ success, stale, files: [{ relPath, binary, adds, dels, diff }], note?, deletedFiles? }\` |
 | \`ocean review approve <type> <name> <timestamp> [--message <text>] [--force]\` | 落盘 + 一条提交 + 删队列快照；默认拒绝两类拦截：（a）用旧快照覆盖更新的待审（b）**快照基线已落后于线上**（入队后线上又被通过过）；\`--force\` 放行，并在输出里列出实际放过的项 |
 | \`ocean review reject <type> <name> <timestamp> --reason <text>\` | 原因必填；只改队列快照（\`reviewStatus: rejected\`），不动线上与 git |
 
@@ -39,7 +39,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 - 同资产可有多条待审，按时间戳排队逐条通过；**后通过的快照会覆盖先通过的**（越序通过默认被拦，需 \`--force\`）
 - \`review diff\` / \`review show --diff\` 的 diff 口径：比较时**只剥离审核字段**（\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`），\`description\` / \`tags\` 等真实元信息变更仍可见（剥过时 stderr 提示一行）；二进制文件只标记不产 diff；线上没有该文件（新建资产）按空内容对比；无可见差异时输出「无内容变化（仅审核字段变化）」，多文件资产按 \`=== <relPath> ===\` 分节
 - **通过即删除的文件必须可见**：目录型资产里「不在快照内但已跟踪」的线上文件（= 作者在草稿里删掉的）仍会随通过删除，但审核详情、\`review show --diff\` / \`review diff\`、\`review approve\` 都会在事前/事后列出（JSON 字段 \`deletedFiles\`）；不在快照内且不会被删的文件（git 未跟踪的手写文件、快照域之外的路径如 \`skills/<name>/**/instance/**\`）一律保留，并在详情里说明（JSON 字段 \`skippedPruneFiles\`）
-- \`review list --json\` 的每条带 \`stale\`：入队时的线上基线（\`baseRef\`）与当前 HEAD 不一致时为 \`true\`（列表/详情标「已过时」，通过会被拒绝，除非 \`--force\`）；\`review approve --json\` 额外带 \`deletedFiles\` / \`skippedPruneFiles\`，以及 \`--force\` 生效时的 \`forced: true\` 与 \`forcedOverrides\`（实际放过的拦截项，如「同资产存在更新的待审快照 …」与「快照基线已落后于线上」）
+- **删除清单是按当前线上算的，不等于「点通过就会删」**：条目 \`stale\`（基线已落后）时通过会被后端拒绝，删除只会在 \`--force\` 强过时发生——此时文本提示是「该条目已过时，通过会被拒绝；若用 \`--force\` 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」；能正常通过的条目仍是「本次通过会删除 N 个文件」
+- \`review list --json\` 的每条带 \`stale\`：入队时的线上基线（\`baseRef\`）与当前 HEAD 不一致时为 \`true\`（列表/详情标「已过时」，通过会被拒绝，除非 \`--force\`）；\`review show --json\` / \`review diff --json\` 同样带 \`stale\`（同一份判定），\`review approve --json\` 额外带 \`deletedFiles\` / \`skippedPruneFiles\`，以及 \`--force\` 生效时的 \`forced: true\` 与 \`forcedOverrides\`（实际放过的拦截项，如「同资产存在更新的待审快照 …」与「快照基线已落后于线上」）
 
 ### 版本对比（diff）：只看已通过版本，与审核队列无关
 

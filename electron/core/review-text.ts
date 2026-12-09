@@ -20,6 +20,19 @@ export const REVIEW_FIELDS_NOTE = '已忽略审核字段（reviewStatus / review
 const REVIEW_FIELD_LINE_RE = new RegExp(`^(?:${REVIEW_FIELDS.join('|')})\\s*:`)
 
 /**
+ * 「通过会删除这些文件」的提示文案（CLI 文本与桌面提示块共用这一句，不搞两套口径）。
+ *
+ * 为什么必须区分 stale：删除清单是按**当前线上**算出来的（快照之外、已跟踪的文本文件），
+ * 但基线已过时的条目连通过都过不了（后端基线闸直接拒绝），它的删除只可能在 `--force` 强过时发生。
+ * 用同一句「本次通过会删除」就是在暗示「点通过就会删」，与事实相反。
+ */
+export function deletedFilesSummary(count: number, stale = false): string {
+  return stale
+    ? `该条目已过时，通过会被拒绝；若用 --force 强制通过，将删除 ${count} 个文件（已跟踪、不在快照内）`
+    : `本次通过会删除 ${count} 个文件（已跟踪、不在快照内）`
+}
+
+/**
  * 只剥掉 frontmatter 里的审核字段（reviewStatus / reviewedAt / reviewReason），其余字节原样保留。
  *
  * 为什么不整段剥 frontmatter：`description` / `tags` / `summary` 这类真实元信息变更会被一起藏掉，

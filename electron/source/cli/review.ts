@@ -6,11 +6,13 @@ import type { ReviewStatus } from '../../core/review-queue'
 import { listQueue, readEntry } from '../../core/review-queue'
 import {
   approveEntry,
+  getEntryDetail,
   listApproved,
   rejectEntry,
   reviewEntryDiff,
   type ReviewEntryDiffResult,
 } from '../../core/review-actions'
+import { deletedFilesSummary } from '../../core/review-text'
 import { gitStatus, initReviewGit, readReviewConfig, setBranch } from '../../core/review-git'
 import {
   type CliArgs,
@@ -55,10 +57,12 @@ function printEntryDiff(res: ReviewEntryDiffResult): void {
     })
   }
 
-  // 删除是集合差异，行级 diff 表达不出来：在 diff 后面单独列一行（P1-T3-1）
+  // 删除是集合差异，行级 diff 表达不出来：在 diff 后面单独列一行（P1-T3-1）。
+  // 条目 stale（基线已落后）时通过会被后端拒绝，删除只会在 --force 强过时发生：
+  // 文案必须带这个限定语，否则看起来像「点通过就会删」（而实际 exit 1）。
   if (deleted.length > 0) {
     if (changed.length > 0 || binaries.length > 0) rawOut('')
-    rawOut(`本次通过会删除 ${deleted.length} 个文件（已跟踪、不在快照内）: ${deleted.join(', ')}`)
+    rawOut(`${deletedFilesSummary(deleted.length, res.stale === true)}: ${deleted.join(', ')}`)
   }
 
   if (binaries.length > 0) {
@@ -122,8 +126,19 @@ export function handleReview(root: string, args: Args): void {
       const diff = withDiff ? reviewEntryDiff(root, kind, name, timestamp, { context }) : null
       if (diff && !diff.success) throw new Error(diff.error || '生成 diff 失败')
       if (json) {
+        // stale / deletedFiles / skippedPruneFiles 与审核详情同一份判定（stale 与 review list --json 同源）：
+        // 这三项过去只出现在文本输出里，脚本只能去解析人读的文本。
+        // 详情只在这里取（文本输出不列删除清单），注意它与 --diff 各自取一次详情：CLI 单条，代价可忽略。
+        const detail = getEntryDetail(root, kind, name, timestamp)
+        if (!detail.success) throw new Error(detail.error || '读取审核详情失败')
         // --json 下 diff 作为 JSON 的一个字段（而不是追加文本），保证 stdout 仍是合法 JSON
-        printJson(diff ? { ...entry, diff } : entry)
+        printJson({
+          ...entry,
+          stale: detail.stale === true,
+          deletedFiles: Array.isArray(detail.deletedFiles) ? detail.deletedFiles : [],
+          skippedPruneFiles: Array.isArray(detail.skippedPruneFiles) ? detail.skippedPruneFiles : [],
+          ...(diff ? { diff } : {}),
+        })
         break
       }
       printDataTable(['字段', '值'], [

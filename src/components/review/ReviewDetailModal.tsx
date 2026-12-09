@@ -8,7 +8,7 @@ import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilter
 import { loadReviewDetail } from '../../utils/storage'
 // 与 CLI 同一份实现（review-text 是纯文本模块，无 node 依赖才能进渲染进程；
 // review-diff 要读 git 历史，只能在主进程用）
-import { stripReviewFields } from '../../../electron/core/review-text'
+import { deletedFilesSummary, stripReviewFields } from '../../../electron/core/review-text'
 
 interface ReviewDetailModalProps {
   isOpen: boolean
@@ -121,13 +121,17 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
 /**
  * 本次通过会删除的已跟踪文件：删除不可逆，点「通过」之前必须看得见（P1-T3-1）。
  * 与通过时的 prune 同一份判定（getEntryDetail 的 deletedFiles）。
+ *
+ * stale（基线已落后）条目现在通过会被后端拒绝，删除只会在 --force 强过时发生：
+ * 措辞必须区分（与 CLI 文本输出共用同一句常量，不搞两套口径）。
+ * 色彩仍用 warning：无论能不能过，删文件都是不可逆的，不用颜色淡它的严重性，靠文字说清条件。
  */
-export const DeleteFilesNote: FC<{ files: string[] }> = ({ files }) => {
+export const DeleteFilesNote: FC<{ files: string[]; stale?: boolean }> = ({ files, stale = false }) => {
   if (files.length === 0) return null
   return (
     <FileListNote
       tone="warning"
-      summary={`本次通过会删除 ${files.length} 个文件（已跟踪、不在快照内）：`}
+      summary={`${deletedFilesSummary(files.length, stale)}：`}
       files={files}
     />
   )
@@ -369,8 +373,8 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       {/* 未跟踪的线上文件：不在快照内，通过时保留（只删 git 里已跟踪、且真在快照域内的文件） */}
       <KeptFilesNote files={keptFiles} />
 
-      {/* 本次通过会删除的文件：删除不可逆，审核前必须看得见 */}
-      <DeleteFilesNote files={deletedFiles} />
+      {/* 本次通过会删除的文件：删除不可逆，审核前必须看得见；已过时的条目标注为「--force 才会删」 */}
+      <DeleteFilesNote files={deletedFiles} stale={entry.stale === true} />
 
       {/* diff 区域：高度随弹窗可用空间自适应（min-h-[120px] ≈ 6 行，保证能看到若干行），
           长内容在容器内部滚动；不再写死 420px（内容少时留白、附加块多时被裁）。

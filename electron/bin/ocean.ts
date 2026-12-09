@@ -866,7 +866,7 @@ flag:
   --reason <text>                      reject 的拒绝原因（必填）
   --diff                               show 时追加逐文件 diff（与 review diff 同一份输出）
   --context N                          diff / show --diff 的上下文行数（默认 3）
-  --json                               JSON 格式输出（show --json --diff 时 diff 作为 JSON 字段）
+  --json                               JSON 格式输出（show --json --diff 时 diff 作为 JSON 字段；show --json 带 stale / deletedFiles / skippedPruneFiles）
   --root <path>                        覆盖项目根目录
 
 diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段不参与对比
@@ -876,7 +876,9 @@ diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段�
 通过时会从线上删除的已跟踪文件（不在快照内 = 作者在草稿里删掉的）会单独列一行，
 review diff / show --diff / approve 输出与 JSON（deletedFiles）都给；不在快照内且不会被删的
 文件（未跟踪手写文件、快照域之外的路径如 skills/<n>/**/instance/**）一律保留并列为
-skippedPruneFiles。
+skippedPruneFiles。删除清单是按当前线上算的：条目已过时（stale = 基线已落后于线上）时
+通过会被拒绝，删除只会在 --force 强过时发生，因此那一行写「该条目已过时，通过会被拒绝；
+若用 --force 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」。
 
 资产写入一律入队，没有直写逃生口（内容与线上无差异时不入队：剥掉审核字段后逐文件相同即可）；
 托管开启时 delete 子命令不可用。`)

@@ -162,6 +162,23 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(renderToString(createElement(DeleteFilesNote, { files: [] }))).toBe('')
   })
 
+  // 过时条目（基线已落后）：现在通过会被后端拒绝，删除只会在 --force 强过时发生。
+  // 与能正常通过的条目共用同一句常量（deletedFilesSummary），但措辞必须区分，
+  // 否则看起来就是「点通过就会删」。
+  it('过时条目的删除提示：写明「通过会被拒绝 / 仅 --force 才会删」（与 CLI 同一句文案）', () => {
+    const stale = renderToString(createElement(DeleteFilesNote, { files: ['nodes/局部2.md'], stale: true }))
+    expect(stale).toContain('该条目已过时')
+    expect(stale).toContain('通过会被拒绝')
+    expect(stale).toContain('--force')
+    expect(stale).toContain('将删除 1 个文件')
+    expect(stale).toContain('nodes/局部2.md')
+    expect(stale).not.toContain('本次通过会删除')
+    // 非 stale 时不带这个限定语（默认值 false，调用方漏传也不会误报「已过时」）
+    const normal = renderToString(createElement(DeleteFilesNote, { files: ['nodes/局部2.md'] }))
+    expect(normal).toContain('本次通过会删除')
+    expect(normal).not.toContain('已过时')
+  })
+
   // 提示块单行摘要（弹窗高度有限，多块提示会把 diff 挤没）：折叠只看一行，展开必须能看全。
   it('提示块折叠/展开：多文件折叠为一行摘要，展开后完整清单都不少', () => {
     const files = ['instance/run.json', 'references/r.md', 'scripts/c.mjs']
