@@ -196,6 +196,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       onClose={onClose}
       title=""
       size="xl"
+      bodyScroll
       footer={
         <div className="flex justify-between">
           <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
@@ -240,7 +241,10 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
         </div>
       }
     >
-      {/* 头部信息 */}
+      {/* Modal 的 body 在非 autoHeight 下是 overflow-hidden 的定高 flex 列：附加说明块
+          （二进制 / 已过时 / 保留 / 删除）多起来时，固定高度的 diff 会把 body 撑破，
+          下沿被直接裁掉。bodyScroll 让 body 自己可滚（先让 diff 收缩到 min-h-[120px]，
+          极端情况下仍放不下就整块滚动），不允许出现被切掉的下沿。 */}
       <div className="flex items-center gap-4 pb-4 mb-4 border-b border-gray-100">
         <div className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 bg-amber-50">
           <FileText size={28} className="text-amber-500" />
@@ -307,25 +311,29 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       {/* 本次通过会删除的文件：删除不可逆，审核前必须看得见 */}
       <DeleteFilesNote files={deletedFiles} />
 
-      {/* diff 区域 */}
-      <div className="flex flex-col">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-macos-text">变更对比</span>
-          <span className="text-xs text-macos-text-tertiary">{activeFile?.path || ''}</span>
-        </div>
-        <div className="h-[420px] overflow-auto rounded-lg border border-gray-100">
-          {loading ? (
-            <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
-              加载中…
-            </div>
-          ) : activeFile ? (
-            <ReviewFileDiffView file={activeFile} />
-          ) : (
-            <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
-              快照文件为空
-            </div>
-          )}
-        </div>
+      {/* diff 区域：高度随弹窗可用空间自适应（min-h-[120px] ≈ 6 行，保证能看到若干行），
+          长内容在容器内部滚动；不再写死 420px（内容少时留白、附加块多时被裁）。
+          max-h-fit：内容很短时卡片按内容高度收缩（不再在卡片里留一大片空白），
+          长内容时 fit-content 远大于可用高度 → 照旧吃满可用高度、内部滚动。
+          标题行与 diff 容器是 body 的直接 flex 子项（中间不套一层 flex 包装）：
+          套一层 shrink 得比内容矮的包装，会让 diff 容器溢出包装、而溢出量不计入
+          body 的 scrollHeight，底部就变成真的滚不出来（被裁）。 */}
+      <div className="flex shrink-0 items-center justify-between mb-2">
+        <span className="text-sm font-medium text-macos-text">变更对比</span>
+        <span className="text-xs text-macos-text-tertiary">{activeFile?.path || ''}</span>
+      </div>
+      <div className="flex-1 min-h-[120px] max-h-fit overflow-auto rounded-lg border border-gray-100">
+        {loading ? (
+          <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+            加载中…
+          </div>
+        ) : activeFile ? (
+          <ReviewFileDiffView file={activeFile} />
+        ) : (
+          <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+            快照文件为空
+          </div>
+        )}
       </div>
     </Modal>
   )

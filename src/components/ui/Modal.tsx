@@ -15,6 +15,8 @@ interface ModalProps {
   persistLayout?: boolean
   /** 高度自适应内容（无持久化布局且未最大化时生效；超出视口高度上限则内容区滚动） */
   autoHeight?: boolean
+  /** 内容区自身可纵向滚动（定高弹窗用）：内容高于 body 时滚动，而不是被 overflow-hidden 裁掉 */
+  bodyScroll?: boolean
 }
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -76,6 +78,7 @@ export const Modal: FC<ModalProps> = ({
   layoutKey,
   persistLayout = true,
   autoHeight = false,
+  bodyScroll = false,
 }) => {
   const _layoutKey = layoutKey || title
   const shouldPersist = persistLayout !== false
@@ -384,8 +387,8 @@ export const Modal: FC<ModalProps> = ({
                 </button>
               </div>
 
-              {/* 内容 — 自适应高度模式下超出弹窗上限时整体滚动，否则固定高度靠子元素自滚动 */}
-              <div className={`px-6 py-5 flex-1 min-h-0 flex flex-col select-text ${autoHeight ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+              {/* 内容 — 自适应高度 / bodyScroll 模式下超出时整体滚动，否则固定高度靠子元素自滚动 */}
+              <div className={`px-6 py-5 flex-1 min-h-0 flex flex-col select-text ${autoHeight || bodyScroll ? 'overflow-y-auto' : 'overflow-hidden'}`}>
                 {children}
               </div>
 

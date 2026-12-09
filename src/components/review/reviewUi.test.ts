@@ -87,6 +87,20 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     expect(reject).toContain('拒绝原因')
   })
 
+  // owner 反馈：附加说明块（二进制 / 已过时 / 保留 / 删除）出现时，写死 420px 的 diff 把
+  // 弹窗 body 撑破，overflow-hidden 直接把下沿裁掉。守卫点：diff 容器不得再是固定高度，
+  // 必须是 flex-1 + 最小高度；弹窗 body 必须可滚（不能是 overflow-hidden）。
+  it('diff 区域高度自适应（不再写死 420px），弹窗 body 可滚不被裁', () => {
+    const detail = renderToString(createElement(ReviewDetailModal, {
+      isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
+    }))
+    expect(detail).not.toContain('h-[420px]')
+    expect(detail).toContain('flex-1 min-h-[120px] max-h-fit overflow-auto')
+    // Modal body：定高 + 可滚（overflow-y-auto），不是 overflow-hidden
+    expect(detail).toContain('overflow-y-auto')
+    expect(detail).not.toMatch(/flex-1 min-h-0 flex flex-col select-text overflow-hidden/)
+  })
+
   it('基线已过时（stale）：卡片与详情都标「已过时」并给原因（不是静默禁用通过）', () => {
     const staleEntry = { ...entry, stale: true }
     const card = renderToString(createElement(ReviewCard, { entry: staleEntry }))
