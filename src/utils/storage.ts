@@ -1797,7 +1797,8 @@ export const saveAgentFilesToLocal = async (agents: any[]): Promise<boolean> => 
       const metadata = {
         name: agent.name,
         description: agent.description || '',
-        model: agent.model || 'haiku',
+        // 不拿 haiku 兜底：model 为空就不写该字段（写入侧判断见 generateSubAgentMarkdown）
+        model: agent.model ?? '',
         color: agent.color || 'blue',
       }
       const mdContent = generateSubAgentMarkdown(metadata, agent.rawFrontmatter, agent.content || '', isPi)
@@ -1852,7 +1853,8 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
             name: (view.shared.name as string) || agentName,
             type: 'sub-agent',
             description: (view.shared.description as string) || '',
-            model: (view.own.model as string) || 'haiku',
+            // 透传：文件没有 model 就给空串，不在读取侧凭空造出 haiku
+            model: (view.own.model as string) || '',
             color: (view.own.color as string) || 'blue',
             rawFrontmatter: metadata,
             content: body,
@@ -4145,7 +4147,8 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<AssetSaveO
     const metadata = {
       name: agent.name,
       description: agent.description || '',
-      model: agent.model || 'haiku',
+      // 不拿 haiku 兜底（同 saveAgentFilesToLocal）
+      model: agent.model ?? '',
       color: agent.color || 'blue',
     }
     const mdContent = generateSubAgentMarkdown(metadata, agent.rawFrontmatter, agent.content || '', isPi)
@@ -4185,7 +4188,8 @@ export const loadSingleAgentFileFromLocal = async (agentName: string): Promise<a
       name: (view.shared.name as string) || agentName,
       type: 'sub-agent',
       description: (view.shared.description as string) || '',
-      model: (view.own.model as string) || 'haiku',
+      // 透传（同 loadAgentFilesFromLocal）
+      model: (view.own.model as string) || '',
       color: (view.own.color as string) || 'blue',
       rawFrontmatter: metadata,
       content: body,

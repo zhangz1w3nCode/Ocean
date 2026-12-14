@@ -46,7 +46,9 @@ export const AgentModal: FC<AgentModalProps> = ({
   const isPi = useSettingsStore((state) => state.assetRoot) === 'pi'
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [model, setModel] = useState<string>('haiku')
+  // pi 侧模型是自由输入框，没有「默认模型」这种东西：不填就是空串，提交时不写 model 字段。
+  // claude 侧仍是三选一单选（默认 haiku），由 modelOptions 决定，不在这里兜底。
+  const [model, setModel] = useState<string>('')
   const [color, setColor] = useState<string>('blue')
   const [content, setContent] = useState('')
 
@@ -84,14 +86,14 @@ export const AgentModal: FC<AgentModalProps> = ({
       if (mode === 'edit' && initialData) {
         setName(initialData.name)
         setDescription(initialData.description || '')
-        setModel(initialData.model || 'haiku')
+        setModel(isPi ? (initialData.model ?? '') : (initialData.model || 'haiku'))
         setColor(initialData.color || 'blue')
         setContent(initialData.content || '')
       } else {
-        // 创建模式：重置为默认值
+        // 创建模式：重置为默认值（pi 侧模型留空，claude 侧预选 haiku）
         setName('')
         setDescription('')
-        setModel('haiku')
+        setModel(isPi ? '' : 'haiku')
         setColor('blue')
         setContent('')
       }
@@ -102,7 +104,7 @@ export const AgentModal: FC<AgentModalProps> = ({
         initialSnapshot.current = getSnapshot()
       }, 0)
     }
-  }, [isOpen, mode, initialData])
+  }, [isOpen, mode, initialData, isPi])
 
   const handleSubmit = async () => {
     // 验证智能体名称
@@ -130,11 +132,11 @@ export const AgentModal: FC<AgentModalProps> = ({
     // 清除验证失败状态
     setInvalidFields(new Set())
 
-    // 提交
+    // 提交：pi 侧模型留空/纯空白时不写 model 字段（写入侧再兜一层，见 subAgentView）
     const outcome = await onConfirm({
       name: name.trim(),
       description: description.trim(),
-      model: model,
+      model: model.trim(),
       color: color,
       content: content.trim(),
     })
@@ -161,7 +163,7 @@ export const AgentModal: FC<AgentModalProps> = ({
 
     setName('')
     setDescription('')
-    setModel('haiku')
+    setModel(isPi ? '' : 'haiku')
     setColor('blue')
     setContent('')
     setInvalidFields(new Set())

@@ -38,9 +38,14 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
   if (!agent) return null
 
   const colorCfg = colorConfig[agent.color] || colorConfig.blue
-  const modelCfg = isPi
-    ? { label: agent.model, color: '#6B7280', bgColor: '#F3F4F6' }
-    : modelConfig[agent.model] || modelConfig.haiku
+  // model 为空就不显示假默认值：以前 claude 侧会给个 haiku 徽章、pi 侧直接渲染空标签。
+  const modelLabel = (agent.model || '').trim()
+  const modelCfg = !modelLabel
+    ? { label: '未指定模型', color: '#9CA3AF', bgColor: '#F3F4F6' }
+    : isPi
+      ? { label: modelLabel, color: '#6B7280', bgColor: '#F3F4F6' }
+      // claude 侧只认识 haiku/sonnet/opus；未知值按原文展示，不硬套成 Haiku
+      : modelConfig[modelLabel] || { label: modelLabel, color: '#6B7280', bgColor: '#F3F4F6' }
 
   // 格式化日期
   const formatDate = (dateStr: string) => {

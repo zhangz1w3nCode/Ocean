@@ -169,8 +169,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean agent list\` | 列出所有智能体 |
 | \`ocean agent read <name>\` | 读取智能体（公共 \`name\`/\`description\`/正文 + 当前来源侧专有字段） |
-| \`ocean agent create <name>\` | 创建智能体；\`--model\` 缺省 \`haiku\`、\`--system-prompt-mode\` 缺省 \`inherit\`，另有 \`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` |
-| \`ocean agent update <name>\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述 |
+| \`ocean agent create <name>\` | 创建智能体；\`--model\` 两侧不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（没有默认模型）；\`--system-prompt-mode\` 缺省 \`inherit\`，另有 \`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` |
+| \`ocean agent update <name>\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述，\`--model\` 传空值同样不覆盖原模型 |
 | \`ocean agent delete <name>\` | 删除智能体文件 |
 
 ### 技能管理

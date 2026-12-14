@@ -122,7 +122,12 @@ export function create(root: string, name: string, content: string, opts?: {
   if (opts?.description) doc.set('description', opts.description)
 
   const own: Record<string, unknown> = {}
-  own.model = opts?.model || 'haiku'
+  // model 是展示用元信息，缺省值按侧区分——以 currentSide(root) 判定，不信任调用方传的是哪一侧：
+  //   pi     —— 自由填写、没有默认模型：有值才写，不给就不出现 model 键（不能把 haiku 写进 pi 侧）
+  //   claude —— haiku/sonnet/opus 三选一的真实维度，缺省 haiku（存量智能体与详情徽章都依赖它）
+  const model = typeof opts?.model === 'string' ? opts.model.trim() : ''
+  if (model) own.model = model
+  else if (side === 'claude') own.model = 'haiku'
   own.systemPromptMode = opts?.systemPromptMode || 'inherit'
   if (opts?.color) own.color = opts.color
   else if (side === 'claude') own.color = 'blue'
@@ -172,18 +177,22 @@ export function update(root: string, name: string, content: string | null, opts?
 
   if (opts?.description) doc.set('description', opts.description)
 
+  // update 两侧同口径：空串/纯空白视为「未提供」，不覆盖文件里已有的 model（与 description 传空不覆盖一致）。
+  // claude 侧的缺省 haiku 只在 create 时给，update 不替用户补写。
+  const model = typeof opts?.model === 'string' && opts.model.trim() ? opts.model.trim() : undefined
+
   if (isNestedDoc(obj)) {
     const setOwn = (key: string, value: unknown) => {
       if (value !== undefined) doc.setIn([side, key], value)
     }
-    setOwn('model', opts?.model)
+    setOwn('model', model)
     setOwn('color', opts?.color)
     setOwn('tools', opts?.tools)
     setOwn('systemPromptMode', opts?.systemPromptMode)
     setOwn('inheritProjectContext', opts?.inheritProjectContext)
     setOwn('inheritSkills', opts?.inheritSkills)
   } else if (side === 'pi') {
-    if (opts?.model !== undefined) doc.set('model', opts.model)
+    if (model !== undefined) doc.set('model', model)
     if (opts?.color !== undefined) doc.set('color', opts.color)
     if (opts?.tools !== undefined) doc.set('tools', opts.tools)
     if (opts?.systemPromptMode !== undefined) doc.set('systemPromptMode', opts.systemPromptMode)
