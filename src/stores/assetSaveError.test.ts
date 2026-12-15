@@ -7,13 +7,14 @@ import { useResourceStore } from './resourceStore'
 /**
  * P2 回归：四个资产弹窗不得把主进程的可诊断错误吞成通用文案。
  *
- * 真实链路：electron/core/review-git.ts alignToBranchHead() → saveAsset → IPC 返回 { success:false, error }
+ * 真实链路：electron/core/asset-write.ts saveAsset → IPC 返回 { success:false, error }
  * → storage → store。store 过去把它压成 boolean，弹窗只能 toast「<类型>更新失败，请重试」，
- * 用户看不到到底是哪个文件没提交。这里断言 store 把 error **原文**交给调用方（弹窗直接播报它）。
+ * 用户看不到到底是哪个原因失败。这里断言 store 把 error **原文**交给调用方（弹窗直接播报它）。
  */
 
 const BACKEND_ERROR =
-  '资产目录存在未提交的改动或未跟踪文件，已中止入队（不会静默删除/还原）：skills/x/assets/icon.png\n处理建议：把这些改动提交或删除后重试'
+  '资产托管仓库不可用，已拒绝写入（不会直写线上）: fatal: not a git repository'
+
 
 function installFailingApi(): void {
   const fail = async () => ({ success: false, error: BACKEND_ERROR })

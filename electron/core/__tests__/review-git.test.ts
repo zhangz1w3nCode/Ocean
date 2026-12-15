@@ -5,14 +5,17 @@ import * as path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import {
   DEFAULT_BRANCH,
-  alignToBranchHead,
   assetCommitDiff,
   assetHistory,
   commitPaths,
   gitStatus,
   hasLegacyKnowledgeRepo,
+  headAssetFiles,
+  headAssetTreeFiles,
   initReviewGit,
   isManaged,
+  readHeadAssetBytes,
+  readHeadAssetText,
   readReviewConfig,
   removeLegacyKnowledgeRepo,
   setBranch,
@@ -146,98 +149,69 @@ describe('review-git', () => {
       .toContain('knowledges/entities/foo.md')
   })
 
-  it('alignToBranchHead 不静默丢弃工作区改动：报错并列出脏文件（P1-3）', () => {
+  it('headAssetFiles / readHeadAssetText 只读 HEAD 树：工作区手动改动与未跟踪文件不出现', () => {
     const root = tmpRoot()
-    initReviewGit(root)
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# dirty\n')
-    const res = alignToBranchHead(root)
-    expect(res.success).toBe(false)
-    expect(res.files).toEqual(['nodes/a.md'])
-    expect(res.error).toContain('nodes/a.md')
-    // 数据保留：既不还原成 HEAD，也不删除
-    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# dirty\n')
+    const skill = path.join(root, '.ocean', 'skills', 's1')
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+    fs.mkdirSync(path.join(skill, 'scripts', 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: s1\n---\n基线正文\n', 'utf-8')
+    fs.writeFileSync(path.join(skill, 'scripts', '使用 说明.mjs'), 'export const x = 1\n', 'utf-8')
+    fs.writeFileSync(path.join(skill, 'scripts', 'instance', 'x.md'), 'runtime\n', 'utf-8')
+    fs.writeFileSync(path.join(skill, '.review.json'), '{"reviewStatus":"pending"}\n', 'utf-8')
+    fs.writeFileSync(path.join(skill, '.DS_Store'), 'junk', 'utf-8')
+    // 知识子目录（单文件资产也支持中文/子目录）
+    fs.mkdirSync(path.join(root, '.ocean', 'knowledges', 'domain'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'knowledges', 'domain', '卡 片.md'), '---\nname: 卡 片\n---\n', 'utf-8')
+    expect(initReviewGit(root).success).toBe(true)
+
+    // 工作区手动改动 / 未跟踪文件：HEAD 读取完全不受影响
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# dirty\n', 'utf-8')
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: s1\n---\n手改\n', 'utf-8')
+    fs.writeFileSync(path.join(skill, 'untracked.mjs'), 'untracked\n', 'utf-8')
+
+    expect(headAssetFiles(root, 'nodes', 'a')).toEqual(['a.md'])
+    expect(readHeadAssetText(root, 'nodes', 'a', 'a.md')).toBe('# a\n')
+    expect(readHeadAssetText(root, 'nodes', '不存在', '不存在.md')).toBeNull()
+    expect(readHeadAssetText(root, 'nodes', 'a', 'other.md')).toBeNull()
+
+    expect(headAssetFiles(root, 'skills', 's1')).toEqual(['SKILL.md', 'scripts/使用 说明.mjs'])
+    expect(readHeadAssetText(root, 'skills', 's1', 'SKILL.md')).toContain('基线正文')
+    expect(readHeadAssetText(root, 'skills', 's1', 'untracked.mjs')).toBeNull()
+    // 树清单（审核链路分类用）包含快照域外的 instance，但仍排掉 .review.json / .DS_Store
+    expect(headAssetTreeFiles(root, 'skills', 's1')).toEqual([
+      'SKILL.md',
+      'scripts/instance/x.md',
+      'scripts/使用 说明.mjs',
+    ])
+
+    expect(headAssetFiles(root, 'knowledges', 'domain/卡 片')).toEqual(['domain/卡 片.md'])
+    expect(readHeadAssetText(root, 'knowledges', 'domain/卡 片', 'domain/卡 片.md')).toContain('name: 卡 片')
   })
 
-  it('alignToBranchHead 不静默删除未跟踪文件与未跟踪目录（P1-3）', () => {
+  it('readHeadAssetText 用同一把尺子判文本：非 UTF-8 / 二进制扩展名返回 null，字节接口仍可拿到', () => {
     const root = tmpRoot()
-    initReviewGit(root)
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'manual-untracked.md'), '# 手写\n')
-    fs.mkdirSync(path.join(root, '.ocean', 'nodes', 'draft-dir'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'draft-dir', 'x.md'), '# x\n')
-
-    const res = alignToBranchHead(root)
-    expect(res.success).toBe(false)
-    expect(res.files).toContain('nodes/manual-untracked.md')
-    expect(res.files).toContain('nodes/draft-dir/x.md')
-    expect(res.error).toContain('处理建议')
-    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'manual-untracked.md'), 'utf-8')).toBe('# 手写\n')
-    expect(fs.existsSync(path.join(root, '.ocean', 'nodes', 'draft-dir', 'x.md'))).toBe(true)
-  })
-
-  it('alignToBranchHead 也拒绝失败提交留下的 staged 改动（不静默清空）', () => {
-    const root = tmpRoot()
-    initReviewGit(root)
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), '# staged-dirty\n')
-    execFileSync('git', ['-C', path.join(root, '.ocean'), 'add', '--', 'nodes/a.md'])
-    const res = alignToBranchHead(root)
-    expect(res.success).toBe(false)
-    expect(res.files).toEqual(['nodes/a.md'])
-    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# staged-dirty\n')
-  })
-
-  it('alignToBranchHead 放行工作流局部节点（flow.json 的派生文件）与 instance/', () => {
-    const root = tmpRoot()
-    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'WORKFLOW.md'), '---\nname: w1\n---\n')
-    initReviewGit(root)
-    // 局部节点属于快照（P1-B）但线上副本只由「通过」写入，编辑期不再直写：
-    // 历史遗留的未提交副本不应阻塞该工作流的后续入队
-    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1', 'nodes'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'nodes', 'local.md'), '# local\n')
-    fs.mkdirSync(path.join(root, '.ocean', 'workflows', 'w1', 'instance'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'workflows', 'w1', 'instance', 'run.json'), '{}')
-    expect(alignToBranchHead(root).success).toBe(true)
-  })
-
-  it('alignToBranchHead 豁免任何含 instance 段的路径（与 isSnapshotRelPath 同一口径，含 skills/**/instance/**）', () => {
-    const root = tmpRoot()
+    const broken = Buffer.from([0x23, 0x20, 0x80, 0x0a])
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', 'bad.md'), broken)
     fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
     fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---\n')
-    initReviewGit(root)
-    // skills/<n>/**/instance/**：isSnapshotRelPath 永不进快照，因此绝不能阻塞入队（P1-T5-1 同类问题）
-    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'instance'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'instance', 'a.txt'), 'runtime\n')
-    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'sub', 'instance'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'sub', 'instance', 'b.txt'), 'runtime\n')
-    fs.mkdirSync(path.join(root, '.ocean', 'knowledges', 'instance'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'knowledges', 'instance', 'c.md'), 'runtime\n')
-    // 另一个技能目录的未跟踪 instance 也不得抬死其它资产的入队
-    const res = alignToBranchHead(root)
-    expect(res.success).toBe(true)
-    expect(res.files).toBeUndefined()
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'logo.png'), 'not-really-a-png\n')
+    expect(initReviewGit(root).success).toBe(true)
+
+    expect(headAssetFiles(root, 'nodes', 'bad')).toEqual(['bad.md'])
+    expect(readHeadAssetBytes(root, 'nodes', 'bad', 'bad.md')?.equals(broken)).toBe(true)
+    expect(readHeadAssetText(root, 'nodes', 'bad', 'bad.md')).toBeNull()
+    expect(headAssetFiles(root, 'skills', 's1')).toContain('logo.png')
+    expect(readHeadAssetText(root, 'skills', 's1', 'logo.png')).toBeNull()
   })
 
-  it('alignToBranchHead 豁免 .review.json 与 .DS_Store（sync 不会提交它们，也不得阻塞入队）', () => {
+  it('无 HEAD 提交 / 未托管时 headAssetFiles 返回 []、readHeadAssetText 返回 null，不抛错', () => {
     const root = tmpRoot()
-    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---\n')
+    expect(headAssetFiles(root, 'nodes', 'a')).toEqual([])
+    expect(readHeadAssetText(root, 'nodes', 'a', 'a.md')).toBeNull()
     initReviewGit(root)
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', '.review.json'), '{"reviewStatus":"pending"}\n')
-    fs.mkdirSync(path.join(root, '.ocean', 'nodes'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', '.DS_Store'), 'x')
-    expect(alignToBranchHead(root).success).toBe(true)
-  })
-
-  it('alignToBranchHead 仍然拦下真正的胜文件（非 instance / 非 .review.json）', () => {
-    const root = tmpRoot()
-    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---\n')
-    initReviewGit(root)
-    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'scripts'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'scripts', 'x.mjs'), 'export const x = 1\n')
-    const res = alignToBranchHead(root)
-    expect(res.success).toBe(false)
-    expect(res.files).toEqual(['skills/s1/scripts/x.mjs'])
+    // 非法资产名 / 资产不在 HEAD
+    expect(headAssetFiles(root, 'nodes', '../x')).toEqual([])
+    expect(headAssetFiles(root, 'nodes', 'nope')).toEqual([])
   })
 
   it('assetHistory 只返回触及该资产的提交（含目录型资产多文件只算一次）', () => {
@@ -282,23 +256,11 @@ describe('review-git', () => {
     expect(assetHistory(root, 'nodes', '../x')).toEqual([])
   })
 
-  it('存在未跟踪/空资产目录时对齐不报错', () => {
+  it('空资产目录不影响 HEAD 读取与 gitStatus（不产生未提交变更）', () => {
     const root = tmpRoot()
     fs.mkdirSync(path.join(root, '.ocean', 'skills'), { recursive: true })
     initReviewGit(root)
-    // skills 是空目录：git 不会把它算成改动
-    expect(alignToBranchHead(root).success).toBe(true)
+    expect(headAssetFiles(root, 'skills', 'none')).toEqual([])
     expect(gitStatus(root).uncommitted).toBe(0)
-  })
-
-  it('对齐失败的文件列表带上 git 的真实路径（含目录型资产）', () => {
-    const root = tmpRoot()
-    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '# s1\n')
-    initReviewGit(root)
-    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '# dirty\n')
-    const res = alignToBranchHead(root)
-    expect(res.success).toBe(false)
-    expect(res.files).toEqual(['skills/s1/SKILL.md'])
   })
 })

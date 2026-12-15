@@ -370,7 +370,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
         </div>
       )}
 
-      {/* 未跟踪的线上文件：不在快照内，通过时保留（只删 git 里已跟踪、且真在快照域内的文件） */}
+      {/* 快照之外的线上（HEAD）文件：不在快照内，通过时保留（只删 HEAD 里快照域内的文本文件） */}
       <KeptFilesNote files={keptFiles} />
 
       {/* 本次通过会删除的文件：删除不可逆，审核前必须看得见；已过时的条目标注为「--force 才会删」 */}

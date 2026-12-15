@@ -6,9 +6,10 @@ import { initReviewGit, runGit } from '../review-git'
 import { enqueue, readEntry } from '../review-queue'
 import { approveEntry, getEntryDetail, listApproved, rejectEntry } from '../review-actions'
 
-function setup() {
+function setup(seed?: (root: string) => void) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-act-'))
   fs.mkdirSync(path.join(root, '.ocean', 'nodes'), { recursive: true })
+  seed?.(root)
   initReviewGit(root)
   return root
 }
@@ -177,20 +178,22 @@ describe('review-actions', () => {
     expect(live).toContain('domain: entities')
   })
 
-  it('知识通过时若存在 INDEX.md 则按线上全部知识（不按 status 过滤）重算并一起提交', () => {
-    const root = setup()
+  it('知识通过时若存在 INDEX.md 则按线上（HEAD）全部知识（不按 status 过滤）重算并一起提交', () => {
+    const root = setup((r) => {
+      const dir = path.join(r, '.ocean', 'knowledges')
+      fs.mkdirSync(path.join(dir, 'entities'), { recursive: true })
+      fs.writeFileSync(path.join(dir, 'INDEX.md'), '---\nname: INDEX\n---\n\n旧索引\n')
+      fs.writeFileSync(
+        path.join(dir, 'entities', 'foo.md'),
+        '---\nname: foo\ndomain: entities\nstatus: pending\n---\n\n旧正文\n',
+      )
+      // 存量知识（从未审核过、无 reviewStatus）也必须进索引
+      fs.writeFileSync(
+        path.join(dir, 'entities', 'bar.md'),
+        '---\nname: bar\ndomain: entities\n---\n\n存量正文\n',
+      )
+    })
     const dir = path.join(root, '.ocean', 'knowledges')
-    fs.mkdirSync(path.join(dir, 'entities'), { recursive: true })
-    fs.writeFileSync(path.join(dir, 'INDEX.md'), '---\nname: INDEX\n---\n\n旧索引\n')
-    fs.writeFileSync(
-      path.join(dir, 'entities', 'foo.md'),
-      '---\nname: foo\ndomain: entities\nstatus: pending\n---\n\n旧正文\n',
-    )
-    // 存量知识（从未审核过、无 reviewStatus）也必须进索引
-    fs.writeFileSync(
-      path.join(dir, 'entities', 'bar.md'),
-      '---\nname: bar\ndomain: entities\n---\n\n存量正文\n',
-    )
     const ts = enqueue(root, {
       kind: 'knowledges',
       name: 'entities/foo',
@@ -238,8 +241,9 @@ describe('review-actions', () => {
   })
 
   it('详情返回快照与线上内容的配对', () => {
-    const root = setup()
-    fs.writeFileSync(path.join(root, '.ocean', 'nodes', '巡检.md'), '---\nname: 巡检\n---\n旧正文\n')
+    const root = setup((r) => {
+      fs.writeFileSync(path.join(r, '.ocean', 'nodes', '巡检.md'), '---\nname: 巡检\n---\n旧正文\n')
+    })
     const ts = enqueue(root, {
       kind: 'nodes',
       name: '巡检',

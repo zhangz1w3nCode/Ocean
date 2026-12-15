@@ -1,7 +1,15 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as child_process from 'node:child_process'
-import { ASSET_KINDS, type AssetKind, isDirKind, normalizeAssetName } from './review-paths'
+import {
+  ASSET_KINDS,
+  type AssetKind,
+  decodeSnapshotTextBuffer,
+  isAssetKind,
+  isDirKind,
+  isSnapshotRelPath,
+  normalizeAssetName,
+} from './review-paths'
 
 // 托管仓库根 = <project>/.ocean，默认托管分支
 export const DEFAULT_BRANCH = 'ocean-assets'
@@ -219,6 +227,162 @@ export function headAssetRefs(
 
 export function isManaged(root: string): boolean {
   return managedState(root) === 'managed'
+}
+
+// ---------- 托管分支 HEAD 上的资产内容（「线上 / 已通过」的唯一来源） ----------
+
+// 资产在 HEAD 树里的对象路径：目录型 <kind>/<name>，单文件 <kind>/<name>.md
+function headAssetScope(kind: AssetKind, norm: string): string {
+  return isDirKind(kind) ? `${kind}/${norm}` : `${kind}/${norm}.md`
+}
+
+// 仓库内路径 → 资产内相对路径：目录型去掉 <kind>/<name>/，单文件去掉 <kind>/
+function headAssetRelative(kind: AssetKind, norm: string, repoPath: string): string | null {
+  if (isDirKind(kind)) {
+    const prefix = `${kind}/${norm}/`
+    return repoPath.startsWith(prefix) ? repoPath.slice(prefix.length) : null
+  }
+  const prefix = `${kind}/`
+  return repoPath.startsWith(prefix) ? repoPath.slice(prefix.length) : null
+}
+
+// 队列元数据 / 垃圾文件：永不属于资产内容（与同步 / 入队过滤同一口径）
+const ASSET_META_BASENAMES = new Set(['.review.json', '.git', '.DS_Store'])
+
+// relPath 安全校验：资产内相对路径（不含越界、不含元数据文件）
+function isSafeAssetRelPath(relPath: string): boolean {
+  const p = String(relPath ?? '')
+  if (!p || p.startsWith('/') || p.includes('\\')) return false
+  const segs = p.split('/')
+  if (segs.some((seg) => seg === '' || seg === '.' || seg === '..')) return false
+  if (segs.includes('.git')) return false
+  const base = segs[segs.length - 1]
+  if (ASSET_META_BASENAMES.has(base)) return false
+  return true
+}
+
+// HEAD 树里该资产范围内的全部文件（仓库内路径），不含 .review.json / .git / .DS_Store。
+// 读的是已提交的树：工作区的未提交改动 / 未跟踪文件不会出现；无 HEAD 提交 / 资产不在 HEAD → []。
+function headAssetRepoPathsAll(root: string, kind: AssetKind, name: string): string[] {
+  if (!isAssetKind(String(kind))) return []
+  const norm = normalizeAssetName(name)
+  if (!norm) return []
+  const scope = headAssetScope(kind, norm)
+  // -z + core.quotepath=false：中文/空格/引号路径原样输出，不被转义
+  const res = runGit(root, [
+    '-c', 'core.quotepath=false',
+    'ls-tree', '-r', '-z', 'HEAD', '--', `:(literal)${scope}`,
+  ])
+  if (res.status !== 0) return []
+  const out: string[] = []
+  for (const record of String(res.stdout || '').split('\0')) {
+    if (!record) continue
+    const tab = record.indexOf('\t')
+    if (tab < 0) continue
+    // <mode> <type> <sha>\t<path>
+    const meta = record.slice(0, tab).split(' ')
+    if (meta[1] !== 'blob') continue
+    const repoPath = record.slice(tab + 1)
+    const relPath = headAssetRelative(kind, norm, repoPath)
+    if (!relPath || !isSafeAssetRelPath(relPath)) continue
+    out.push(repoPath)
+  }
+  return [...new Set(out)].sort()
+}
+
+/**
+ * HEAD 树里该资产范围内的全部文件（**相对资产根**的 relPath）。
+ * 只含快照域内的路径（isSnapshotRelPath）+ 排除 .review.json / .git / .DS_Store。
+ * 无 HEAD 提交 / 资产不在 HEAD → 返回 []，不抛错。
+ */
+export function headAssetFiles(root: string, kind: AssetKind, name: string): string[] {
+  if (!isAssetKind(String(kind))) return []
+  const norm = normalizeAssetName(name)
+  if (!norm) return []
+  return headAssetRepoPathsAll(root, kind, norm)
+    .map((repoPath) => headAssetRelative(kind, norm, repoPath))
+    .filter((p): p is string => !!p && isSnapshotRelPath(p))
+    .sort()
+}
+
+/**
+ * HEAD 树里该资产范围内的**全部**文件（相对资产根），包括快照域之外的路径（如 instance 段）与二进制文件。
+ * 用于审核链路判断「HEAD 里有哪些文件」：删除候选过滤 isSnapshotRelPath + 文本，
+ * 快照域外的文本文件列 preserved（不删），非文本列 binary（不删、不进删除候选）。
+ */
+export function headAssetTreeFiles(root: string, kind: AssetKind, name: string): string[] {
+  if (!isAssetKind(String(kind))) return []
+  const norm = normalizeAssetName(name)
+  if (!norm) return []
+  return headAssetRepoPathsAll(root, kind, norm)
+    .map((repoPath) => headAssetRelative(kind, norm, repoPath))
+    .filter((p): p is string => !!p)
+    .sort()
+}
+
+/**
+ * HEAD 里该资产某文件的原始字节。
+ * 不是合法资产路径 / 不在 HEAD / 读取失败 → null（不抛错）。
+ */
+export function readHeadAssetBytes(root: string, kind: AssetKind, name: string, relPath: string): Buffer | null {
+  if (!isAssetKind(String(kind))) return null
+  const norm = normalizeAssetName(name)
+  if (!norm) return null
+  const rel = String(relPath ?? '')
+  if (!isSafeAssetRelPath(rel)) return null
+  // 单文件资产只有主文件本身，不接受同目录下其它相对路径
+  if (!isDirKind(kind) && rel !== `${norm}.md`) return null
+  const repoPath = isDirKind(kind) ? `${kind}/${norm}/${rel}` : `${kind}/${rel}`
+  const blob = readGitBlob(root, 'HEAD', repoPath)
+  if (blob.error || blob.buffer === undefined) return null
+  return blob.buffer
+}
+
+/**
+ * HEAD 里该资产某文件的文本内容（readGitBlob + decodeTextBuffer，与 isSnapshotTextFile 同一把尺子）。
+ * 文件不在 HEAD 或不是合法 UTF-8 文本（含已知二进制扩展名）→ null。
+ */
+export function readHeadAssetText(root: string, kind: AssetKind, name: string, relPath: string): string | null {
+  const buffer = readHeadAssetBytes(root, kind, name, relPath)
+  if (buffer === null) return null
+  return decodeSnapshotTextBuffer(String(relPath ?? ''), buffer)
+}
+
+/**
+ * 更新类操作用的「现有内容」底稿：托管态优先读 HEAD（已通过版本），
+ * HEAD 不存在时回退磁盘（支持拷进 .ocean 但还没通过审核的新资产继续 update）。
+ * 两处都没有返回 null。
+ */
+export function readAssetTextForUpdate(
+  root: string,
+  kind: AssetKind,
+  name: string,
+  relPath: string,
+  diskPath: string,
+): string | null {
+  const headText = readHeadAssetText(root, kind, name, relPath)
+  if (headText !== null) return headText
+  if (fs.existsSync(diskPath)) return fs.readFileSync(diskPath, 'utf-8')
+  return null
+}
+
+/**
+ * 通过前把该资产范围（headAssetFiles 清单 = 快照域内的 HEAD 文件）回退到 HEAD（重置 index + 工作区）。
+ * 用显式 HEAD 文件清单做 pathspec：新资产清单为空直接跳过，
+ * 不用 `git checkout HEAD -- <目录>` 以免目录里新路径报错；untracked 文件与快照域外路径（instance）不受影响。
+ */
+export function checkoutHeadAssetFiles(root: string, kind: AssetKind, name: string): { success: boolean; error?: string } {
+  if (!isAssetKind(String(kind))) return { success: true }
+  const norm = normalizeAssetName(name)
+  if (!norm) return { success: true }
+  const paths = headAssetRepoPathsAll(root, kind, norm).filter((repoPath) => {
+    const relPath = headAssetRelative(kind, norm, repoPath)
+    return !!relPath && isSnapshotRelPath(relPath)
+  })
+  if (paths.length === 0) return { success: true }
+  const res = runGit(root, ['checkout', 'HEAD', '--', ...paths.map((p) => `:(literal)${p}`)])
+  if (res.status !== 0) return { success: false, error: errText(res) || '回退该资产的手动变更失败' }
+  return { success: true }
 }
 
 // 写路径的统一前置检查：未托管（可直接落盘）返回 null；托管可用返回 null；异常返回错误文案
@@ -486,85 +650,6 @@ export function ensureBranch(root: string): { success: boolean; changed?: boolea
     : runGit(root, ['checkout', '-b', config.branch])
   if (res.status !== 0) return { success: false, error: errText(res) || `切换到 ${config.branch} 分支失败` }
   return { success: true, changed: true }
-}
-
-// 白名单内的资产目录（只对齐这些路径，reviewQueue 等运行期目录不能被 reset/clean 波及）
-function assetPathspecs(root: string): string[] {
-  return ASSET_KINDS.filter((kind) => fs.existsSync(path.join(repoDir(root), kind)))
-}
-
-// 不参与基线脏检查的路径（这些路径的脏/未跟踪不得阻塞入队）：
-// - 任何含 `instance` 段的路径：运行期实例数据，永不进快照（与 isSnapshotRelPath 同一口径，
-//   直接按路径段判，不另写第二个正则）。包括 workflows/<name>/instance/ 与
-//   skills/<name>/**/instance/**（P1-T5-1：两处谓词口径不一致会让未跟踪的
-//   skills/x/instance/a.txt 对所有资产的入队永久抬死）；
-// - `.review.json`（队列元数据，只应存在于 reviewQueue 内）与 `.DS_Store`（macOS 垃圾文件，
-//   .gitignore 已忽略；防御式豁免）：sync 不会提交它们，同样不得阻塞入队；
-// - workflows/<name>/nodes/：局部节点是 flow.json 的**派生文件**。它们确实属于审核快照（P1-B，
-//   随 save 一起进快照、通过时落盘 + 提交，删掉的节点随 prune 删除），但线上副本只由「通过」
-//   写入，编辑期不再直写；因此线上副本的未提交改动不可能进快照（快照内容来自 flow.json / 草稿），
-//   不应阻塞后续入队（否则一次历史遗留的局部节点写入会让该工作流永久无法保存）。
-function isRuntimeAssetPath(repoRelPath: string): boolean {
-  const p = repoRelPath.replace(/^"|"$/g, '')
-  const segs = p.split('/').filter(Boolean)
-  if (segs.length === 0) return false
-  // 与 isSnapshotRelPath 同一口径：任何含 instance 段的路径永不进快照
-  if (segs.includes('instance')) return true
-  const base = segs[segs.length - 1]
-  if (base === '.review.json' || base === '.DS_Store') return true
-  // workflows/<name>/nodes/<...>：仅目录下的文件算豁免（与旧正则 ^workflows\/[^/]+\/(?:nodes|instance)\/ 同口径）
-  return segs.length >= 4 && segs[0] === 'workflows' && segs[2] === 'nodes'
-}
-
-// 解析 git status --porcelain 的一行：返回展示用路径（重命名取目标路径）
-function porcelainPath(line: string): string {
-  let p = line.slice(3).trim()
-  const arrow = p.indexOf(' -> ')
-  if (arrow >= 0) p = p.slice(arrow + 4)
-  return p
-}
-
-/**
- * 入队前的工作区检查（D3：快照基线必须等于托管分支 HEAD）。
- *
- * 历史实现在这里跑 `checkout HEAD -- <paths>` + `clean -fd`：资产目录里的未跟踪文件会被
- * 静默删除、已跟踪文件的脏改动会被静默还原。审核队列不允许丢用户数据，所以改成
- * 「先扫描，有脏改动/未跟踪文件就中止并列出文件」，由用户决定保留还是丢弃（P1-3）。
- */
-export function alignToBranchHead(root: string): { success: boolean; error?: string; files?: string[] } {
-  const stateDetail = managedStateDetail(root)
-  if (stateDetail.state === 'none') return { success: true }
-  if (stateDetail.state === 'error') {
-    return { success: false, error: `资产托管仓库不可用，无法对齐基线: ${stateDetail.error}` }
-  }
-  const ensured = ensureBranch(root)
-  if (!ensured.success) return { success: false, error: ensured.error }
-  if (!hasCommits(root)) {
-    return { success: false, error: '托管分支还没有基线提交，请重新执行托管初始化' }
-  }
-
-  const paths = assetPathspecs(root)
-  if (paths.length === 0) return { success: true }
-
-  // 只读检查：-uall 让未跟踪目录展开成具体文件（报错信息才能指导用户处理）
-  const dirty = runGit(root, ['status', '--porcelain', '-uall', '--', ...paths])
-  if (dirty.status !== 0) return { success: false, error: errText(dirty) || '检查工作区失败' }
-  const dirtyLines = String(dirty.stdout || '')
-    .split('\n')
-    .map((l) => l.trimEnd())
-    .filter((l) => l.trim() !== '')
-    .filter((l) => !isRuntimeAssetPath(porcelainPath(l)))
-  if (dirtyLines.length === 0) return { success: true }
-
-  const files = [...new Set(dirtyLines.map((l) => porcelainPath(l)))].sort()
-  return {
-    success: false,
-    files,
-    error: [
-      `资产目录存在未提交的改动或未跟踪文件，已中止入队（不会静默删除/还原）：${files.slice(0, 10).join(', ')}${files.length > 10 ? ` 等 ${files.length} 个文件` : ''}`,
-      '处理建议：把这些改动提交或删除后重试；需要保留的内容请先移到 .ocean 之外或加入本地 .gitignore。',
-    ].join('\n'),
-  }
 }
 
 // 统一成仓库内相对路径（接受 .ocean/ 前缀与绝对路径）；越界返回 null

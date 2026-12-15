@@ -85,6 +85,14 @@ export function decodeTextBuffer(buf: Buffer): string | null {
   return text
 }
 
+// 内容级判定（blob 字节版）：与 isSnapshotTextFile / decodeTextBuffer 同一把尺子，
+// 用于不在工作区的 git blob（托管分支 HEAD 树里的文件）：已知二进制扩展名一律不是文本，
+// 其余按内容能否按 UTF-8 无损读回判定。不是文本返回 null。
+export function decodeSnapshotTextBuffer(relPath: string, buffer: Buffer): string | null {
+  if (deniedByExtension(relPath)) return null
+  return decodeTextBuffer(buffer)
+}
+
 // 内容级判定：能按 UTF-8 无损读回才算文本（读文件失败由调用方按「不是文本」处理）
 function readTextFileStrict(fullPath: string): string | null {
   return decodeTextBuffer(fs.readFileSync(fullPath))

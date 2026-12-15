@@ -166,21 +166,24 @@ describe('diffReviewFiles：逐文件 + 提示行', () => {
   })
 })
 
-describe('reviewEntryDiff：待审快照 vs 线上', () => {
-  const setup = () => {
+describe('reviewEntryDiff：待审快照 vs 线上（HEAD）', () => {
+  // 线上 = 托管分支 HEAD：基线文件必须在 initReviewGit 之前写入（成为 HEAD 内容）
+  const setup = (seed?: (root: string) => void) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-rdiff-'))
     fs.mkdirSync(path.join(root, '.ocean', 'nodes'), { recursive: true })
+    seed?.(root)
     initReviewGit(root)
     return root
   }
 
   it('单文件资产（线上有内容）：只比正文，审核字段剥净', () => {
-    const root = setup()
-    fs.writeFileSync(
-      path.join(root, '.ocean', 'nodes', '巡检.md'),
-      '---\nname: 巡检\ndescription: 定时巡检\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n旧正文\n',
-      'utf-8',
-    )
+    const root = setup((r) => {
+      fs.writeFileSync(
+        path.join(r, '.ocean', 'nodes', '巡检.md'),
+        '---\nname: 巡检\ndescription: 定时巡检\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n旧正文\n',
+        'utf-8',
+      )
+    })
     const ts = enqueue(root, {
       kind: 'nodes',
       name: '巡检',
@@ -207,12 +210,13 @@ describe('reviewEntryDiff：待审快照 vs 线上', () => {
   })
 
   it('只改审核字段 → 无可见差异，但有提示', () => {
-    const root = setup()
-    fs.writeFileSync(
-      path.join(root, '.ocean', 'nodes', 'a.md'),
-      '---\nname: a\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
-      'utf-8',
-    )
+    const root = setup((r) => {
+      fs.writeFileSync(
+        path.join(r, '.ocean', 'nodes', 'a.md'),
+        '---\nname: a\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
+        'utf-8',
+      )
+    })
     const ts = enqueue(root, {
       kind: 'nodes',
       name: 'a',
@@ -239,11 +243,12 @@ describe('reviewEntryDiff：待审快照 vs 线上', () => {
   })
 
   it('目录型资产多文件：逐文件产出，新增文件全文新增', () => {
-    const root = setup()
-    const skill = path.join(root, '.ocean', 'skills', 'demo')
-    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
-    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: demo\nreviewStatus: approved\n---\n\n旧\n', 'utf-8')
-    fs.writeFileSync(path.join(skill, 'scripts', 'a.mjs'), 'export const a = 1\n', 'utf-8')
+    const root = setup((r) => {
+      const skill = path.join(r, '.ocean', 'skills', 'demo')
+      fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+      fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: demo\nreviewStatus: approved\n---\n\n旧\n', 'utf-8')
+      fs.writeFileSync(path.join(skill, 'scripts', 'a.mjs'), 'export const a = 1\n', 'utf-8')
+    })
 
     const ts = enqueue(root, {
       kind: 'skills',

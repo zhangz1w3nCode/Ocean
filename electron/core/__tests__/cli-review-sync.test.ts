@@ -143,7 +143,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
     fs.mkdirSync(path.join(proj, '.ocean', 'skills', 'demo', 'instance'), { recursive: true })
     fs.writeFileSync(path.join(proj, '.ocean', 'skills', 'demo', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     writeAsset(proj, 'skills/demo/SKILL.md', '---\nname: demo\n---\n\n技能\n')
-    // instance 段：sync 不提交，但不得阻塞后续入队（alignToBranchHead 与 isSnapshotRelPath 对齐）
+    // instance 段：sync 不提交（与 isSnapshotRelPath 对齐），也不影响后续入队
     writeAsset(proj, 'skills/demo/instance/state.json', '{"runtime":true}\n')
 
     const applied = run(proj, ['review', 'sync', '--apply'])
@@ -158,7 +158,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
       'skills/demo/logo.png',
     ])
 
-    // 随后编辑能成功入队（不破 alignToBranchHead 拦）
+    // 随后编辑能成功入队（工作区有未跟踪/未提交文件不再拦入队）
     const updated = run(proj, ['node', 'update', 'a', '--content', '同步之后的新内容'])
     expect(updated.code, updated.stderr).toBe(0)
     expect(updated.stdout).toContain('queued nodes/a/')

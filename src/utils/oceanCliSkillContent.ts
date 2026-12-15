@@ -34,14 +34,15 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean review sync [--apply] [--json]\` | 一键同步资产：把 \`.ocean/\` 下已有资产（未跟踪的 + 有未提交改动的）采纳为「已通过」并一次性提交（跳过逐条审核），补齐缺失的审核标记字段；默认 dry-run 只打印计划，\`--apply\` 才写盘并提交；\`--json\` 输出计划/结果的完整结构 |
 
 约定：
+- **线上 / 已通过 = 托管分支 HEAD**：入队不再检查工作区是否干净（已跟踪文件的手动改动 / 未跟踪文件都不拦入队）；审核 diff / 详情 / 无差异判定一律读 HEAD 树、不读工作区；update 类命令的现有内容底稿优先读 HEAD（HEAD 没有时回退磁盘，支持拷进来还没通过的新资产）；\`review approve\` 先回退该资产范围在 HEAD 里的手动改动，再落盘快照并提交（该资产内未跟踪的手工文件保留原样、不入提交）
 - 托管态下 \`create/update\` 输出 \`queued <kind>/<name>/<timestamp>\`，**线上文件不变**；未托管则直接落盘
 - **无内容变更不入队**：托管态下若提交内容剥离审核字段（\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`）后与线上已通过版本逐文件相同，则不建快照、**不入队**，输出「与线上无差异，未入队」（\`--json\` 为 \`{ action: "unchanged", kind, name }\`，没有时间戳）；**仅改审核字段的保存同样视为无内容变更**。工作流草稿 \`save\` / \`import\` 同此口径
 - 托管态下 \`delete\` / 工作流 \`rename\` / 知识 \`domain update\` 一律被拒绝（入队模型没有直写逃生口）
 - 同资产可有多条待审，按时间戳排队逐条通过；**后通过的快照会覆盖先通过的**（越序通过默认被拦，需 \`--force\`）
 - \`review diff\` / \`review show --diff\` 的 diff 口径：比较时**只剥离审核字段**（\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`），\`description\` / \`tags\` 等真实元信息变更仍可见（剥过时 stderr 提示一行）；二进制文件只标记不产 diff；线上没有该文件（新建资产）按空内容对比；无可见差异时输出「无内容变化（仅审核字段变化）」，多文件资产按 \`=== <relPath> ===\` 分节
-- **通过即删除的文件必须可见**：目录型资产里「不在快照内但已跟踪」的线上文件（= 作者在草稿里删掉的）仍会随通过删除，但审核详情、\`review show --diff\` / \`review diff\`、\`review approve\` 都会在事前/事后列出（JSON 字段 \`deletedFiles\`）；不在快照内且不会被删的文件（git 未跟踪的手写文件、快照域之外的路径如 \`skills/<name>/**/instance/**\`）一律保留，并在详情里说明（JSON 字段 \`skippedPruneFiles\`）
+- **通过即删除的文件必须可见**：目录型资产里「不在快照内、HEAD 里快照域内的文本文件」（= 作者在草稿里删掉的）仍会随通过删除，但审核详情、\`review show --diff\` / \`review diff\`、\`review approve\` 都会在事前/事后列出（JSON 字段 \`deletedFiles\`）；快照域之外的 HEAD 文本文件（如 \`skills/<name>/**/instance/**\`）一律保留，并在详情里说明（JSON 字段 \`skippedPruneFiles\`）；工作区未跟踪的手工文件不在 HEAD、不删也不列入（当作没看到）；HEAD 里的二进制文件仍不动、不进删除候选（单独列在 \`binaryFiles\`）
 - **删除清单是按当前线上算的，不等于「点通过就会删」**：条目 \`stale\`（基线已落后）时通过会被后端拒绝，删除只会在 \`--force\` 强过时发生——此时文本提示是「该条目已过时，通过会被拒绝；若用 \`--force\` 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」；能正常通过的条目仍是「本次通过会删除 N 个文件」
-- **一键同步（\`review sync\`）**：规范化（补 \`reviewStatus\` / \`reviewedAt\`）只对六类目录内、快照域（\`isSnapshotRelPath\`）内的文本主文件做（\`<kind>/<name>.md\`、\`skills/<name>/SKILL.md\`、\`workflows/<name>/WORKFLOW.md\`）；**二进制/非 UTF-8 文件不补审核标记但原样入库**（内容一字不改，单独列在 \`binaryFiles\`；否则未跟踪二进制会让工作区永远不干净、\`alignToBranchHead\` 永远拒绝入队）；instance 段 / \`.git\` 目录 / \`.DS_Store\` / \`.review.json\` / 快照域外的文件**不写、不 stage、不删除**，计入 \`skipped\`（\`skippedCounts\` 按原因分：\`instance\` / \`git-dir\` / \`ds-store\` / \`review-meta\` / \`outside-snapshot\`）；审核标记与 \`approve\` 同一份字段集（\`approvedContent()\`），已 \`approved\` 且有 \`reviewedAt\` 的文件不动（幂等）；提交信息 \`chore(review): 同步 N 个资产\`（body 按类型列明细）；**不动审核队列**（只统计受影响的过期待审条数 \`stalePending\` 并提示，不删除不改写条目）与 \`.ocean/.gitignore\` / \`review-git.json\`；无改动输出「资产已是最新，无需同步」且不制造空提交；未托管 / 仓库不可用 / 嵌套旧 \`.git\` 直接报错，退出码非 0
+- **一键同步（\`review sync\`）**：规范化（补 \`reviewStatus\` / \`reviewedAt\`）只对六类目录内、快照域（\`isSnapshotRelPath\`）内的文本主文件做（\`<kind>/<name>.md\`、\`skills/<name>/SKILL.md\`、\`workflows/<name>/WORKFLOW.md\`）；**二进制/非 UTF-8 文件不补审核标记但原样入库**（内容一字不改，单独列在 \`binaryFiles\`）；instance 段 / \`.git\` 目录 / \`.DS_Store\` / \`.review.json\` / 快照域外的文件**不写、不 stage、不删除**，计入 \`skipped\`（\`skippedCounts\` 按原因分：\`instance\` / \`git-dir\` / \`ds-store\` / \`review-meta\` / \`outside-snapshot\`）；审核标记与 \`approve\` 同一份字段集（\`approvedContent()\`），已 \`approved\` 且有 \`reviewedAt\` 的文件不动（幂等）；提交信息 \`chore(review): 同步 N 个资产\`（body 按类型列明细）；**不动审核队列**（只统计受影响的过期待审条数 \`stalePending\` 并提示，不删除不改写条目）与 \`.ocean/.gitignore\` / \`review-git.json\`；无改动输出「资产已是最新，无需同步」且不制造空提交；未托管 / 仓库不可用 / 嵌套旧 \`.git\` 直接报错，退出码非 0
 - \`review list --json\` 的每条带 \`stale\`：入队时的线上基线（\`baseRef\`）与当前 HEAD 不一致时为 \`true\`（列表/详情标「已过时」，通过会被拒绝，除非 \`--force\`）；\`review show --json\` / \`review diff --json\` 同样带 \`stale\`（同一份判定），\`review approve --json\` 额外带 \`deletedFiles\` / \`skippedPruneFiles\`，以及 \`--force\` 生效时的 \`forced: true\` 与 \`forcedOverrides\`（实际放过的拦截项，如「同资产存在更新的待审快照 …」与「快照基线已落后于线上」）
 
 ### 版本对比（diff）：只看已通过版本，与审核队列无关
@@ -62,7 +63,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 | | 比较对象 | 参数 | 读哪里 |
 |---|---|---|---|
-| \`ocean review diff <type> <name> <timestamp>\` | 审核队列里的**待审快照** vs 线上 | 时间戳 | 队列快照 + 线上文件 |
+| \`ocean review diff <type> <name> <timestamp>\` | 审核队列里的**待审快照** vs 线上（HEAD） | 时间戳 | 队列快照 + HEAD 树 |
 | \`ocean diff <kind> <name> --from <ref>\` | **两个已通过版本之间** | git ref | git 历史（已提交的树） |
 
 场景：想知道「这次待审改了什么」→ \`review diff\`；想知道「上个版本到这个版本改了什么」→ \`ocean diff --from <旧ref>\`。

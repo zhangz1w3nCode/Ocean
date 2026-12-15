@@ -601,9 +601,9 @@ export interface ReviewDetail {
   files: ReviewFileDiff[]
   // 二进制文件（不参与 diff）：进不了快照，通过时也不会被改写/删除
   binaryFiles: string[]
-  // 不在快照内且已跟踪的线上文本文件：通过时会从线上删除（点「通过」之前就展示）
+  // 不在快照内、HEAD 里快照域内的文本文件：通过时会从线上删除（点「通过」之前就展示）
   deletedFiles: string[]
-  // 快照之外的线上文本文件里不会被删的部分（未跟踪 + 快照域之外的路径）
+  // 快照之外的 HEAD 文本文件里不会被删的部分（快照域之外的路径如 instance 段）；工作区未跟踪文件不在 HEAD、不列入
   skippedPruneFiles: string[]
 }
 

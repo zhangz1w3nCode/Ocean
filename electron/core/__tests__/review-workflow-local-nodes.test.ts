@@ -385,7 +385,7 @@ describe('第二轮编辑不丢上一轮已通过的局部节点（草稿播种�
     expect(gitNames(root)).toContain('D\tworkflows/w1/nodes/局部B.md')
   })
 
-  it('线上未跟踪的手写节点文件通过时保留，并作为 skippedPruneFiles 返回', () => {
+  it('工作区未跟踪的手写节点文件（不在 HEAD）通过时保留，不删也不列入 skippedPruneFiles（当作没看到）', () => {
     const root = tmpRoot()
     fs.mkdirSync(path.join(root, '.ocean'), { recursive: true })
     expect(initReviewGit(root).success).toBe(true)
@@ -402,13 +402,13 @@ describe('第二轮编辑不丢上一轮已通过的局部节点（草稿播种�
     const leftover = path.join(nodesDir, '遗留.md')
     fs.writeFileSync(leftover, '# 手写遗留\n', 'utf-8')
 
-    // 审核详情先给出「这条不会被删」的说明（桌面审核页那一行）
+    // 审核详情不列它：工作区未跟踪文件不在 HEAD
     const detail = getEntryDetail(root, 'workflows', 'w1', second.timestamp!)
-    expect(detail.skippedPruneFiles).toEqual(['nodes/遗留.md'])
+    expect(detail.skippedPruneFiles).toBeUndefined()
 
     const approved = approveEntry(root, 'workflows', 'w1', second.timestamp!)
     expect(approved.success).toBe(true)
-    expect(approved.skippedPruneFiles).toEqual(['nodes/遗留.md'])
+    expect(approved.skippedPruneFiles).toBeUndefined()
     expect(fs.readFileSync(leftover, 'utf-8')).toBe('# 手写遗留\n')
     // 未审核的内容不进这条提交（prune 不删它，也不替用户提交它）
     expect(gitNames(root)).not.toContain('A\tworkflows/w1/nodes/遗留.md')
@@ -477,7 +477,7 @@ describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
     ].sort())
   })
 
-  it.skipIf(!CLI_EXISTS)('第二轮只加 局部C：第一轮的 局部B 仍在；未跟踪的遗留文件保留并在 approve 输出里提示', () => {
+  it.skipIf(!CLI_EXISTS)('第二轮只加 局部C：第一轮的 局部B 仍在；工作区未跟踪的遗留文件保留且不出现在 approve 输出里', () => {
     expect(run(['review', 'init']).code).toBe(0)
     expect(run(['workflow', 'create', 'w1']).code).toBe(0)
     expect(run(['workflow', 'local-node', 'create', 'w1', '局部B', '--content', 'B v1']).code).toBe(0)
@@ -501,8 +501,7 @@ describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
     fs.writeFileSync(leftover, '# 手写遗留\n', 'utf-8')
     const approved = run(['review', 'approve', 'workflows', 'w1', pending[0].timestamp])
     expect(approved.code, approved.stderr).toBe(0)
-    expect(approved.stdout).toContain('提示:')
-    expect(approved.stdout).toContain('nodes/遗留.md')
+    expect(approved.stdout).not.toContain('nodes/遗留.md')
     expect(fs.readFileSync(leftover, 'utf-8')).toBe('# 手写遗留\n')
     expect(fs.readFileSync(path.join(proj, '.ocean', 'workflows', 'w1', 'nodes', '局部B.md'), 'utf-8'))
       .toBe('B v1')

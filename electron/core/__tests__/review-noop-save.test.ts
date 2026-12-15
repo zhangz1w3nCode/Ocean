@@ -21,8 +21,8 @@ import * as skill from '../skill'
  * 通过后留下一条只改 reviewStatus 的空提交。
  *
  * 全部落在真实 tmp 项目 + 真实 git 仓库（不 mock git），断言用户能观察到的结果。
- * 注意：托管仓库的基线提交包含种子文件，所以必须「先写线上种子、再 initReviewGit」，
- * 否则未跟踪文件会让 alignToBranchHead 中止入队。
+ * 注意：托管仓库的「线上」= 托管分支 HEAD（入队不读工作区）；基线提交包含种子文件，
+ * 所以用例必须「先写种子、再 initReviewGit」。
  */
 
 const tmpRoots: string[] = []

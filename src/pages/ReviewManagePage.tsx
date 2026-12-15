@@ -203,7 +203,7 @@ export const ReviewManagePage: FC = () => {
         {statusFilter === 'pending' && status.pendingCommits > 0 && (
           <div className="max-w-6xl mx-auto mb-3 flex items-start gap-1.5 text-xs text-amber-600">
             <AlertCircle size={14} className="mt-0.5 shrink-0" />
-            <span>存在 {status.pendingCommits} 个未提交变更（多为提交失败留下的线上内容），再次通过审核即可补齐提交</span>
+            <span>存在 {status.pendingCommits} 个未提交变更（不影响保存与入队；审核通过只提交该资产范围内的变更）</span>
           </div>
         )}
 

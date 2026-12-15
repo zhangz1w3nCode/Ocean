@@ -22,7 +22,7 @@ import {
   workflowHeadCommit,
   writeDraft,
 } from './workflow-draft'
-import { isManaged } from './review-git'
+import { headAssetFiles, isManaged, readHeadAssetText } from './review-git'
 import type { QueueFile } from './review-queue'
 
 // --- path helpers ---
@@ -69,11 +69,55 @@ function listNodeDirFiles(dir: string): string[] {
 
 // --- flow.json read/write ---
 
-// 线上已通过版本（托管态下即托管分支 HEAD 的内容）
+// 读取展示用：读磁盘（编辑器能看到工作区里的手动改动）
 function readFlowJson(root: string, name: string): any {
   const p = flowJsonPath(root, name)
   if (!fs.existsSync(p)) throw new Error(`工作流不存在: ${name}`)
   return JSON.parse(fs.readFileSync(p, 'utf-8'))
+}
+
+// 审核链路用的「线上已通过版本」：托管态以 HEAD 为准（不读工作区的手动改动），
+// HEAD 没有该资产时回退磁盘（支持拷进来还没通过的新工作流）。
+function readOnlineFlowJson(root: string, name: string): any {
+  const headText = readHeadAssetText(root, 'workflows', name, 'meta-data/flow.json')
+  if (headText !== null) return JSON.parse(headText)
+  const p = flowJsonPath(root, name)
+  if (!fs.existsSync(p)) throw new Error(`工作流不存在: ${name}`)
+  return JSON.parse(fs.readFileSync(p, 'utf-8'))
+}
+
+// 派生草稿时回填的稳定 id：同样优先 HEAD（已通过版本），HEAD 没有时回退磁盘 / 草稿
+function workflowIdForBaseline(root: string, name: string): string {
+  const headMd = readHeadAssetText(root, 'workflows', name, 'WORKFLOW.md')
+  if (headMd !== null) return readFrontmatterField(headMd, 'id') || name
+  const mdPath = workflowMdPath(root, name)
+  if (fs.existsSync(mdPath)) {
+    return readFrontmatterField(fs.readFileSync(mdPath, 'utf-8'), 'id') || name
+  }
+  const draft = readDraft(root, name)
+  const fromDraft = draft?.flow?.id
+  return typeof fromDraft === 'string' && fromDraft.trim() ? fromDraft.trim() : ''
+}
+
+// 从 HEAD 树的 nodes/*.md 播种草稿（托管态以 HEAD 为唯一来源，不读工作区手动改动）：
+// 草稿已有同名文件时不覆盖；只搬直接 .md 子文件与文本文件。
+function seedDraftLocalNodesFromHead(root: string, name: string): number {
+  const targetDir = draftLocalNodesDir(root, name)
+  let seeded = 0
+  for (const relPath of headAssetFiles(root, 'workflows', name)) {
+    if (!relPath.startsWith('nodes/')) continue
+    const fileName = relPath.slice('nodes/'.length)
+    if (!fileName || fileName.includes('/')) continue
+    if (fileName.startsWith('.') || !fileName.toLowerCase().endsWith('.md')) continue
+    const content = readHeadAssetText(root, 'workflows', name, relPath)
+    if (content === null) continue
+    const target = path.join(targetDir, fileName)
+    if (fs.existsSync(target)) continue
+    fs.mkdirSync(targetDir, { recursive: true })
+    fs.writeFileSync(target, content, 'utf-8')
+    seeded += 1
+  }
+  return seeded
 }
 
 // 不经过审核的直写：仅用于重命名这类本就要改线上目录的操作
@@ -103,23 +147,28 @@ function ensureDraft(root: string, name: string): WorkflowDraft {
   const wfName = requireWorkflowName(name)
   const existing = readDraft(root, wfName)
   if (existing) return existing
-  if (!fs.existsSync(flowJsonPath(root, wfName))) {
+  const hasHeadAsset = headAssetFiles(root, 'workflows', wfName).length > 0
+  if (!hasHeadAsset && !fs.existsSync(flowJsonPath(root, wfName))) {
     throw new Error(`工作流不存在: ${wfName}（没有可派生的已通过版本），请先执行 ocean workflow create ${wfName}`)
   }
-  const flow = readFlowJson(root, wfName)
+  const flow = readOnlineFlowJson(root, wfName)
   if (!flow || typeof flow !== 'object' || Array.isArray(flow)) {
     throw new Error(`工作流 flow.json 格式非法: ${wfName}`)
   }
   if (typeof flow.id !== 'string' || !flow.id.trim()) {
-    const seeded = workflowId(root, wfName)
+    const seeded = workflowIdForBaseline(root, wfName)
     if (seeded) flow.id = seeded
   }
   if (typeof flow.name !== 'string' || !flow.name.trim()) flow.name = wfName
   const draft = newDraft(root, wfName, flow)
   // 托管态：nodes/ 的唯一权威是草稿（saveAsset 的 replaceScopes），派生草稿时必须把线上
   // 已通过的 nodes/*.md 播种进来；否则本轮没碰过的节点会被当成「草稿里删掉了」prune 掉。
+  // 托管态优先从 HEAD 播种（不读工作区手动改动）；HEAD 没有该资产（拷进来的新工作流）才回退磁盘。
   // 未托管态不播种：save 时 collectLocalNodeFiles 直接读线上 nodes/，草稿副本只会变成陈旧数据。
-  if (isManaged(root)) seedDraftLocalNodes(root, wfName, localNodesDir(root, wfName))
+  if (isManaged(root)) {
+    if (hasHeadAsset) seedDraftLocalNodesFromHead(root, wfName)
+    else seedDraftLocalNodes(root, wfName, localNodesDir(root, wfName))
+  }
   writeDraft(root, draft)
   return draft
 }
@@ -471,9 +520,15 @@ function collectLocalNodeFiles(root: string, wfName: string, flow: any): QueueFi
       contents.set(name, embedded)
       continue
     }
-    // 图里声明了但没有内联内容：沿用线上已有文件（历史版本写入的节点），不凭空清空
-    const live = path.join(localNodesDir(root, wfName), `${name}.md`)
-    contents.set(name, fs.existsSync(live) ? fs.readFileSync(live, 'utf-8') : '')
+    // 图里声明了但没有内联内容：沿用线上已有文件（历史版本写入的节点），不凭空清空。
+    // 托管态有 HEAD 版本时只读 HEAD（不读工作区手动改动）；HEAD 没有该资产才回退磁盘。
+    if (isManaged(root) && headAssetFiles(root, 'workflows', wfName).length > 0) {
+      const headText = readHeadAssetText(root, 'workflows', wfName, `nodes/${name}.md`)
+      contents.set(name, headText ?? '')
+    } else {
+      const live = path.join(localNodesDir(root, wfName), `${name}.md`)
+      contents.set(name, fs.existsSync(live) ? fs.readFileSync(live, 'utf-8') : '')
+    }
   }
   return [...contents.entries()].map(([name, content]) => ({ relPath: `nodes/${name}.md`, content }))
 }
@@ -482,6 +537,9 @@ function collectLocalNodeFiles(root: string, wfName: string, flow: any): QueueFi
 function readFlowForInspection(root: string, wfName: string): any | null {
   const draft = readDraft(root, wfName)
   if (draft) return draft.flow
+  if (isManaged(root) && headAssetFiles(root, 'workflows', wfName).length > 0) {
+    return readOnlineFlowJson(root, wfName)
+  }
   if (fs.existsSync(flowJsonPath(root, wfName))) return readFlowJson(root, wfName)
   return null
 }
@@ -922,7 +980,11 @@ export function updateLocalNode(root: string, wfName: string, nodeName: string, 
   const name = normalizeLocalNodeName(nodeName)
   const draftPath = path.join(draftLocalNodesDir(root, wf), `${name}.md`)
   const livePath = path.join(localNodesDir(root, wf), `${name}.md`)
-  if (!fs.existsSync(livePath) && !fs.existsSync(draftPath)) throw new Error(`局部节点不存在: ${name}`)
+  // 不存在判断：HEAD ∪ 磁盘 ∪ 草稿 任一存在即可继续
+  const headHasNode = isManaged(root) && headAssetFiles(root, 'workflows', wf).includes(`nodes/${name}.md`)
+  if (!fs.existsSync(livePath) && !fs.existsSync(draftPath) && !headHasNode) {
+    throw new Error(`局部节点不存在: ${name}`)
+  }
   if (isManaged(root)) {
     ensureDraft(root, wf)
     fs.mkdirSync(path.dirname(draftPath), { recursive: true })
@@ -942,9 +1004,12 @@ export function delLocalNode(root: string, wfName: string, nodeName: string): vo
   const livePath = path.join(localNodesDir(root, wf), `${name}.md`)
   const hadDraftFile = fs.existsSync(draftPath)
   const hadLiveFile = fs.existsSync(livePath)
+  const headHasNode = isManaged(root) && headAssetFiles(root, 'workflows', wf).includes(`nodes/${name}.md`)
   const flow = readFlowForInspection(root, wf)
   const inFlow = !!flow && localNodeIdsInFlow(flow, name).size > 0
-  if (!hadDraftFile && !hadLiveFile && !inFlow) throw new Error(`局部节点不存在: ${name}`)
+  if (!hadDraftFile && !hadLiveFile && !inFlow && !headHasNode) {
+    throw new Error(`局部节点不存在: ${name}`)
+  }
   const managed = isManaged(root)
   // 托管：删除必须能随 workflow save 生效，所以草稿图先就位（derive 自线上已通过版本）
   if (managed) ensureDraft(root, wf)

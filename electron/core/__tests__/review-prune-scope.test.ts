@@ -185,7 +185,7 @@ describe('P1-T3-1：真会被删的已跟踪文件必须在通过之前就可见
 })
 
 describe('P1-T3-1 / P1-T5-1 交叉：快照域之外的已跟踪文件一律保留并说明', () => {
-  it('skills 下任意深度的 instance 子目录与未跟踪文件：都不删、都列在保留里；只有快照域内的才出现在 deletedFiles', () => {
+  it('skills 下任意深度的 instance 子目录：不删、列在保留里；未跟踪手写文件当作没看到（不删也不列）；快照域内的才出现在 deletedFiles', () => {
     const root = tmpRoot()
     write(root, ['skills', 'sk', 'SKILL.md'], '---\nname: sk\ndescription: d\n---\n\n正文 v1\n')
     write(root, ['skills', 'sk', 'scripts', 'instance', 'x.md'], 'nested\n')
@@ -201,15 +201,15 @@ describe('P1-T3-1 / P1-T5-1 交叉：快照域之外的已跟踪文件一律保�
     write(root, ['skills', 'sk', 'scripts', '手写遗留.md'], '未跟踪\n')
 
     const detail = getEntryDetail(root, 'skills', 'sk', ts)
-    // 快照域内 + 已跟踪 → 会被删，必须列出
+    // 快照域内 + HEAD 里存在 → 会被删，必须列出
     expect(detail.deletedFiles).toEqual(['scripts/orphan.md'])
-    // 快照域之外（instance 段）与未跟踪 → 保留，也必须列出
-    expect(detail.skippedPruneFiles).toEqual(['scripts/instance/x.md', 'scripts/手写遗留.md'])
+    // 快照域之外（instance 段）的 HEAD 文件 → 保留并列出；未跟踪手写文件不在 HEAD → 不列
+    expect(detail.skippedPruneFiles).toEqual(['scripts/instance/x.md'])
 
     const approved = approveEntry(root, 'skills', 'sk', ts)
     expect(approved.success).toBe(true)
     expect(approved.deletedFiles).toEqual(['scripts/orphan.md'])
-    expect(approved.skippedPruneFiles).toEqual(['scripts/instance/x.md', 'scripts/手写遗留.md'])
+    expect(approved.skippedPruneFiles).toEqual(['scripts/instance/x.md'])
     expect(fs.existsSync(live(root, 'skills', 'sk', 'scripts', 'orphan.md'))).toBe(false)
     expect(read(root, 'skills', 'sk', 'scripts', 'instance', 'x.md')).toBe('nested\n')
     expect(read(root, 'skills', 'sk', 'scripts', '手写遗留.md')).toBe('未跟踪\n')

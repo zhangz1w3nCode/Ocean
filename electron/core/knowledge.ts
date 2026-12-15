@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
-import { alignToBranchHead, isManaged } from './review-git'
+import { readAssetTextForUpdate } from './review-git'
 import { type FrontmatterPatchValue, patchFrontmatter, renderBodyBlock } from './frontmatter-patch'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
@@ -38,13 +38,6 @@ export function read(root: string, relPath: string): string {
   return fs.readFileSync(filePath, 'utf-8')
 }
 
-// 托管开启时先对齐 HEAD：读到的编辑基线必须等于托管分支最新（D3）
-function ensureBaseline(root: string): void {
-  if (!isManaged(root)) return
-  const aligned = alignToBranchHead(root)
-  if (!aligned.success) throw new Error(aligned.error || '无法对齐托管分支 HEAD')
-}
-
 export function create(root: string, relPath: string, content: string, opts?: {
   summary?: string
   tags?: string[]
@@ -75,10 +68,13 @@ export function update(root: string, relPath: string, content: string, opts?: {
   summary?: string
   tags?: string[]
 }): SaveAssetResult {
-  ensureBaseline(root)
-  const filePath = path.join(dir(root), relPath.endsWith('.md') ? relPath : `${relPath}.md`)
-  if (!fs.existsSync(filePath)) throw new Error(`知识不存在: ${relPath}`)
-  const raw = fs.readFileSync(filePath, 'utf-8')
+  const d = dir(root)
+  const filePath = path.join(d, relPath.endsWith('.md') ? relPath : `${relPath}.md`)
+  const assetRelPath = path.relative(d, filePath).split(path.sep).join('/')
+  const assetName = assetRelPath.replace(/\.md$/, '')
+  // 现有内容底稿：托管态优先读 HEAD（已通过版本），HEAD 不存在时回退磁盘（拷进来还没通过的新资产）
+  const raw = readAssetTextForUpdate(root, 'knowledges', assetName, assetRelPath, filePath)
+  if (raw === null) throw new Error(`知识不存在: ${relPath}`)
   // 字段级补丁：只改传入的字段，嵌套映射、块标量、注释、键序都按原文保留
   const patch: Record<string, FrontmatterPatchValue> = {}
   if (opts?.summary !== undefined) {
@@ -95,11 +91,10 @@ export function update(root: string, relPath: string, content: string, opts?: {
   patch.domain = fileDomain !== '.' ? fileDomain : undefined
   patch.status = undefined
   const updated = patchFrontmatter(raw, patch, { body: content })
-  const d = dir(root)
   return assertSaved(saveAsset(root, {
     kind: 'knowledges',
-    name: path.relative(d, filePath).replace(/\.md$/, ''),
-    files: [{ relPath: path.relative(d, filePath).split(path.sep).join('/'), content: updated }],
+    name: assetName,
+    files: [{ relPath: assetRelPath, content: updated }],
     source: 'update',
   }))
 }

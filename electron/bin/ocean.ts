@@ -847,8 +847,8 @@ flag:
 子命令:
   list    列出待审/已拒绝/已通过（已通过来自 git log）
   show    查看某条待审的文件与主文件内容（--diff 追加逐文件对比）
-  diff    待审快照 vs 线上已通过版本的逐文件 unified diff
-  approve 通过：落盘 + 该资产一条提交 + 删除队列快照
+  diff    待审快照 vs 线上已通过版本（托管分支 HEAD）的逐文件 unified diff
+  approve 通过：先回退该资产范围手动改动到 HEAD → 落盘 + 该资产一条提交 + 删除队列快照
   reject  拒绝：原因必填，只改队列快照，不动线上与 git
   sync    一键同步资产：把 .ocean/ 下已有资产规范化为「已通过」并一次性提交（默认 dry-run，--apply 执行）
   status  托管状态（是否托管、分支、待审数、未提交变更数）
@@ -876,10 +876,15 @@ diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段�
 （stdout 不出现它们，被剔过时在 stderr 提示一行）。二进制文件只标记、不产 diff；
 新建资产（线上没有该文件）按空内容对比；无可见差异时输出「无内容变化」。
 
-通过时会从线上删除的已跟踪文件（不在快照内 = 作者在草稿里删掉的）会单独列一行，
-review diff / show --diff / approve 输出与 JSON（deletedFiles）都给；不在快照内且不会被删的
-文件（未跟踪手写文件、快照域之外的路径如 skills/<n>/**/instance/**）一律保留并列为
-skippedPruneFiles。删除清单是按当前线上算的：条目已过时（stale = 基线已落后于线上）时
+线上 / 已通过 = 托管分支 HEAD：入队不检查工作区是否干净（已跟踪文件的手动改动 / 未跟踪文件都不拦入队）；
+审核 diff / 详情 / 无差异判定一律读 HEAD 树、不读工作区；update 类命令的现有内容底稿优先读 HEAD
+（HEAD 没有时回退磁盘）；approve 先回退该资产范围的手动改动到 HEAD 再落盘快照并提交，
+该资产内未跟踪的手工文件保留原样、不入提交。
+
+通过时会从线上（HEAD）删除的文件（快照域内、文本、不在快照内 = 作者在草稿里删掉的）会单独列一行，
+review diff / show --diff / approve 输出与 JSON（deletedFiles）都给；快照域之外的 HEAD 路径
+（如 skills/<n>/**/instance/**）一律保留并列为 skippedPruneFiles；工作区未跟踪的手工文件不在 HEAD、
+不删也不列入（当作没看到）。删除清单是按当前线上（HEAD）算的：条目已过时（stale = 基线已落后于线上）时
 通过会被拒绝，删除只会在 --force 强过时发生，因此那一行写「该条目已过时，通过会被拒绝；
 若用 --force 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」。
 

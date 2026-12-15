@@ -131,7 +131,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
       }
       handleClose(true)
     } else {
-      // 后端原文优先（例如入队基线被脏改动拦住的具体文件清单），异常时才用兜底文案
+      // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
       addToast(outcome.error || (mode === 'create' ? '资源创建失败，请重试' : '资源更新失败，请重试'), 'error')
     }
   }

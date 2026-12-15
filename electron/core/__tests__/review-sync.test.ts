@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import * as child_process from 'node:child_process'
-import { alignToBranchHead, initReviewGit, managedStateDetail, runGit } from '../review-git'
+import { headAssetFiles, initReviewGit, managedStateDetail, runGit } from '../review-git'
 import { enqueue, listQueue, readEntry } from '../review-queue'
 import { applyAssetSync, planAssetSync } from '../review-sync'
 
@@ -419,9 +419,9 @@ describe('二进制 / 非 UTF-8：不补审核标记，但必须原样入库', (
       'skills/demo/legacy.md',
       'skills/demo/logo.png',
     ])
-    // 验收点：git status 干净（不再有 ??），alignToBranchHead 放行
+    // 验收点：git status 干净（不再有 ??），HEAD 树里已包含全部入库文件（含二进制/非 UTF-8）
     expect(statusShort(root)).toBe('')
-    expect(alignToBranchHead(root).success).toBe(true)
+    expect(headAssetFiles(root, 'skills', 'demo')).toEqual(['SKILL.md', 'legacy.md', 'logo.png'])
     // 幂等：第二次无需同步
     const again = applyAssetSync(root)
     expect(again.changed).toBe(false)

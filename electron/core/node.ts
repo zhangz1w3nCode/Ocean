@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
-import { alignToBranchHead, isManaged } from './review-git'
+import { readAssetTextForUpdate } from './review-git'
 import { patchFrontmatter, renderBodyBlock } from './frontmatter-patch'
 
 export function dir(root: string): string {
@@ -21,13 +21,6 @@ export function list(root: string): string[] {
 export function read(root: string, name: string): string {
   const filePath = path.join(dir(root), `${name}.md`)
   return fs.readFileSync(filePath, 'utf-8')
-}
-
-// 托管开启时先对齐 HEAD：读到的编辑基线必须等于托管分支最新（D3）
-function ensureBaseline(root: string): void {
-  if (!isManaged(root)) return
-  const aligned = alignToBranchHead(root)
-  if (!aligned.success) throw new Error(aligned.error || '无法对齐托管分支 HEAD')
 }
 
 export function create(root: string, name: string, content: string, opts?: {
@@ -53,10 +46,10 @@ export function update(root: string, name: string, content: string | null, opts?
   type?: string
   description?: string
 }): SaveAssetResult {
-  ensureBaseline(root)
   const filePath = path.join(dir(root), `${name}.md`)
-  if (!fs.existsSync(filePath)) throw new Error(`节点不存在: ${name}`)
-  const raw = fs.readFileSync(filePath, 'utf-8')
+  // 现有内容底稿：托管态优先读 HEAD（已通过版本），HEAD 不存在时回退磁盘（拷进来还没通过的新资产）
+  const raw = readAssetTextForUpdate(root, 'nodes', name, `${name}.md`, filePath)
+  if (raw === null) throw new Error(`节点不存在: ${name}`)
   // 字段级补丁：嵌套映射、块标量、注释、键序都按原文保留（content === null 时正文也逐字节不变）
   const patch: Record<string, string | undefined> = {}
   if (opts?.type) patch.type = opts.type

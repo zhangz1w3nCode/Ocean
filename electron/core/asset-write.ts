@@ -2,15 +2,22 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import {
   type AssetKind,
+  decodeSnapshotTextBuffer,
   isAssetKind,
   isDirKind,
   isSnapshotTextFile,
   liveAssetBaseDir,
   liveAssetPath,
   normalizeAssetNameForKind,
-  readSnapshotTextFile,
 } from './review-paths'
-import { alignToBranchHead, type ManagedState, managedStateDetail } from './review-git'
+import {
+  type ManagedState,
+  headAssetFiles,
+  headAssetTreeFiles,
+  managedStateDetail,
+  readHeadAssetBytes,
+  readHeadAssetText,
+} from './review-git'
 import { type DiffFileInput, diffReviewFiles, hasVisibleDiff } from './review-diff'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
 
@@ -124,30 +131,18 @@ const PRIMARY_FILE: Partial<Record<AssetKind, string>> = {
   workflows: 'WORKFLOW.md',
 }
 
-// 读取线上资产目录下的现有文件（递归）；workflows 排除运行期 instance/，忽略队列元数据。
-// 只收「文本文件」（唯一判定 isSnapshotTextFile：扩展名不是已知二进制 + 内容合法 UTF-8）：
+// 读取「线上」资产目录下的现有文件（递归）：托管分支 HEAD 树为准（不读工作区）。
+// headAssetFiles 已过滤快照域（排除任何 instance 段）与队列元数据 / .DS_Store / .git。
+// 只收「文本文件」（唯一判定 decodeSnapshotTextBuffer：扩展名不是已知二进制 + 内容合法 UTF-8）：
 // 二进制不进快照，通过时也不会被写坏/删除（P1-1）；Makefile/.env/无扩展名脚本按内容收（P1-A）。
 export function collectLiveAssetFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
   if (!isDirKind(kind)) return []
-  const base = liveAssetBaseDir(root, kind, name)
-  if (!fs.existsSync(base)) return []
   const out: QueueFile[] = []
-  const walk = (dir: string): void => {
-    for (const item of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (item.name === '.review.json' || item.name === '.git') continue
-      if (kind === 'workflows' && item.name === 'instance') continue
-      const full = path.join(dir, item.name)
-      if (item.isDirectory()) {
-        walk(full)
-        continue
-      }
-      const relPath = path.relative(base, full).split(path.sep).join('/')
-      const content = readSnapshotTextFile(relPath, full)
-      if (content === null) continue
-      out.push({ relPath, content })
-    }
+  for (const relPath of headAssetFiles(root, kind, name)) {
+    const content = readHeadAssetText(root, kind, name, relPath)
+    if (content === null) continue
+    out.push({ relPath, content })
   }
-  walk(base)
   return out
 }
 
@@ -177,18 +172,19 @@ export function mergeDirSnapshot(
   return { files: [...merged.values()] }
 }
 
-// 资产线上是否已存在（用于推断来源：新建 / 更新）
+// 资产线上（HEAD）是否已存在（用于推断来源：新建 / 更新）
 export function assetExistsLive(root: string, kind: AssetKind, name: string): boolean {
-  return fs.existsSync(liveAssetPath(root, kind, name))
+  return headAssetTreeFiles(root, kind, name).length > 0
 }
 
-// 线上当前内容的快照形态（键是快照内相对路径，与 enqueue 收到的 files 同一坐标系）。
+// 线上（HEAD）当前内容的快照形态（键是快照内相对路径，与 enqueue 收到的 files 同一坐标系）。
 // 目录型资产走 collectLiveAssetFiles（跳过 instance/、二进制）；单文件资产就一个 <name>.md
 function liveSnapshotFiles(root: string, kind: AssetKind, name: string): QueueFile[] {
   if (isDirKind(kind)) return collectLiveAssetFiles(root, kind, name)
-  const livePath = liveAssetPath(root, kind, name)
-  if (!fs.existsSync(livePath)) return []
-  return [{ relPath: `${name}.md`, content: fs.readFileSync(livePath, 'utf-8') }]
+  const relPath = `${name}.md`
+  const content = readHeadAssetText(root, kind, name, relPath)
+  if (content === null) return []
+  return [{ relPath, content }]
 }
 
 /**
@@ -237,36 +233,6 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   const invalid = validateFiles(kind, name, files || [])
   if (invalid) return { success: false, error: invalid }
 
-  // 单文件资产（<name>.md）：线上文件不是合法 UTF-8 文本时拒绝覆盖。
-  // 编辑器把它读成字符串时已经是替换字符，写回去就是不可逆损坏（与目录型资产同一个判定）。
-  // 这里不静默跳过：单文件资产只有一个文件，跳过等于什么都没存，必须报错才能被发现。
-  if (!isDirKind(kind)) {
-    const livePath = liveAssetPath(root, kind, name)
-    if (fs.existsSync(livePath) && !isSnapshotTextFile(path.basename(livePath), livePath)) {
-      return {
-        success: false,
-        error: `${kind}/${name}.md 不是合法 UTF-8 文本（可能是其它编码或二进制），已拒绝覆盖，原文件保持不变`,
-      }
-    }
-  }
-
-  // 目录型资产的调用方（技能编辑器草稿）会把目录里的文件当文本读回来再提交：
-  // 二进制文件在这里被换成替换字符，若照写就是不可逆的损坏（P1-1）。
-  // 判定用唯一的 isSnapshotTextFile（扩展名 + 线上同名文件的内容）：
-  // - 非文本项一律丢弃，线上原文件保持不变（collectLiveAssetFiles / prune 用同一判定）；
-  // - 扩展名是文本但线上内容是非法 UTF-8（GBK 的 .md）：同样丢弃并计入 skippedBinaryFiles（P1-A）。
-  const liveBase = liveAssetBaseDir(root, kind, name)
-  const skippedBinaryFiles = isDirKind(kind)
-    ? (files || [])
-        .map((f) => f.relPath)
-        .filter((relPath) => !isSnapshotTextFile(relPath, path.join(liveBase, ...relPath.split('/'))))
-    : []
-  const skippedSet = new Set(skippedBinaryFiles)
-  const writableFiles = skippedBinaryFiles.length > 0
-    ? (files || []).filter((f) => !skippedSet.has(f.relPath))
-    : (files || [])
-  const skipped = skippedBinaryFiles.length > 0 ? { skippedBinaryFiles } : {}
-
   const managed = managedStateDetail(root)
   if (managed.state === 'error') {
     return {
@@ -275,7 +241,62 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     }
   }
 
-  if (managed.state === 'none') {
+  // 托管态下「线上」= 托管分支 HEAD：写入门禁只看 HEAD 内容，工作区的手动改动 / 未跟踪文件一律不读。
+  // 未托管态没有分支，仍是直写磁盘：文本判定看目标磁盘文件。
+  const isManagedWrite = managed.state === 'managed'
+
+  // 单文件资产（<name>.md）：线上文件不是合法 UTF-8 文本时拒绝覆盖。
+  // 编辑器把它读成字符串时已经是替换字符，写回去就是不可逆损坏（与目录型资产同一个判定）。
+  // 这里不静默跳过：单文件资产只有一个文件，跳过等于什么都没存，必须报错才能被发现。
+  if (!isDirKind(kind)) {
+    const relPath = `${name}.md`
+    if (isManagedWrite) {
+      const headBuf = readHeadAssetBytes(root, kind, name, relPath)
+      if (headBuf !== null && decodeSnapshotTextBuffer(relPath, headBuf) === null) {
+        return {
+          success: false,
+          error: `${kind}/${name}.md 不是合法 UTF-8 文本（可能是其它编码或二进制），已拒绝覆盖，原文件保持不变`,
+        }
+      }
+    } else {
+      const livePath = liveAssetPath(root, kind, name)
+      if (fs.existsSync(livePath) && !isSnapshotTextFile(path.basename(livePath), livePath)) {
+        return {
+          success: false,
+          error: `${kind}/${name}.md 不是合法 UTF-8 文本（可能是其它编码或二进制），已拒绝覆盖，原文件保持不变`,
+        }
+      }
+    }
+  }
+
+  // 目录型资产的调用方（技能编辑器草稿）会把目录里的文件当文本读回来再提交：
+  // 二进制文件在这里被换成替换字符，若照写就是不可逆的损坏（P1-1）。
+  // 判定用唯一的尺子（扩展名 + 内容）：
+  // - 托管态：该文件在 HEAD 有版本时用 HEAD 内容判；不在 HEAD（新文件）按 isSnapshotTextFile(relPath, null) 的扩展名规则；
+  // - 未托管态：直写磁盘，按磁盘上同名文件的既有规则判。
+  // 非文本项一律丢弃，线上原文件保持不变（collectLiveAssetFiles / prune 用同一判定）；
+  // 扩展名是文本但内容非法 UTF-8（GBK 的 .md）同样丢弃并计入 skippedBinaryFiles（P1-A）。
+  const liveBase = liveAssetBaseDir(root, kind, name)
+  const skippedBinaryFiles = isDirKind(kind)
+    ? (files || [])
+        .map((f) => f.relPath)
+        .filter((relPath) => {
+          if (!isManagedWrite) {
+            return !isSnapshotTextFile(relPath, path.join(liveBase, ...relPath.split('/')))
+          }
+          const headBuf = readHeadAssetBytes(root, kind, name, relPath)
+          if (headBuf !== null) return decodeSnapshotTextBuffer(relPath, headBuf) === null
+          // 不在 HEAD 的新文件：没有内容可判，沿用既有扩展名规则
+          return !isSnapshotTextFile(relPath, null)
+        })
+    : []
+  const skippedSet = new Set(skippedBinaryFiles)
+  const writableFiles = skippedBinaryFiles.length > 0
+    ? (files || []).filter((f) => !skippedSet.has(f.relPath))
+    : (files || [])
+  const skipped = skippedBinaryFiles.length > 0 ? { skippedBinaryFiles } : {}
+
+  if (!isManagedWrite) {
     try {
       writeLiveFiles(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
       return { success: true, queued: false, ...skipped }
@@ -284,21 +305,16 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     }
   }
 
-  // D3：入队基线必须等于托管分支 HEAD，先做工作区检查（有脏改动/未跟踪文件则中止）
-  const aligned = alignToBranchHead(root)
-  if (!aligned.success) return { success: false, error: aligned.error || '无法对齐托管分支 HEAD' }
-
-  // 目录型资产：默认把线上现有文件合并进快照，避免"只带一个文件"的不完整快照；
+  // 目录型资产：默认把线上（HEAD）现有文件合并进快照，避免"只带一个文件"的不完整快照；
   // replaceScopes 里的目录按草稿为准（草稿删掉的文件不进快照，通过时从线上删掉）
   const snapshot = isDirKind(kind)
     ? mergeDirSnapshot(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
     : { files }
   if (snapshot.error) return { success: false, error: snapshot.error }
 
-  // 无内容变更的保存不入队（owner 决定）：剥离审核字段后与线上已通过内容完全相同 → 不建快照。
+  // 无内容变更的保存不入队（owner 决定）：剥离审核字段后与线上（HEAD）已通过内容完全相同 → 不建快照。
   // 否则「打开已通过资产、什么都不改直接保存」会入队，通过后留下一条只改 reviewStatus 的提交。
-  // 注意位置：这里的「线上」= 刚对齐过 HEAD 的工作区（alignToBranchHead 已保证 live == HEAD），
-  // 与 review diff 取的是同一份内容。未托管态在上面已直写返回，不受影响。
+  // 这里的「线上」= HEAD 树（不读工作区），与 review diff 取的是同一份内容。
   if (snapshotMatchesLive(root, kind, name, snapshot.files!)) {
     return { success: true, queued: false, unchanged: true, ...skipped }
   }
