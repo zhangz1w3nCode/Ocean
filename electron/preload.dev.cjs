@@ -169,6 +169,9 @@ const electronAPI = {
   reviewAssetDiff: (kind, name, hash) => ipcRenderer.invoke('review-asset-diff', kind, name, hash),
   loadReviewConfig: () => ipcRenderer.invoke('load-review-config'),
   saveReviewConfig: (config) => ipcRenderer.invoke('save-review-config', config),
+  // 一键同步资产：plan 只读（预览）、apply 写盘 + 提交
+  reviewSyncPlan: () => ipcRenderer.invoke('review-sync-plan'),
+  reviewSyncApply: () => ipcRenderer.invoke('review-sync-apply'),
 
 }
 

@@ -262,7 +262,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   resource    资源 CRUD
   agent       智能体 CRUD
   skill       技能 CRUD
-  review      资产审核队列与本地托管（list | show [--diff] | diff | approve | reject）
+  review      资产审核队列与本地托管（list | show [--diff] | diff | approve | reject | sync）
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   config      配置管理
@@ -850,6 +850,7 @@ flag:
   diff    待审快照 vs 线上已通过版本的逐文件 unified diff
   approve 通过：落盘 + 该资产一条提交 + 删除队列快照
   reject  拒绝：原因必填，只改队列快照，不动线上与 git
+  sync    一键同步资产：把 .ocean/ 下已有资产规范化为「已通过」并一次性提交（默认 dry-run，--apply 执行）
   status  托管状态（是否托管、分支、待审数、未提交变更数）
   init    开启托管：git init + 白名单 .gitignore + 现有资产基线提交
   branch  切换托管分支（不存在则新建，保留历史）
@@ -857,6 +858,7 @@ flag:
 用法:
   ocean review diff <type> <name> <timestamp> [--context N] [--json]
   ocean review show <type> <name> <timestamp> [--diff]
+  ocean review sync [--apply] [--json]
 
 flag:
   --status pending|approved|rejected   list 的状态筛选（默认 pending）
@@ -864,6 +866,7 @@ flag:
   --message <text>                     approve 的自定义提交信息
   --force                              approve 时允许放过两类拦截：用旧快照覆盖更新的待审快照、快照基线已落后于线上（默认均拒绝），并于输出里列出放过的项
   --reason <text>                      reject 的拒绝原因（必填）
+  --apply                              sync 时真正写入审核标记并提交（默认只打印计划，不写盘不提交）
   --diff                               show 时追加逐文件 diff（与 review diff 同一份输出）
   --context N                          diff / show --diff 的上下文行数（默认 3）
   --json                               JSON 格式输出（show --json --diff 时 diff 作为 JSON 字段；show --json 带 stale / deletedFiles / skippedPruneFiles）
@@ -881,7 +884,13 @@ skippedPruneFiles。删除清单是按当前线上算的：条目已过时（sta
 若用 --force 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」。
 
 资产写入一律入队，没有直写逃生口（内容与线上无差异时不入队：剥掉审核字段后逐文件相同即可）；
-托管开启时 delete 子命令不可用。`)
+托管开启时 delete 子命令不可用。
+
+sync（一键同步资产）：把 .ocean/ 下已有资产（未跟踪的 + 有未提交改动的）采纳为「已通过」并一次性提交，
+跳过逐条审核；默认 dry-run 只打印计划，加 --apply 才写盘并提交。规范化（补 reviewStatus/reviewedAt）只对六类目录内快照域内的文本主文件做；
+二进制/非 UTF-8 文件不补审核标记但**原样入库**（内容一字不改，单独列在 binaryFiles）；
+instance 段 / .git 目录 / .DS_Store / .review.json / 快照域外的文件一律不写、不 stage、不删除（计入 skipped）；
+不动审核队列（只统计受影响的过期待审条数并提示，不删除不改写）、不动 .gitignore 与 review-git.json。`)
       break
     case 'diff':
       out(`ocean diff — 同一已通过资产在两个 git 版本（ref）之间的差异

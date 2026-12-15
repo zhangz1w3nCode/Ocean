@@ -31,6 +31,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean review diff <type> <name> <timestamp> [--context N] [--json]\` | 待审快照 vs 线上已通过版本的逐文件 unified diff（\`@@\` 分块，context 默认 3）；\`--json\` 输出 \`{ success, stale, files: [{ relPath, binary, adds, dels, diff }], note?, deletedFiles? }\` |
 | \`ocean review approve <type> <name> <timestamp> [--message <text>] [--force]\` | 落盘 + 一条提交 + 删队列快照；默认拒绝两类拦截：（a）用旧快照覆盖更新的待审（b）**快照基线已落后于线上**（入队后线上又被通过过）；\`--force\` 放行，并在输出里列出实际放过的项 |
 | \`ocean review reject <type> <name> <timestamp> --reason <text>\` | 原因必填；只改队列快照（\`reviewStatus: rejected\`），不动线上与 git |
+| \`ocean review sync [--apply] [--json]\` | 一键同步资产：把 \`.ocean/\` 下已有资产（未跟踪的 + 有未提交改动的）采纳为「已通过」并一次性提交（跳过逐条审核），补齐缺失的审核标记字段；默认 dry-run 只打印计划，\`--apply\` 才写盘并提交；\`--json\` 输出计划/结果的完整结构 |
 
 约定：
 - 托管态下 \`create/update\` 输出 \`queued <kind>/<name>/<timestamp>\`，**线上文件不变**；未托管则直接落盘
@@ -40,6 +41,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 - \`review diff\` / \`review show --diff\` 的 diff 口径：比较时**只剥离审核字段**（\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`），\`description\` / \`tags\` 等真实元信息变更仍可见（剥过时 stderr 提示一行）；二进制文件只标记不产 diff；线上没有该文件（新建资产）按空内容对比；无可见差异时输出「无内容变化（仅审核字段变化）」，多文件资产按 \`=== <relPath> ===\` 分节
 - **通过即删除的文件必须可见**：目录型资产里「不在快照内但已跟踪」的线上文件（= 作者在草稿里删掉的）仍会随通过删除，但审核详情、\`review show --diff\` / \`review diff\`、\`review approve\` 都会在事前/事后列出（JSON 字段 \`deletedFiles\`）；不在快照内且不会被删的文件（git 未跟踪的手写文件、快照域之外的路径如 \`skills/<name>/**/instance/**\`）一律保留，并在详情里说明（JSON 字段 \`skippedPruneFiles\`）
 - **删除清单是按当前线上算的，不等于「点通过就会删」**：条目 \`stale\`（基线已落后）时通过会被后端拒绝，删除只会在 \`--force\` 强过时发生——此时文本提示是「该条目已过时，通过会被拒绝；若用 \`--force\` 强制通过，将删除 N 个文件」，不是「本次通过会删除 N 个文件」；能正常通过的条目仍是「本次通过会删除 N 个文件」
+- **一键同步（\`review sync\`）**：规范化（补 \`reviewStatus\` / \`reviewedAt\`）只对六类目录内、快照域（\`isSnapshotRelPath\`）内的文本主文件做（\`<kind>/<name>.md\`、\`skills/<name>/SKILL.md\`、\`workflows/<name>/WORKFLOW.md\`）；**二进制/非 UTF-8 文件不补审核标记但原样入库**（内容一字不改，单独列在 \`binaryFiles\`；否则未跟踪二进制会让工作区永远不干净、\`alignToBranchHead\` 永远拒绝入队）；instance 段 / \`.git\` 目录 / \`.DS_Store\` / \`.review.json\` / 快照域外的文件**不写、不 stage、不删除**，计入 \`skipped\`（\`skippedCounts\` 按原因分：\`instance\` / \`git-dir\` / \`ds-store\` / \`review-meta\` / \`outside-snapshot\`）；审核标记与 \`approve\` 同一份字段集（\`approvedContent()\`），已 \`approved\` 且有 \`reviewedAt\` 的文件不动（幂等）；提交信息 \`chore(review): 同步 N 个资产\`（body 按类型列明细）；**不动审核队列**（只统计受影响的过期待审条数 \`stalePending\` 并提示，不删除不改写条目）与 \`.ocean/.gitignore\` / \`review-git.json\`；无改动输出「资产已是最新，无需同步」且不制造空提交；未托管 / 仓库不可用 / 嵌套旧 \`.git\` 直接报错，退出码非 0
 - \`review list --json\` 的每条带 \`stale\`：入队时的线上基线（\`baseRef\`）与当前 HEAD 不一致时为 \`true\`（列表/详情标「已过时」，通过会被拒绝，除非 \`--force\`）；\`review show --json\` / \`review diff --json\` 同样带 \`stale\`（同一份判定），\`review approve --json\` 额外带 \`deletedFiles\` / \`skippedPruneFiles\`，以及 \`--force\` 生效时的 \`forced: true\` 与 \`forcedOverrides\`（实际放过的拦截项，如「同资产存在更新的待审快照 …」与「快照基线已落后于线上」）
 
 ### 版本对比（diff）：只看已通过版本，与审核队列无关

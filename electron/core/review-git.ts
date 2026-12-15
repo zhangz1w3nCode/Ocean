@@ -229,8 +229,9 @@ function managedBlockReason(root: string, action: string): string | null {
   return `资产托管仓库不可用（${action}已中止，不会直写线上）: ${detail.error}`
 }
 
-// 提交身份：优先用 git 全局配置，缺失时回退内置身份（与知识库旧实现一致）
-function identityArgs(): string[] {
+// 提交身份：优先用 git 全局配置，缺失时回退内置身份（与知识库旧实现一致）。
+// 导出给 review-sync 复用：同步提交与审核通过提交用同一套身份回退，不另起一份。
+export function identityArgs(): string[] {
   const args: string[] = []
   try {
     const email = child_process.spawnSync('git', ['config', 'user.email'], { encoding: 'utf-8' })
@@ -344,7 +345,8 @@ export function gitStatus(root: string): {
 // 资产目录内嵌套的 .git（历史遗留：.ocean/knowledges/.git，或 vendored 依赖自带的仓库）。
 // 存在时 git 会把该目录记成 gitlink，基线里拿不到文件内容，后续通过审核也无法提交，
 // 因此开启托管前必须让用户先处理掉。递归扫描六类目录（跳过 workflows/*/instance 与 node_modules）。
-function findNestedRepos(root: string): string[] {
+// 导出给 review-sync 复用：托管后再丢进来的嵌套 .git 同样不可同步。
+export function findNestedRepos(root: string): string[] {
   const found: string[] = []
   const walk = (dir: string, rel: string): void => {
     for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -491,15 +493,27 @@ function assetPathspecs(root: string): string[] {
   return ASSET_KINDS.filter((kind) => fs.existsSync(path.join(repoDir(root), kind)))
 }
 
-// 不参与基线脏检查的路径：
+// 不参与基线脏检查的路径（这些路径的脏/未跟踪不得阻塞入队）：
+// - 任何含 `instance` 段的路径：运行期实例数据，永不进快照（与 isSnapshotRelPath 同一口径，
+//   直接按路径段判，不另写第二个正则）。包括 workflows/<name>/instance/ 与
+//   skills/<name>/**/instance/**（P1-T5-1：两处谓词口径不一致会让未跟踪的
+//   skills/x/instance/a.txt 对所有资产的入队永久抬死）；
+// - `.review.json`（队列元数据，只应存在于 reviewQueue 内）与 `.DS_Store`（macOS 垃圾文件，
+//   .gitignore 已忽略；防御式豁免）：sync 不会提交它们，同样不得阻塞入队；
 // - workflows/<name>/nodes/：局部节点是 flow.json 的**派生文件**。它们确实属于审核快照（P1-B，
 //   随 save 一起进快照、通过时落盘 + 提交，删掉的节点随 prune 删除），但线上副本只由「通过」
 //   写入，编辑期不再直写；因此线上副本的未提交改动不可能进快照（快照内容来自 flow.json / 草稿），
 //   不应阻塞后续入队（否则一次历史遗留的局部节点写入会让该工作流永久无法保存）。
-// - workflows/<name>/instance/：运行期实例数据，永不进快照。
 function isRuntimeAssetPath(repoRelPath: string): boolean {
   const p = repoRelPath.replace(/^"|"$/g, '')
-  return /^workflows\/[^/]+\/(?:nodes|instance)\//.test(p)
+  const segs = p.split('/').filter(Boolean)
+  if (segs.length === 0) return false
+  // 与 isSnapshotRelPath 同一口径：任何含 instance 段的路径永不进快照
+  if (segs.includes('instance')) return true
+  const base = segs[segs.length - 1]
+  if (base === '.review.json' || base === '.DS_Store') return true
+  // workflows/<name>/nodes/<...>：仅目录下的文件算豁免（与旧正则 ^workflows\/[^/]+\/(?:nodes|instance)\/ 同口径）
+  return segs.length >= 4 && segs[0] === 'workflows' && segs[2] === 'nodes'
 }
 
 // 解析 git status --porcelain 的一行：返回展示用路径（重命名取目标路径）

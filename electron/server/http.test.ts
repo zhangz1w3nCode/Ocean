@@ -175,7 +175,7 @@ describe('HTTP API 层', () => {
     const project = join(tmp, 'proj-sec')
     mkdirSync(project, { recursive: true })
     await post('set-project-path', [project])
-    for (const ch of ['review-approve', 'review-reject', 'review-git-legacy-remove', 'save-review-config', 'review-git-init']) {
+    for (const ch of ['review-approve', 'review-reject', 'review-git-legacy-remove', 'save-review-config', 'review-git-init', 'review-sync-apply', 'review-sync-plan']) {
       const r = await post(ch, [])
       expect(r.status, ch).toBe(403)
       expect(r.body.error, ch).toContain('not allowed over http')

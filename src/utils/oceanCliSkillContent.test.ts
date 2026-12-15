@@ -38,9 +38,26 @@ describe('ocean-cli skill 生成源', () => {
       'ocean review diff <type> <name> <timestamp> [--context N] [--json]',
       'ocean review approve <type> <name> <timestamp> [--message <text>] [--force]',
       'ocean review reject <type> <name> <timestamp> --reason <text>',
+      'ocean review sync [--apply] [--json]',
     ]) {
       expect(SKILL_CONTENT, `缺少命令: ${command}`).toContain(command)
     }
+  })
+
+  it('写明一键同步的边界：排除项不写入不 stage、二进制原样入库、不动队列、幂等、无改动不提交', () => {
+    expect(SKILL_CONTENT).toContain('一键同步（`review sync`）')
+    expect(SKILL_CONTENT).toContain('`--apply`')
+    expect(SKILL_CONTENT).toContain('stalePending')
+    expect(SKILL_CONTENT).toContain('skippedCounts')
+    expect(SKILL_CONTENT).toContain('chore(review): 同步 N 个资产')
+    expect(SKILL_CONTENT).toContain('资产已是最新，无需同步')
+    // 二进制/非 UTF-8：不补审核标记但必须原样入库（不是排除项）
+    expect(SKILL_CONTENT).toContain('原样入库')
+    expect(SKILL_CONTENT).toContain('binaryFiles')
+    for (const reason of ['instance', 'git-dir', 'ds-store', 'review-meta', 'outside-snapshot']) {
+      expect(SKILL_CONTENT, `缺少排除原因: ${reason}`).toContain(`\`${reason}\``)
+    }
+    expect(SKILL_CONTENT).not.toContain('`non-text`')
   })
 
   it('写明托管态约定：入队输出、线上不变、结构性操作被拒、越序通过需 --force', () => {

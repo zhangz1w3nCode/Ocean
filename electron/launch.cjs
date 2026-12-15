@@ -186,6 +186,7 @@ const reviewCore = () => ({
   actions: require('./dist/core/review-actions.js'),
   git: require('./dist/core/review-git.js'),
   queue: require('./dist/core/review-queue.js'),
+  sync: require('./dist/core/review-sync.js'),
 })
 
 // 统一写入：托管开启时入队，未开启时直落盘。返回值带上 queued 供前端提示
@@ -3102,5 +3103,56 @@ ipcMain.handle('save-review-config', (_, config) => {
   } catch (error) {
     console.error('保存资产托管配置失败:', error)
     return { success: false, error: String(error) }
+  }
+})
+
+// ---------- 一键同步资产（review-sync）----------
+// 频道名与其它 review handler 一致用 kebab-case（preload 方法 reviewSyncPlan → review-sync-plan）。
+// plan 只读（桌面端先预览再确认），apply 才写盘 + 一条总提交。逻辑全在 core/review-sync.ts，
+// 与 CLI `ocean review sync` 同一份实现。
+const emptySyncPlan = (error) => ({
+  success: false,
+  error,
+  counts: {},
+  total: 0,
+  untrackedFiles: [],
+  modifiedFiles: [],
+  normalizeFiles: [],
+  hasChanges: false,
+  stalePending: 0,
+  binaryFiles: [],
+  skipped: [],
+  skippedCounts: {},
+})
+const emptySyncResult = (error) => ({
+  success: false,
+  error,
+  changed: false,
+  normalizedFiles: [],
+  addedFiles: [],
+  modifiedFiles: [],
+  counts: {},
+  total: 0,
+  stalePending: 0,
+  binaryFiles: [],
+  skipped: [],
+  skippedCounts: {},
+})
+
+ipcMain.handle('review-sync-plan', () => {
+  try {
+    return reviewCore().sync.planAssetSync(getProjectRoot())
+  } catch (error) {
+    console.error('读取资产同步计划失败:', error)
+    return emptySyncPlan(String(error))
+  }
+})
+
+ipcMain.handle('review-sync-apply', () => {
+  try {
+    return reviewCore().sync.applyAssetSync(getProjectRoot())
+  } catch (error) {
+    console.error('同步资产失败:', error)
+    return emptySyncResult(String(error))
   }
 })

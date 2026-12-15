@@ -15,6 +15,14 @@ import {
 import { deletedFilesSummary } from '../../core/review-text'
 import { gitStatus, initReviewGit, readReviewConfig, setBranch } from '../../core/review-git'
 import {
+  ASSET_SYNC_SKIP_LABELS,
+  ASSET_SYNC_SKIP_REASONS,
+  applyAssetSync,
+  planAssetSync,
+  type AssetSyncPlan,
+  type AssetSyncResult,
+} from '../../core/review-sync'
+import {
   type CliArgs,
   contextFlag,
   kindArg,
@@ -246,6 +254,29 @@ export function handleReview(root: string, args: Args): void {
       break
     }
 
+    case 'sync': {
+      // 默认 dry-run：只跑 plan（纯读，不写盘、不提交）；--apply 才写盘 + 提交
+      const apply = switchFlag('apply', args)
+      if (!apply) {
+        const plan = planAssetSync(root)
+        if (!plan.success) throw new Error(plan.error || '生成同步计划失败')
+        if (json) {
+          printJson(plan)
+          break
+        }
+        printSyncPlan(plan)
+        break
+      }
+      const res = applyAssetSync(root)
+      if (!res.success) throw new Error(res.error || '同步资产失败')
+      if (json) {
+        printJson(res)
+        break
+      }
+      printSyncResult(res)
+      break
+    }
+
     case 'status': {
       const st = gitStatus(root)
       const pendingReviews = listQueue(root, 'pending').length
@@ -298,6 +329,84 @@ export function handleReview(root: string, args: Args): void {
     }
 
     default:
-      throw new UsageError(`未知的 review 子命令: ${cmd}\n可用：list | show | diff | approve | reject | status | init | branch`)
+      throw new UsageError(`未知的 review 子命令: ${cmd}\n可用：list | show | diff | approve | reject | sync | status | init | branch`)
+  }
+}
+
+// 被排除文件的计数摘要（桌面端与 CLI 同一份原因与措辞）
+function skipSummary(counts: Record<string, number>): string {
+  return ASSET_SYNC_SKIP_REASONS.map((reason) => `${ASSET_SYNC_SKIP_LABELS[reason]} ${counts[reason] ?? 0}`).join('、')
+}
+
+// 同步计划（dry-run）：按类型的文件数 / 将补齐审核标记的文件 / 被排除的文件 / 受影响的待审条目
+function printSyncPlan(plan: AssetSyncPlan): void {
+  const active = ASSET_KINDS.filter((kind) => plan.counts[kind].total > 0)
+  if (active.length > 0) {
+    printDataTable(
+      ['类型', '总数', '新增', '修改', '规范化', '无变化'],
+      active.map((kind) => {
+        const c = plan.counts[kind]
+        return [kind, String(c.total), String(c.untracked), String(c.modified), String(c.normalize), String(c.unchanged)]
+      }),
+    )
+  } else {
+    rawOut('（六类资产目录下没有可同步的文件）')
+  }
+
+  if (plan.normalizeFiles.length > 0) {
+    rawOut('')
+    rawOut(`将补齐审核标记的文件（${plan.normalizeFiles.length} 个）:`)
+    for (const item of plan.normalizeFiles) rawOut(`  ${item.path}（${item.fields.join('、')}）`)
+  }
+  if (plan.untrackedFiles.length > 0) {
+    rawOut('')
+    rawOut(`将被采纳的新增文件（${plan.untrackedFiles.length} 个）:`)
+    for (const p of plan.untrackedFiles) rawOut(`  ${p}`)
+  }
+  if (plan.modifiedFiles.length > 0) {
+    rawOut('')
+    rawOut(`已跟踪的改动文件（${plan.modifiedFiles.length} 个）:`)
+    for (const p of plan.modifiedFiles) rawOut(`  ${p}`)
+  }
+  if (plan.binaryFiles.length > 0) {
+    rawOut('')
+    rawOut(`二进制/非 UTF-8 文件（不补审核标记，原样入库）（${plan.binaryFiles.length} 个）:`)
+    for (const p of plan.binaryFiles) rawOut(`  ${p}`)
+  }
+
+  rawOut('')
+  rawOut(`被排除的文件（不写、不 stage、不删除）: ${plan.skipped.length} 个（${skipSummary(plan.skippedCounts)}）`)
+  for (const item of plan.skipped) rawOut(`  ${item.path}（${ASSET_SYNC_SKIP_LABELS[item.reason]}）`)
+
+  rawOut('')
+  rawOut(`受影响的过期待审条目: ${plan.stalePending} 条（只统计，不删除、不改写队列条目）`)
+  if (!plan.hasChanges) {
+    rawOut('资产已是最新，无需同步')
+    return
+  }
+  rawOut('提示: 以上为同步计划（未执行），加 --apply 执行')
+}
+
+// 同步结果（已执行）
+function printSyncResult(res: AssetSyncResult): void {
+  if (res.changed) {
+    rawOut(`规范化文件: ${res.normalizedFiles.length} 个`)
+    for (const p of res.normalizedFiles) rawOut(`  ${p}`)
+    rawOut(`新增文件: ${res.addedFiles.length} 个`)
+    for (const p of res.addedFiles) rawOut(`  ${p}`)
+    rawOut(`修改文件: ${res.modifiedFiles.length} 个`)
+    rawOut(`提交哈希: ${res.commitHash || '-'}`)
+    rawOut(`提交信息: ${res.commitMessage || '-'}`)
+    if (res.binaryFiles.length > 0) {
+      rawOut(`原样入库的非文本文件（不补审核标记）: ${res.binaryFiles.length} 个`)
+      for (const p of res.binaryFiles) rawOut(`  ${p}`)
+    }
+  } else {
+    rawOut('资产已是最新，无需同步')
+  }
+  rawOut(`受影响的过期待审条目: ${res.stalePending} 条（只统计，不删除、不改写队列条目）`)
+  if (res.skipped.length > 0) {
+    rawOut(`被排除文件: ${res.skipped.length} 个（${skipSummary(res.skippedCounts)}）`)
+    for (const item of res.skipped) rawOut(`  ${item.path}（${ASSET_SYNC_SKIP_LABELS[item.reason]}）`)
   }
 }

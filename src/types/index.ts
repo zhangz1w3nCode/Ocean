@@ -629,6 +629,79 @@ export interface ReviewConfig {
   llmModel: string
 }
 
+// ========== 一键同步资产（review sync）==========
+// 与 electron/core/review-sync.ts 的 AssetSync* 类型逐一对应（主进程直接返回 core 结果）
+
+export type AssetSyncSkipReason =
+  | 'instance'
+  | 'git-dir'
+  | 'ds-store'
+  | 'review-meta'
+  | 'outside-snapshot'
+
+export interface ReviewSyncSkippedFile {
+  // 相对 .ocean/ 的路径
+  path: string
+  kind: AssetKind
+  reason: AssetSyncSkipReason
+}
+
+// 按类型的文件计数（维度可重叠：untracked/modified 是 git 状态，normalize 是 frontmatter 状态）
+export interface ReviewSyncKindCount {
+  kind: AssetKind
+  total: number
+  untracked: number
+  modified: number
+  normalize: number
+  unchanged: number
+}
+
+export interface ReviewSyncNormalizeFile {
+  path: string
+  kind: AssetKind
+  name: string
+  // 将补齐的字段名（reviewStatus / reviewedAt）
+  fields: string[]
+}
+
+// 同步计划（纯读，不写盘不提交）
+export interface ReviewSyncPlan {
+  success: boolean
+  error?: string
+  counts: Record<AssetKind, ReviewSyncKindCount>
+  total: number
+  untrackedFiles: string[]
+  modifiedFiles: string[]
+  normalizeFiles: ReviewSyncNormalizeFile[]
+  hasChanges: boolean
+  // 受本次同步影响的过期待审条数（只统计，不删除不改写队列条目）
+  stalePending: number
+  // 原样入库的非文本文件（二进制 / 不合法 UTF-8）：不写、不补审核标记，内容一字不改
+  binaryFiles: string[]
+  // 被排除、不参与同步的文件（不写、不 stage、不删除）
+  skipped: ReviewSyncSkippedFile[]
+  skippedCounts: Record<AssetSyncSkipReason, number>
+}
+
+// 同步结果（已执行）
+export interface ReviewSyncResult {
+  success: boolean
+  error?: string
+  changed: boolean
+  commitHash?: string
+  commitMessage?: string
+  normalizedFiles: string[]
+  addedFiles: string[]
+  modifiedFiles: string[]
+  counts: Record<AssetKind, ReviewSyncKindCount>
+  total: number
+  stalePending: number
+  // 原样入库的非文本文件（未规范化、字节未改）
+  binaryFiles: string[]
+  skipped: ReviewSyncSkippedFile[]
+  skippedCounts: Record<AssetSyncSkipReason, number>
+}
+
 // 资产写入结果：queued 表示内容已进入审核队列（线上文件保持已审版本不变）
 export interface AssetSaveOutcome {
   success: boolean

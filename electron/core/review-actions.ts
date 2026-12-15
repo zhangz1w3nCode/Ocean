@@ -86,8 +86,9 @@ function checkBaseRef(
   }
 }
 
-// 通过后线上文件即「已通过」：统一写 reviewStatus/ reviewedAt（六类资产完全一致，无知识专属逻辑）
-function approvedContent(content: string, at: string): string {
+// 通过后线上文件即「已通过」：统一写 reviewStatus/ reviewedAt（六类资产完全一致，无知识专属逻辑）。
+// 导出给 review-sync（一键同步资产）复用：审核标记的字段集只有这一份实现，sync 不得自己拼字段。
+export function approvedContent(content: string, at: string): string {
   return setFrontmatterFields(content, { reviewStatus: 'approved', reviewedAt: at })
 }
 

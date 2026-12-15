@@ -116,6 +116,8 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   reviewAssetDiff: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
   loadReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端', config: null }),
   saveReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
+  reviewSyncPlan: () => ({ success: false, error: '审核托管暂仅支持桌面端', counts: {}, total: 0, untrackedFiles: [], modifiedFiles: [], normalizeFiles: [], hasChanges: false, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {} }),
+  reviewSyncApply: () => ({ success: false, error: '审核托管暂仅支持桌面端', changed: false, normalizedFiles: [], addedFiles: [], modifiedFiles: [], counts: {}, total: 0, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {} }),
 }
 
 function ensureEventSource(): void {

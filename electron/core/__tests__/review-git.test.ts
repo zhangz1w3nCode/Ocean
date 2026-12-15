@@ -199,6 +199,47 @@ describe('review-git', () => {
     expect(alignToBranchHead(root).success).toBe(true)
   })
 
+  it('alignToBranchHead 豁免任何含 instance 段的路径（与 isSnapshotRelPath 同一口径，含 skills/**/instance/**）', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---\n')
+    initReviewGit(root)
+    // skills/<n>/**/instance/**：isSnapshotRelPath 永不进快照，因此绝不能阻塞入队（P1-T5-1 同类问题）
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'instance', 'a.txt'), 'runtime\n')
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'sub', 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'sub', 'instance', 'b.txt'), 'runtime\n')
+    fs.mkdirSync(path.join(root, '.ocean', 'knowledges', 'instance'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'knowledges', 'instance', 'c.md'), 'runtime\n')
+    // 另一个技能目录的未跟踪 instance 也不得抬死其它资产的入队
+    const res = alignToBranchHead(root)
+    expect(res.success).toBe(true)
+    expect(res.files).toBeUndefined()
+  })
+
+  it('alignToBranchHead 豁免 .review.json 与 .DS_Store（sync 不会提交它们，也不得阻塞入队）', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---\n')
+    initReviewGit(root)
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', '.review.json'), '{"reviewStatus":"pending"}\n')
+    fs.mkdirSync(path.join(root, '.ocean', 'nodes'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'nodes', '.DS_Store'), 'x')
+    expect(alignToBranchHead(root).success).toBe(true)
+  })
+
+  it('alignToBranchHead 仍然拦下真正的胜文件（非 instance / 非 .review.json）', () => {
+    const root = tmpRoot()
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---\n')
+    initReviewGit(root)
+    fs.mkdirSync(path.join(root, '.ocean', 'skills', 's1', 'scripts'), { recursive: true })
+    fs.writeFileSync(path.join(root, '.ocean', 'skills', 's1', 'scripts', 'x.mjs'), 'export const x = 1\n')
+    const res = alignToBranchHead(root)
+    expect(res.success).toBe(false)
+    expect(res.files).toEqual(['skills/s1/scripts/x.mjs'])
+  })
+
   it('assetHistory 只返回触及该资产的提交（含目录型资产多文件只算一次）', () => {
     const root = tmpRoot()
     initReviewGit(root)

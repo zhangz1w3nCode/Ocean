@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -8,6 +8,7 @@ import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgen
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
+import { normalizeReviewSyncPlan, normalizeReviewSyncResult, emptyReviewSyncPlan, emptyReviewSyncResult } from './reviewSync'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -93,6 +94,9 @@ declare global {
       reviewAssetDiff: (kind: AssetKind, name: string, hash: string) => Promise<{ success: boolean; files?: ReviewAssetDiffFile[]; error?: string }>
       loadReviewConfig: () => Promise<{ success: boolean; config?: ReviewConfig | null; error?: string }>
       saveReviewConfig: (config: ReviewConfig) => Promise<{ success: boolean; error?: string }>
+      // 一键同步资产：plan 只读（预览），apply 写盘 + 一条总提交
+      reviewSyncPlan: () => Promise<Partial<ReviewSyncPlan>>
+      reviewSyncApply: () => Promise<Partial<ReviewSyncResult>>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; queued?: boolean; error?: string }>
       saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
@@ -2467,6 +2471,28 @@ export const saveReviewConfig = async (config: ReviewConfig): Promise<boolean> =
   } catch (error) {
     console.error('保存资产托管配置失败:', error)
     return false
+  }
+}
+
+// 一键同步资产：先 plan（纯读，用于预览），确认后再 apply（写盘 + 一条总提交）。
+// 失败时返回 success=false 并把后端原文放在 error 里，由页面直接展示（不吞错误）。
+export const loadReviewSyncPlan = async (): Promise<ReviewSyncPlan> => {
+  if (!isElectron()) return emptyReviewSyncPlan('需要在桌面端应用环境运行')
+  try {
+    return normalizeReviewSyncPlan(await window.electronAPI!.reviewSyncPlan())
+  } catch (error) {
+    console.error('读取资产同步计划失败:', error)
+    return emptyReviewSyncPlan(String(error))
+  }
+}
+
+export const applyReviewSync = async (): Promise<ReviewSyncResult> => {
+  if (!isElectron()) return emptyReviewSyncResult('需要在桌面端应用环境运行')
+  try {
+    return normalizeReviewSyncResult(await window.electronAPI!.reviewSyncApply())
+  } catch (error) {
+    console.error('同步资产失败:', error)
+    return emptyReviewSyncResult(String(error))
   }
 }
 
