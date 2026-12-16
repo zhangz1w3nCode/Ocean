@@ -367,21 +367,20 @@ export function readAssetTextForUpdate(
 }
 
 /**
- * 通过前把该资产范围（headAssetFiles 清单 = 快照域内的 HEAD 文件）回退到 HEAD（重置 index + 工作区）。
- * 用显式 HEAD 文件清单做 pathspec：新资产清单为空直接跳过，
- * 不用 `git checkout HEAD -- <目录>` 以免目录里新路径报错；untracked 文件与快照域外路径（instance）不受影响。
+ * 托管态写操作（入队 / 通过）的前置步骤：把工作区 + 暂存区里所有已跟踪文件回退到分支 HEAD
+ * （等价 `git reset --hard HEAD`），让工作区变干净后再继续原逻辑，用户不感知。
+ *
+ * - 未托管（没有 .ocean/.git）/ 仓库不可用（error）：不做事，返回 success
+ *   （托管状态检查由调用方负责，本函数不重复报错）；
+ * - 还没有 HEAD 提交：跳过，不报致命错误；
+ * - untracked 与 ignored 文件（reviewQueue / review-git.json / workflowDrafts / workflows 下的 instance）原样保留；
+ * - git 失败时返回 git 原文，由调用方中止操作。
  */
-export function checkoutHeadAssetFiles(root: string, kind: AssetKind, name: string): { success: boolean; error?: string } {
-  if (!isAssetKind(String(kind))) return { success: true }
-  const norm = normalizeAssetName(name)
-  if (!norm) return { success: true }
-  const paths = headAssetRepoPathsAll(root, kind, norm).filter((repoPath) => {
-    const relPath = headAssetRelative(kind, norm, repoPath)
-    return !!relPath && isSnapshotRelPath(relPath)
-  })
-  if (paths.length === 0) return { success: true }
-  const res = runGit(root, ['checkout', 'HEAD', '--', ...paths.map((p) => `:(literal)${p}`)])
-  if (res.status !== 0) return { success: false, error: errText(res) || '回退该资产的手动变更失败' }
+export function revertAssetWorktreeToHead(root: string): { success: boolean; error?: string } {
+  if (managedStateDetail(root).state !== 'managed') return { success: true }
+  if (!hasCommits(root)) return { success: true }
+  const res = runGit(root, ['reset', '--hard', 'HEAD'])
+  if (res.status !== 0) return { success: false, error: errText(res) || 'git reset --hard HEAD 失败' }
   return { success: true }
 }
 

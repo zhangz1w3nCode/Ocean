@@ -12,7 +12,6 @@ import {
 } from './review-paths'
 import {
   ABSENT_ASSET_REF,
-  checkoutHeadAssetFiles,
   commitPaths,
   headAssetFiles,
   headAssetRef,
@@ -20,6 +19,7 @@ import {
   listGitTreePaths,
   managedStateDetail,
   readHeadAssetBytes,
+  revertAssetWorktreeToHead,
   runGit,
 } from './review-git'
 import { type QueueFile, newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
@@ -231,12 +231,12 @@ export function approveEntry(
   const skippedPruneFiles: string[] = []
   const deletedFiles: string[] = []
 
-  // 1) 先把该资产范围在 HEAD 里跟踪的文件回退到 HEAD（重置 index + 工作区）：
-  //    工作区里的手动改动被消除，后续写入的快照就是该资产范围的新线上。
-  //    新资产（HEAD 文件清单为空）跳过；工作区未跟踪的手工文件不受 checkout 影响。
-  const reverted = checkoutHeadAssetFiles(root, kind, norm)
+  // 1) 先把工作区已跟踪的手动变更整体回退到 HEAD（重置 index + 工作区）：
+  //    工作区变干净，后续写入的快照就是该资产范围的新线上；
+  //    untracked / ignored 文件（reviewQueue、手工未跟踪文件等）不受 reset --hard 影响。
+  const reverted = revertAssetWorktreeToHead(root)
   if (!reverted.success) {
-    return { success: false, error: `回退该资产的手动变更失败: ${reverted.error || 'git checkout 失败'}` }
+    return { success: false, error: `回退工作区手动变更失败: ${reverted.error || 'git reset 失败'}` }
   }
 
   try {

@@ -45,7 +45,7 @@ describe('asset-write', () => {
     expect(saveAsset(r, { kind: 'nodes', name: '../x', files: [], source: 'create' }).success).toBe(false)
   })
 
-  it('已托管时工作区有手改仍能入队：入队不读工作区、不拦脏改动', () => {
+  it('已托管时工作区有手改仍能入队：入队前先把已跟踪的手改回退到 HEAD', () => {
     const r = root()
     fs.mkdirSync(path.join(r, '.ocean', 'nodes'), { recursive: true })
     fs.writeFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), '# a\n')
@@ -54,8 +54,8 @@ describe('asset-write', () => {
     const res = saveAsset(r, { kind: 'nodes', name: 'a', files: [{ relPath: 'a.md', content: '# 新内容\n' }], source: 'update' })
     expect(res.success).toBe(true)
     expect(res.queued).toBe(true)
-    // 入队阶段不写工作区：手改内容原样保留，线上仍是 HEAD 内容
-    expect(fs.readFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# 脏改动\n')
+    // 入队前工作区已回退到 HEAD：手改被清掉，线上仍是 HEAD 内容（新内容只在队列快照里）
+    expect(fs.readFileSync(path.join(r, '.ocean', 'nodes', 'a.md'), 'utf-8')).toBe('# a\n')
     expect(listQueue(r, 'pending')).toHaveLength(1)
   })
 

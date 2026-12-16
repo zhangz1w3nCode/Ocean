@@ -17,6 +17,7 @@ import {
   managedStateDetail,
   readHeadAssetBytes,
   readHeadAssetText,
+  revertAssetWorktreeToHead,
 } from './review-git'
 import { type DiffFileInput, diffReviewFiles, hasVisibleDiff } from './review-diff'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
@@ -311,6 +312,14 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     ? mergeDirSnapshot(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
     : { files }
   if (snapshot.error) return { success: false, error: snapshot.error }
+
+  // 入队前先把工作区已跟踪的手动变更回退到分支 HEAD（工作区变干净），再继续原逻辑，用户不感知。
+  // 所有校验（validateFiles / 非 UTF-8 检查 / mergeDirSnapshot）都已在上面完成，失败时不会先回退；
+  // 未托管态已在上面的分支直写磁盘返回，不经过这里。
+  const reverted = revertAssetWorktreeToHead(root)
+  if (!reverted.success) {
+    return { success: false, error: `回退工作区手动变更失败: ${reverted.error || 'git reset 失败'}` }
+  }
 
   // 无内容变更的保存不入队（owner 决定）：剥离审核字段后与线上（HEAD）已通过内容完全相同 → 不建快照。
   // 否则「打开已通过资产、什么都不改直接保存」会入队，通过后留下一条只改 reviewStatus 的提交。

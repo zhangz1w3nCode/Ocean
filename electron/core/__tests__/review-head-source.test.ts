@@ -3,8 +3,15 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { headAssetFiles, headAssetRef, initReviewGit } from '../review-git'
+import {
+  headAssetFiles,
+  headAssetRef,
+  initReviewGit,
+  managedStateDetail,
+  revertAssetWorktreeToHead,
+} from '../review-git'
 import { collectLiveAssetFiles, saveAsset } from '../asset-write'
+import { applyAssetSync } from '../review-sync'
 import { listQueue, readEntry } from '../review-queue'
 import { approveEntry, getEntryDetail, reviewEntryDiff } from '../review-actions'
 import * as node from '../node'
@@ -15,9 +22,9 @@ import { readDraft, workflowDraftLocalNodesDir } from '../workflow-draft'
 /**
  * item #18：审核链路以托管分支 HEAD 为「线上」唯一来源。
  *
- * 核心不变式：工作区可以是脏的（手改已跟踪文件 / 手放未跟踪文件），
- * 入队、详情、diff、无差异判定、删除判定一律读 HEAD；通过时先回退该资产范围的手动改动到 HEAD
- * 再落盘快照并提交。编辑器读取显示仍读磁盘（不在本文件范围）。
+ * 核心不变式：工作区脏不拦入队，入队、详情、diff、无差异判定、删除判定一律读 HEAD；
+ * 托管态写操作（入队 / 通过）前先把工作区已跟踪的手动改动回退到 HEAD（item #19，全局 reset --hard），
+ * 通过时在回退后再落盘快照并提交。编辑器读取显示仍读磁盘（不在本文件范围）。
  */
 
 const tmpRoot = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-head-src-'))
@@ -79,8 +86,9 @@ describe('入队不读工作区：脏工作区（手改 + 未跟踪）不再拦�
     expect(saved.success).toBe(true)
     expect(saved.queued).toBe(true)
     expect(listQueue(root, 'pending')).toHaveLength(2)
-    // 入队不写工作区：手改与未跟踪文件都原样留着
-    expect(read(root, 'nodes', 'a.md')).toContain('磁盘手改的一行')
+    // 入队前已跟踪的手改被回退到 HEAD（工作区变干净）；未跟踪文件原样保留
+    expect(read(root, 'nodes', 'a.md')).toBe(NODE_A_V1)
+    expect(read(root, 'nodes', 'b.md')).toBe('---\nname: b\n---\n\nb v1\n')
     expect(read(root, 'nodes', 'manual.md')).toBe('# 手写未跟踪\n')
   })
 
@@ -136,7 +144,7 @@ describe('入队不读工作区：脏工作区（手改 + 未跟踪）不再拦�
   })
 })
 
-describe('通过：先回退该资产范围手动改动到 HEAD，再落盘快照并提交', () => {
+describe('通过：先回退工作区手动改动到 HEAD，再落盘快照并提交', () => {
   it('同一文件手改被消除；提交只含该资产；其它未跟踪手工文件保留且未入提交', () => {
     const root = tmpRoot()
     write(root, ['nodes', 'a.md'], NODE_A_V1)
@@ -169,11 +177,11 @@ describe('通过：先回退该资产范围手动改动到 HEAD，再落盘快�
 
     // 提交只含该资产变更
     expect(gitNames(root)).toEqual(['nodes/a.md'])
-    // 其它未跟踪手工文件保留在磁盘、未被提交；其它资产的手改也不被带入提交
+    // 其它未跟踪手工文件保留在磁盘、未被提交；其它资产的手改被回退到 HEAD、也不被带入提交
     expect(read(root, 'nodes', 'manual.md')).toBe('# 手写未跟踪\n')
-    expect(gitStatus(root)).toContain('?? nodes/manual.md')
+    expect(gitStatus(root)).toBe('?? nodes/manual.md\n')
     expect(execFileSync('git', ['-C', ocean(root), 'ls-files'], { encoding: 'utf-8' })).not.toContain('nodes/manual.md')
-    expect(read(root, 'nodes', 'other.md')).toContain('other 手改')
+    expect(read(root, 'nodes', 'other.md')).toBe('---\nname: other\n---\n\nother v1\n')
   })
 
   it('目录型资产：快照底稿来自 HEAD，不含磁盘手改；通过后未跟踪手工文件保留', () => {
@@ -386,6 +394,206 @@ describe('工作流草稿派生与快照也以 HEAD 为线上唯一来源', () =
     expect(gitNames(root)).toContain('workflows/w1/nodes/局部B.md')
     // 局部A 的 HEAD 内容与快照相同（手改已被 checkout 回退），不会出现在本次提交里
     expect(gitNames(root)).not.toContain('workflows/w1/nodes/局部A.md')
+  })
+})
+
+describe('item #19：托管态写操作前先把工作区已跟踪的手动变更回退到 HEAD（用户不感知）', () => {
+  it('saveAsset 入队前把已跟踪手改（含 git add 暂存）全部回退到 HEAD，untracked 保留', () => {
+    const root = tmpRoot()
+    write(root, ['nodes', 'a.md'], NODE_A_V1)
+    write(root, ['nodes', 'b.md'], '---\nname: b\n---\n\nb v1\n')
+    expect(initReviewGit(root).success).toBe(true)
+    const headA = read(root, 'nodes', 'a.md')
+    const headB = read(root, 'nodes', 'b.md')
+
+    // 手改已跟踪 a.md；手改并 git add 暂存 b.md；放未跟踪 c.md
+    write(root, ['nodes', 'a.md'], `${NODE_A_V1}手改 a\n`)
+    write(root, ['nodes', 'b.md'], '---\nname: b\n---\n\nb 手改并暂存\n')
+    execFileSync('git', ['-C', ocean(root), 'add', '--', 'nodes/b.md'])
+    write(root, ['nodes', 'c.md'], '# 未跟踪 c\n')
+    expect(gitStatus(root)).toContain('M  nodes/b.md')
+
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'a',
+      files: [{ relPath: 'a.md', content: '---\nname: a\n---\n\nv2\n' }],
+      source: 'update',
+    })
+    expect(res.success).toBe(true)
+    expect(res.queued).toBe(true)
+    // 队列里是本次要保存的内容（来自入参，不是回退后的工作区）
+    const entry = readEntry(root, 'nodes', 'a', res.timestamp!)!
+    expect(entry.files.find((f) => f.relPath === 'a.md')!.content).toContain('v2')
+    expect(listQueue(root, 'pending')).toHaveLength(1)
+    // 已跟踪文件全部回到 HEAD（含已暂存的 b.md），git status 只剩 untracked c.md
+    expect(read(root, 'nodes', 'a.md')).toBe(headA)
+    expect(read(root, 'nodes', 'b.md')).toBe(headB)
+    expect(gitStatus(root)).toBe('?? nodes/c.md\n')
+    expect(read(root, 'nodes', 'c.md')).toBe('# 未跟踪 c\n')
+  })
+
+  it('approveEntry 通过前全局回退已跟踪手改（同资产 + 其它资产），untracked 保留，提交只含该资产', () => {
+    const root = tmpRoot()
+    write(root, ['nodes', 'a.md'], NODE_A_V1)
+    write(root, ['nodes', 'other.md'], '---\nname: other\n---\n\nother v1\n')
+    expect(initReviewGit(root).success).toBe(true)
+    const headOther = read(root, 'nodes', 'other.md')
+
+    const saved = saveAsset(root, {
+      kind: 'nodes',
+      name: 'a',
+      files: [{ relPath: 'a.md', content: '---\nname: a\ntype: business\ndescription: 原描述\n---\n\nv2 通过内容\n' }],
+    })
+    expect(saved.queued).toBe(true)
+
+    // 通过前弄脏工作区：同资产手改 + 其它资产手改（含暂存）+ 未跟踪文件
+    write(root, ['nodes', 'a.md'], `${NODE_A_V1}手改\n`)
+    write(root, ['nodes', 'other.md'], '---\nname: other\n---\n\nother 手改\n')
+    execFileSync('git', ['-C', ocean(root), 'add', '--', 'nodes/a.md', 'nodes/other.md'])
+    write(root, ['nodes', 'untracked.md'], '# untracked\n')
+
+    const approved = approveEntry(root, 'nodes', 'a', saved.timestamp!)
+    expect(approved.success).toBe(true)
+    // 通过后已跟踪文件全部 == HEAD（回退后写快照并提交），status 只剩未跟踪文件
+    expect(gitStatus(root)).toBe('?? nodes/untracked.md\n')
+    expect(read(root, 'nodes', 'other.md')).toBe(headOther)
+    expect(read(root, 'nodes', 'a.md')).toContain('v2 通过内容')
+    expect(read(root, 'nodes', 'a.md')).toContain('reviewStatus: approved')
+    // 新提交只含被通过的资产
+    expect(gitNames(root)).toEqual(['nodes/a.md'])
+    expect(read(root, 'nodes', 'untracked.md')).toBe('# untracked\n')
+  })
+
+  it('校验失败时不回退：非法路径 / 未知类型 / 非 UTF-8 拒绝覆盖都保留磁盘手改', () => {
+    const root = tmpRoot()
+    write(root, ['nodes', 'a.md'], NODE_A_V1)
+    write(root, ['nodes', 'gbk.md'], Buffer.from([0xc4, 0xe3, 0xba, 0xc3, 0x0a]))
+    expect(initReviewGit(root).success).toBe(true)
+    const dirty = `${NODE_A_V1}手改\n`
+    write(root, ['nodes', 'a.md'], dirty)
+
+    const badPath = saveAsset(root, {
+      kind: 'nodes',
+      name: 'a',
+      files: [{ relPath: '../a.md', content: 'x' }],
+    })
+    expect(badPath.success).toBe(false)
+    expect(read(root, 'nodes', 'a.md')).toBe(dirty)
+
+    const badKind = saveAsset(root, {
+      kind: 'nope' as any,
+      name: 'a',
+      files: [{ relPath: 'a.md', content: 'x' }],
+    })
+    expect(badKind.success).toBe(false)
+    expect(read(root, 'nodes', 'a.md')).toBe(dirty)
+
+    const nonUtf8 = saveAsset(root, {
+      kind: 'nodes',
+      name: 'gbk',
+      files: [{ relPath: 'gbk.md', content: 'x' }],
+    })
+    expect(nonUtf8.success).toBe(false)
+    expect(read(root, 'nodes', 'a.md')).toBe(dirty)
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+
+  it('revertAssetWorktreeToHead：未托管 / 托管但无 HEAD 提交时不做事、返回 success', () => {
+    const none = tmpRoot()
+    write(none, ['nodes', 'a.md'], 'x\n')
+    expect(revertAssetWorktreeToHead(none)).toEqual({ success: true })
+    expect(fs.existsSync(ocean(none, '.git'))).toBe(false)
+
+    const empty = tmpRoot()
+    fs.mkdirSync(ocean(empty), { recursive: true })
+    execFileSync('git', ['-C', ocean(empty), 'init', '-b', 'ocean-assets'])
+    write(empty, ['nodes', 'a.md'], 'untracked\n')
+    expect(managedStateDetail(empty).state).toBe('managed')
+    expect(revertAssetWorktreeToHead(empty)).toEqual({ success: true })
+    expect(read(empty, 'nodes', 'a.md')).toBe('untracked\n')
+  })
+
+  it('回退失败（git 原文）时 saveAsset / approveEntry 中止操作，不入队、不写快照、不提交', () => {
+    const root = tmpRoot()
+    write(root, ['nodes', 'a.md'], NODE_A_V1)
+    expect(initReviewGit(root).success).toBe(true)
+    const saved = saveAsset(root, {
+      kind: 'nodes',
+      name: 'a',
+      files: [{ relPath: 'a.md', content: '---\nname: a\n---\n\nv2\n' }],
+    })
+    expect(saved.queued).toBe(true)
+    const headBefore = execFileSync('git', ['-C', ocean(root), 'rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim()
+    write(root, ['nodes', 'a.md'], `${NODE_A_V1}手改\n`)
+    write(root, ['nodes', 'b.md'], '---\nname: b\n---\n\nb v2\n')
+
+    // 用 index.lock 让 git reset --hard HEAD 失败
+    const lock = ocean(root, '.git', 'index.lock')
+    fs.writeFileSync(lock, '')
+    try {
+      const saveRes = saveAsset(root, {
+        kind: 'nodes',
+        name: 'b',
+        files: [{ relPath: 'b.md', content: '---\nname: b\n---\n\nb v3\n' }],
+      })
+      expect(saveRes.success).toBe(false)
+      expect(saveRes.error).toMatch(/^回退工作区手动变更失败: /)
+      expect(listQueue(root, 'pending').map((e) => e.name)).toEqual(['a'])
+
+      const approveRes = approveEntry(root, 'nodes', 'a', saved.timestamp!)
+      expect(approveRes.success).toBe(false)
+      expect(approveRes.error).toMatch(/^回退工作区手动变更失败: /)
+      // 不写快照不提交：HEAD 未变、工作区手改未动、条目仍待审
+      expect(execFileSync('git', ['-C', ocean(root), 'rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim()).toBe(headBefore)
+      expect(read(root, 'nodes', 'a.md')).toBe(`${NODE_A_V1}手改\n`)
+      expect(listQueue(root, 'pending').map((e) => e.name)).toEqual(['a'])
+    } finally {
+      fs.rmSync(lock, { force: true })
+    }
+  })
+
+  it('未托管态：saveAsset 仍直写磁盘，不做任何回退', () => {
+    const root = tmpRoot()
+    write(root, ['nodes', 'a.md'], '---\nname: a\n---\n\n手动内容\n')
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'a',
+      files: [{ relPath: 'a.md', content: '---\nname: a\n---\n\n新内容\n' }],
+    })
+    expect(res.success).toBe(true)
+    expect(res.queued).toBe(false)
+    expect(read(root, 'nodes', 'a.md')).toBe('---\nname: a\n---\n\n新内容\n')
+    expect(fs.existsSync(ocean(root, '.git'))).toBe(false)
+  })
+
+  it('applyAssetSync 不受影响：脏工作区里的已跟踪手改 + 未跟踪文件仍被收编进一次提交', () => {
+    const root = tmpRoot()
+    write(
+      root,
+      ['nodes', 'a.md'],
+      '---\nname: a\ntype: business\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\nv1\n',
+    )
+    write(root, ['nodes', 'b.md'], '---\nname: b\n---\n\nb v1\n')
+    expect(initReviewGit(root).success).toBe(true)
+    // 弄脏工作区：手改已跟踪 a.md / b.md + 未跟踪 nodes/c.md
+    write(
+      root,
+      ['nodes', 'a.md'],
+      '---\nname: a\ntype: business\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\nv1 手改\n',
+    )
+    write(root, ['nodes', 'b.md'], '---\nname: b\n---\n\nb 手改\n')
+    write(root, ['nodes', 'c.md'], '---\nname: c\n---\n\nc untracked\n')
+
+    const res = applyAssetSync(root)
+    expect(res.success).toBe(true)
+    expect(res.changed).toBe(true)
+    // 收编：手改内容仍在磁盘（补审核标记），未跟踪文件也入库，工作区干净
+    expect(read(root, 'nodes', 'a.md')).toContain('v1 手改')
+    expect(read(root, 'nodes', 'a.md')).toContain('reviewStatus: approved')
+    expect(read(root, 'nodes', 'b.md')).toContain('b 手改')
+    expect(read(root, 'nodes', 'c.md')).toContain('c untracked')
+    expect(gitStatus(root)).toBe('')
+    expect(gitNames(root)).toEqual(['nodes/a.md', 'nodes/b.md', 'nodes/c.md'])
   })
 })
 
