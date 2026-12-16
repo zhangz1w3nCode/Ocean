@@ -159,24 +159,28 @@ describe('planAssetSync / applyAssetSync：基础采纳', () => {
     expect(readAsset(root, 'nodes/a.md')).toBe(before.a)
   })
 
-  it('幂等：第二次执行 changed=false 且不再产生提交', () => {
+  it('幂等：第二次执行已被首次同步门禁拦下（changed=false、alreadySynced=true），不再产生提交', () => {
     const root = managedRoot()
     writeAsset(root, 'nodes/nofm.md', '# 无 frontmatter\n')
     const first = applyAssetSync(root)
     expect(first.changed).toBe(true)
+    expect(first.syncState).toBe('first')
     const headAfterFirst = headHash(root)
 
     const second = applyAssetSync(root)
     expect(second.success).toBe(true)
     expect(second.changed).toBe(false)
+    expect(second.alreadySynced).toBe(true)
+    expect(second.syncState).toBe('synced')
     expect(second.normalizedFiles).toEqual([])
     expect(second.addedFiles).toEqual([])
     expect(second.commitHash).toBeUndefined()
     expect(headHash(root)).toBe(headAfterFirst)
     expect(commitCount(root)).toBe(2)
 
-    // plan 也认为无事可做
+    // plan 也认为无事可做（只读，带门禁状态）
     const plan = planAssetSync(root)
+    expect(plan.syncState).toBe('synced')
     expect(plan.hasChanges).toBe(false)
     expect(plan.normalizeFiles).toEqual([])
     expect(plan.counts.nodes.unchanged).toBe(2)
@@ -293,12 +297,14 @@ describe('planAssetSync / applyAssetSync：基础采纳', () => {
     expect(gitOut(root, ['ls-files', '--', 'nodes/linked.md'])).toBe('nodes/linked.md')
   })
 
-  it('已跟踪但已从磁盘删除的文件：删除随同步一起提交（不删任何磁盘上的文件）', () => {
-    const root = managedRoot()
+  it('已跟踪但已从磁盘删除的文件：删除随首次同步一起提交（不删任何磁盘上的文件）', () => {
+    const root = tmpRoot()
+    writeAsset(root, 'nodes/a.md', BASELINE_NODE)
     writeAsset(root, 'nodes/gone.md', '---\nname: gone\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\nx\n')
-    expect(applyAssetSync(root).changed).toBe(true)
+    expect(initReviewGit(root).success).toBe(true)
     fs.rmSync(oceanPath(root, 'nodes/gone.md'))
     const plan = planAssetSync(root)
+    expect(plan.syncState).toBe('first')
     expect(plan.modifiedFiles).toContain('nodes/gone.md')
     const res = applyAssetSync(root)
     expect(res.success).toBe(true)
@@ -429,11 +435,12 @@ describe('二进制 / 非 UTF-8：不补审核标记，但必须原样入库', (
   })
 
   it('已跟踪的二进制文件被改动：内容原样入库（不规范化），仍反在工作区清洁', () => {
-    const root = managedRoot()
+    const root = tmpRoot()
+    writeAsset(root, 'nodes/a.md', BASELINE_NODE)
     fs.mkdirSync(oceanPath(root, 'skills/demo'), { recursive: true })
     fs.writeFileSync(oceanPath(root, 'skills/demo/logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
-    expect(applyAssetSync(root).changed).toBe(true)
-    // 现在已在库里，修改它的字节
+    expect(initReviewGit(root).success).toBe(true)
+    // 修改已跟踪二进制文件的字节（此时仍是首次同步）
     const png2 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff])
     fs.writeFileSync(oceanPath(root, 'skills/demo/logo.png'), png2)
     const res = applyAssetSync(root)

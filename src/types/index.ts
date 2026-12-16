@@ -607,6 +607,11 @@ export interface ReviewDetail {
   skippedPruneFiles: string[]
 }
 
+// 首次同步门禁状态（与 electron/core/review-git.ts 的 SyncGateState 一致）
+// unmanaged = 未托管；first = 选中分支 tip == 初始化提交（可首次同步）；
+// synced = 已完成首次同步；error = 仓库不可用 / 校验失败
+export type ReviewSyncGateState = 'unmanaged' | 'first' | 'synced' | 'error'
+
 export interface ReviewGitStatus {
   managed: boolean
   branch: string | null
@@ -619,10 +624,16 @@ export interface ReviewGitStatus {
   legacyKnowledgeRepo: boolean
   // 有 .ocean/.git 但 git 不可用/仓库损坏时的错误（此时 managed=false 但不能当「未托管」处理）
   error?: string
+  // 首次同步门禁（设置中选中的托管分支的判定）
+  syncState: ReviewSyncGateState
+  syncBranch: string
+  syncError?: string
 }
 
 export interface ReviewConfig {
   branch: string
+  // 首次同步门禁的初始化提交 hash（40 位全 SHA，由主进程 init 时写入；老项目可能为空串）
+  initialCommit?: string
   llmCommitMessageEnabled: boolean
   llmCommitMessagePrompt: string
   llmProviderId: string
@@ -681,6 +692,12 @@ export interface ReviewSyncPlan {
   // 被排除、不参与同步的文件（不写、不 stage、不删除）
   skipped: ReviewSyncSkippedFile[]
   skippedCounts: Record<AssetSyncSkipReason, number>
+  // 首次同步门禁（选中分支 config.branch 的 tip 是否等于初始化提交）
+  syncState: ReviewSyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
 }
 
 // 同步结果（已执行）
@@ -688,6 +705,8 @@ export interface ReviewSyncResult {
   success: boolean
   error?: string
   changed: boolean
+  // 当前分支已完成首次同步：本次未写盘、未提交（changed 必为 false）
+  alreadySynced?: boolean
   commitHash?: string
   commitMessage?: string
   normalizedFiles: string[]
@@ -700,6 +719,12 @@ export interface ReviewSyncResult {
   binaryFiles: string[]
   skipped: ReviewSyncSkippedFile[]
   skippedCounts: Record<AssetSyncSkipReason, number>
+  // 首次同步门禁（与 plan 同源）
+  syncState: ReviewSyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
 }
 
 // 资产写入结果：queued 表示内容已进入审核队列（线上文件保持已审版本不变）

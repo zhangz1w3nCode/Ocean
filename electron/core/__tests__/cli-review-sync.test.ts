@@ -59,6 +59,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
 
     const dry = run(proj, ['review', 'sync'])
     expect(dry.code, dry.stderr).toBe(0)
+    expect(dry.stdout).toContain('同步状态: 第一次同步（可同步）')
     expect(dry.stdout).toContain('--apply')
     expect(dry.stdout).toContain('将补齐审核标记的文件')
     expect(dry.stdout).toContain('nodes/nofm.md')
@@ -68,7 +69,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
     expect(git(proj, ['rev-parse', 'HEAD'])).toBe(headBefore)
   })
 
-  it('--apply 执行：规范化 + 提交 + 工作区干净；再跑一次输出无需同步', () => {
+  it('--apply 执行：规范化 + 提交 + 工作区干净；再跑一次输出已同步且不产生新提交', () => {
     writeAsset(proj, 'nodes/nofm.md', '# 无 frontmatter\n')
     writeAsset(proj, 'skills/demo/SKILL.md', '---\nname: demo\n---\n\n技能\n')
     writeAsset(proj, 'skills/demo/instance/state.json', '{"runtime":true}\n')
@@ -88,9 +89,18 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
     expect(fs.readFileSync(path.join(proj, '.ocean', 'nodes', 'nofm.md'), 'utf-8')).toContain('reviewStatus: approved')
     expect(git(proj, ['log', '-1', '--format=%s'])).toBe('chore(review): 同步 3 个资产')
 
+    const headAfterApply = git(proj, ['rev-parse', 'HEAD'])
+    const commitsAfterApply = git(proj, ['rev-list', '--count', 'HEAD'])
     const again = run(proj, ['review', 'sync', '--apply'])
     expect(again.code, again.stderr).toBe(0)
-    expect(again.stdout).toContain('资产已是最新，无需同步')
+    expect(again.stdout).toContain('同步状态: 已同步（不会重复提交')
+    expect(git(proj, ['rev-parse', 'HEAD'])).toBe(headAfterApply)
+    expect(git(proj, ['rev-list', '--count', 'HEAD'])).toBe(commitsAfterApply)
+
+    // dry-run 同样标出已同步
+    const drySynced = run(proj, ['review', 'sync'])
+    expect(drySynced.code, drySynced.stderr).toBe(0)
+    expect(drySynced.stdout).toContain('同步状态: 已同步（不会重复提交')
   })
 
   it('--json：plan / apply 返回结构化，字段与 core 一致', () => {
@@ -102,7 +112,9 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
     const planRes = run(proj, ['review', 'sync', '--json'])
     expect(planRes.code, planRes.stderr).toBe(0)
     const plan = JSON.parse(planRes.stdout)
-    expect(plan).toMatchObject({ success: true, hasChanges: true, stalePending: 0 })
+    expect(plan).toMatchObject({ success: true, hasChanges: true, stalePending: 0, syncState: 'first', syncBranch: 'ocean-assets' })
+    expect(plan.syncInitialCommit).toMatch(/^[0-9a-f]{40}$/)
+    expect(plan.syncTip).toBe(plan.syncInitialCommit)
     expect(plan.counts.nodes).toMatchObject({ total: 2, untracked: 1, modified: 0, normalize: 1 })
     expect(plan.counts.skills).toMatchObject({ total: 1, untracked: 1, modified: 0, normalize: 0 })
     expect(plan.untrackedFiles).toEqual(['nodes/nofm.md', 'skills/demo/logo.png'])
@@ -116,7 +128,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
     const applyRes = run(proj, ['review', 'sync', '--apply', '--json'])
     expect(applyRes.code, applyRes.stderr).toBe(0)
     const result = JSON.parse(applyRes.stdout)
-    expect(result).toMatchObject({ success: true, changed: true, stalePending: 0 })
+    expect(result).toMatchObject({ success: true, changed: true, stalePending: 0, syncState: 'first' })
     expect(result.commitMessage.split('\n')[0]).toBe('chore(review): 同步 2 个资产')
     expect(result.commitMessage).toContain('nodes/nofm.md')
     expect(result.commitHash).toMatch(/^[0-9a-f]{7,}$/)
@@ -131,7 +143,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 一键同步资产（子进程）', () => {
     expect(git(proj, ['status', '--porcelain', '-uall'])).toBe('')
 
     const again = JSON.parse(run(proj, ['review', 'sync', '--apply', '--json']).stdout)
-    expect(again).toMatchObject({ success: true, changed: false, normalizedFiles: [], addedFiles: [] })
+    expect(again).toMatchObject({ success: true, changed: false, alreadySynced: true, syncState: 'synced', normalizedFiles: [], addedFiles: [] })
     expect(again.commitHash).toBeUndefined()
   })
 

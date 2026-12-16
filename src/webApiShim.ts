@@ -103,7 +103,7 @@ const listeners = new Map<string, Set<PushCallback>>()
 
 // 网页端空实现：审核托管属 P2 桌面端能力，网页端只保证调用不抛错（storage.ts 据此降级）
 const WEB_STUB_METHODS: Record<string, () => unknown> = {
-  reviewGitStatus: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, pendingCommits: 0, pendingReviews: 0 }),
+  reviewGitStatus: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, pendingCommits: 0, pendingReviews: 0, syncState: 'unmanaged', syncBranch: '' }),
   reviewGitInit: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewGitBranchSet: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
   reviewGitLegacyRemove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
@@ -116,8 +116,8 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   reviewAssetDiff: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
   loadReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端', config: null }),
   saveReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewSyncPlan: () => ({ success: false, error: '审核托管暂仅支持桌面端', counts: {}, total: 0, untrackedFiles: [], modifiedFiles: [], normalizeFiles: [], hasChanges: false, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {} }),
-  reviewSyncApply: () => ({ success: false, error: '审核托管暂仅支持桌面端', changed: false, normalizedFiles: [], addedFiles: [], modifiedFiles: [], counts: {}, total: 0, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {} }),
+  reviewSyncPlan: () => ({ success: false, error: '审核托管暂仅支持桌面端', counts: {}, total: 0, untrackedFiles: [], modifiedFiles: [], normalizeFiles: [], hasChanges: false, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
+  reviewSyncApply: () => ({ success: false, error: '审核托管暂仅支持桌面端', changed: false, normalizedFiles: [], addedFiles: [], modifiedFiles: [], counts: {}, total: 0, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
 }
 
 function ensureEventSource(): void {

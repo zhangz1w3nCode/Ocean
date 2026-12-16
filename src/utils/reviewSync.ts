@@ -4,10 +4,14 @@
 import type {
   AssetKind,
   AssetSyncSkipReason,
+  ReviewSyncGateState,
   ReviewSyncKindCount,
   ReviewSyncPlan,
   ReviewSyncResult,
 } from '../types'
+
+const isSyncGateState = (value: unknown): value is ReviewSyncGateState =>
+  value === 'unmanaged' || value === 'first' || value === 'synced' || value === 'error'
 
 // 六类资产的展示顺序与中文名（与设置页其它文案一致）
 export const SYNC_KINDS: Array<{ kind: AssetKind; label: string }> = [
@@ -63,6 +67,8 @@ export const emptyReviewSyncPlan = (error?: string): ReviewSyncPlan => ({
   binaryFiles: [],
   skipped: [],
   skippedCounts: emptySkipCounts(),
+  syncState: 'error',
+  syncBranch: '',
 })
 
 export const emptyReviewSyncResult = (error?: string): ReviewSyncResult => ({
@@ -78,6 +84,8 @@ export const emptyReviewSyncResult = (error?: string): ReviewSyncResult => ({
   binaryFiles: [],
   skipped: [],
   skippedCounts: emptySkipCounts(),
+  syncState: 'error',
+  syncBranch: '',
 })
 
 // 主进程返回值的形状兜底（字段缺失时补空值，不吞 error）
@@ -108,6 +116,11 @@ export const normalizeReviewSyncPlan = (raw: Partial<ReviewSyncPlan> | null | un
     binaryFiles: raw.binaryFiles ?? [],
     skipped: raw.skipped ?? [],
     skippedCounts,
+    syncState: isSyncGateState(raw.syncState) ? raw.syncState : (raw.success ? 'first' : 'error'),
+    syncBranch: typeof raw.syncBranch === 'string' ? raw.syncBranch : '',
+    ...(typeof raw.syncInitialCommit === 'string' && raw.syncInitialCommit ? { syncInitialCommit: raw.syncInitialCommit } : {}),
+    ...(typeof raw.syncTip === 'string' && raw.syncTip ? { syncTip: raw.syncTip } : {}),
+    ...(typeof raw.syncError === 'string' && raw.syncError ? { syncError: raw.syncError } : {}),
   }
 }
 
@@ -129,6 +142,7 @@ export const normalizeReviewSyncResult = (raw: Partial<ReviewSyncResult> | null 
     success: !!raw.success,
     ...(raw.error ? { error: raw.error } : {}),
     changed: !!raw.changed,
+    ...(raw.alreadySynced === true ? { alreadySynced: true } : {}),
     ...(raw.commitHash ? { commitHash: raw.commitHash } : {}),
     ...(raw.commitMessage ? { commitMessage: raw.commitMessage } : {}),
     normalizedFiles: raw.normalizedFiles ?? [],
@@ -140,6 +154,11 @@ export const normalizeReviewSyncResult = (raw: Partial<ReviewSyncResult> | null 
     binaryFiles: raw.binaryFiles ?? [],
     skipped: raw.skipped ?? [],
     skippedCounts,
+    syncState: isSyncGateState(raw.syncState) ? raw.syncState : (raw.success ? 'first' : 'error'),
+    syncBranch: typeof raw.syncBranch === 'string' ? raw.syncBranch : '',
+    ...(typeof raw.syncInitialCommit === 'string' && raw.syncInitialCommit ? { syncInitialCommit: raw.syncInitialCommit } : {}),
+    ...(typeof raw.syncTip === 'string' && raw.syncTip ? { syncTip: raw.syncTip } : {}),
+    ...(typeof raw.syncError === 'string' && raw.syncError ? { syncError: raw.syncError } : {}),
   }
 }
 

@@ -2952,6 +2952,10 @@ ipcMain.handle('review-git-status', () => {
       pendingCommits: status.uncommitted,
       pendingReviews: queue.listQueue(root, 'pending').length,
       legacyKnowledgeRepo: git.hasLegacyKnowledgeRepo(root),
+      // 首次同步门禁：设置中选中的托管分支的 tip 是否等于初始化提交
+      syncState: status.syncState,
+      syncBranch: status.syncBranch,
+      ...(status.syncError ? { syncError: status.syncError } : {}),
       // 有 .ocean/.git 但 git 不可用/仓库损坏：UI 必须显示错误，不能当作「未托管」
       ...(status.error ? { error: status.error } : {}),
     }
@@ -3123,6 +3127,8 @@ const emptySyncPlan = (error) => ({
   binaryFiles: [],
   skipped: [],
   skippedCounts: {},
+  syncState: 'error',
+  syncBranch: '',
 })
 const emptySyncResult = (error) => ({
   success: false,
@@ -3137,6 +3143,8 @@ const emptySyncResult = (error) => ({
   binaryFiles: [],
   skipped: [],
   skippedCounts: {},
+  syncState: 'error',
+  syncBranch: '',
 })
 
 ipcMain.handle('review-sync-plan', () => {

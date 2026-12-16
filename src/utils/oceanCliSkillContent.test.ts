@@ -60,6 +60,15 @@ describe('ocean-cli skill 生成源', () => {
     expect(SKILL_CONTENT).not.toContain('`non-text`')
   })
 
+  it('写明首次同步门禁：initialCommit 判定、已同步不重复提交', () => {
+    expect(SKILL_CONTENT).toContain('首次同步门禁')
+    expect(SKILL_CONTENT).toContain('initialCommit')
+    expect(SKILL_CONTENT).toContain('review-git.json')
+    expect(SKILL_CONTENT).toContain('syncState')
+    expect(SKILL_CONTENT).toContain('alreadySynced')
+    expect(SKILL_CONTENT).toContain('已同步')
+  })
+
   it('写明托管态约定：入队输出、线上不变、结构性操作被拒、越序通过需 --force', () => {
     expect(SKILL_CONTENT).toContain('queued <kind>/<name>/<timestamp>')
     expect(SKILL_CONTENT).toContain('线上文件不变')

@@ -31,7 +31,8 @@ import {
   isSnapshotTextFile,
   normalizeAssetNameForKind,
 } from './review-paths'
-import { ensureBranch, findNestedRepos, identityArgs, managedStateDetail, runGit } from './review-git'
+import { ensureBranch, findNestedRepos, getSyncGate, identityArgs, managedStateDetail, runGit } from './review-git'
+import type { SyncGate, SyncGateState } from './review-git'
 import { approvedContent } from './review-actions'
 import { readFrontmatterField } from './review-frontmatter'
 import { listQueue } from './review-queue'
@@ -112,6 +113,12 @@ export interface AssetSyncPlan {
   // 被排除的文件（不写、不 stage、不删除，磁盘上原样保留）
   skipped: AssetSyncSkippedFile[]
   skippedCounts: Record<AssetSyncSkipReason, number>
+  // 首次同步门禁（选中分支 config.branch 的 tip 是否等于初始化提交）
+  syncState: SyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
 }
 
 export interface AssetSyncResult {
@@ -119,6 +126,8 @@ export interface AssetSyncResult {
   error?: string
   // 本次是否产生了提交（无改动时为 false，不制造空提交）
   changed: boolean
+  // 当前分支已完成首次同步：本次未写盘、未提交（changed 必为 false）
+  alreadySynced?: boolean
   commitHash?: string
   commitMessage?: string
   // 实际写盘的规范化文件（相对 .ocean/）；字段本就齐全的文件不在内（幂等）
@@ -134,6 +143,12 @@ export interface AssetSyncResult {
   binaryFiles: string[]
   skipped: AssetSyncSkippedFile[]
   skippedCounts: Record<AssetSyncSkipReason, number>
+  // 首次同步门禁（与 plan 同源）
+  syncState: SyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
 }
 
 // ---------- 基础工具 ----------
@@ -332,7 +347,36 @@ function syncBlockReason(root: string): string | null {
   return null
 }
 
-function failurePlan(error: string): AssetSyncPlan {
+// 门禁信息在 plan / result 里的统一形状（桌面与 CLI 都消费这几个字段）
+interface SyncGateFields {
+  syncState: SyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
+}
+
+function gateFields(gate: SyncGate): SyncGateFields {
+  return {
+    syncState: gate.state,
+    syncBranch: gate.branch,
+    ...(gate.initialCommit ? { syncInitialCommit: gate.initialCommit } : {}),
+    ...(gate.tip ? { syncTip: gate.tip } : {}),
+    ...(gate.error ? { syncError: gate.error } : {}),
+  }
+}
+
+function pickGateFields(obj: SyncGateFields): SyncGateFields {
+  return {
+    syncState: obj.syncState,
+    syncBranch: obj.syncBranch,
+    ...(obj.syncInitialCommit ? { syncInitialCommit: obj.syncInitialCommit } : {}),
+    ...(obj.syncTip ? { syncTip: obj.syncTip } : {}),
+    ...(obj.syncError ? { syncError: obj.syncError } : {}),
+  }
+}
+
+function failurePlan(error: string, gate: SyncGate): AssetSyncPlan {
   return {
     success: false,
     error,
@@ -346,10 +390,11 @@ function failurePlan(error: string): AssetSyncPlan {
     binaryFiles: [],
     skipped: [],
     skippedCounts: emptySkipCounts(),
+    ...gateFields(gate),
   }
 }
 
-function failureResult(error: string): AssetSyncResult {
+function failureResult(error: string, gate: SyncGateFields): AssetSyncResult {
   return {
     success: false,
     error,
@@ -363,6 +408,7 @@ function failureResult(error: string): AssetSyncResult {
     binaryFiles: [],
     skipped: [],
     skippedCounts: emptySkipCounts(),
+    ...pickGateFields(gate),
   }
 }
 
@@ -385,11 +431,15 @@ function countAffectedPending(root: string, touchedAssets: Set<string>): number 
 // ---------- 规划（纯读） ----------
 
 export function planAssetSync(root: string): AssetSyncPlan {
+  const gate = getSyncGate(root)
   const blocked = syncBlockReason(root)
-  if (blocked) return failurePlan(blocked)
+  if (blocked) return failurePlan(blocked, gate)
+  if (gate.state === 'error') {
+    return failurePlan(`同步状态校验失败: ${gate.error || '无法校验首次同步状态'}`, gate)
+  }
 
   const status = readStatusEntries(root)
-  if (status.error) return failurePlan(status.error)
+  if (status.error) return failurePlan(status.error, gate)
   const entries = status.entries ?? []
   const statusByPath = new Map<string, StatusEntry>()
   for (const entry of entries) statusByPath.set(entry.path, entry)
@@ -499,6 +549,7 @@ export function planAssetSync(root: string): AssetSyncPlan {
     binaryFiles: uniqSorted(binaryFiles),
     skipped: skipped.sort((a, b) => a.path.localeCompare(b.path) || a.reason.localeCompare(b.reason)),
     skippedCounts,
+    ...gateFields(gate),
   }
 }
 
@@ -552,7 +603,8 @@ function buildSyncCommitMessage(plan: AssetSyncPlan, normalizedFiles: string[]):
 
 export function applyAssetSync(root: string): AssetSyncResult {
   const plan = planAssetSync(root)
-  if (!plan.success) return failureResult(plan.error || '生成同步计划失败')
+  const planGate = pickGateFields(plan)
+  if (!plan.success) return failureResult(plan.error || '生成同步计划失败', planGate)
 
   const carry = {
     counts: plan.counts,
@@ -561,8 +613,22 @@ export function applyAssetSync(root: string): AssetSyncResult {
     binaryFiles: plan.binaryFiles,
     skipped: plan.skipped,
     skippedCounts: plan.skippedCounts,
+    ...planGate,
   }
-  const withCarry = (error: string): AssetSyncResult => ({ ...failureResult(error), ...carry })
+  const withCarry = (error: string): AssetSyncResult => ({ ...failureResult(error, planGate), ...carry })
+
+  // 首次同步门禁：已同步（选中分支 tip != 初始化提交）时直接返回，不写盘、不提交
+  if (plan.syncState === 'synced') {
+    return {
+      success: true,
+      changed: false,
+      alreadySynced: true,
+      normalizedFiles: [],
+      addedFiles: [],
+      modifiedFiles: [],
+      ...carry,
+    }
+  }
 
   if (!plan.hasChanges) {
     return {

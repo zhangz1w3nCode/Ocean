@@ -31,6 +31,8 @@ workflows/*/instance/
 
 export interface ReviewGitConfig {
   branch: string
+  // 首次同步门禁：该分支上的初始化（基线）提交 hash（40 位全 SHA）；缺失时按该分支根提交兜底
+  initialCommit: string
   llmCommitMessageEnabled: boolean
   llmCommitMessagePrompt: string
   llmProviderId: string
@@ -39,6 +41,7 @@ export interface ReviewGitConfig {
 
 const DEFAULT_REVIEW_CONFIG: ReviewGitConfig = {
   branch: DEFAULT_BRANCH,
+  initialCommit: '',
   llmCommitMessageEnabled: false,
   llmCommitMessagePrompt: '',
   llmProviderId: '',
@@ -47,6 +50,13 @@ const DEFAULT_REVIEW_CONFIG: ReviewGitConfig = {
 
 const CONFIG_FILE = 'review-git.json'
 const LEGACY_KNOWLEDGE_CONFIG_FILE = 'knowledge-git.json'
+const FULL_SHA_RE = /^[0-9a-f]{40}$/i
+
+// 合法 40 位全 SHA 归一化为小写；其它输入（空串 / 短 SHA / 脏值）返回空串
+function normalizeFullSha(value: unknown): string {
+  const sha = String(value ?? '').trim()
+  return FULL_SHA_RE.test(sha) ? sha.toLowerCase() : ''
+}
 
 function repoDir(root: string): string {
   return path.join(root, '.ocean')
@@ -427,7 +437,12 @@ export function readReviewConfig(root: string): ReviewGitConfig {
   if (fs.existsSync(configPath)) {
     try {
       const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Partial<ReviewGitConfig>
-      return { ...DEFAULT_REVIEW_CONFIG, ...raw, branch: String(raw.branch || DEFAULT_BRANCH) }
+      return {
+        ...DEFAULT_REVIEW_CONFIG,
+        ...raw,
+        branch: String(raw.branch || DEFAULT_BRANCH),
+        initialCommit: normalizeFullSha(raw.initialCommit),
+      }
     } catch {
       return { ...DEFAULT_REVIEW_CONFIG }
     }
@@ -450,12 +465,28 @@ export function readReviewConfig(root: string): ReviewGitConfig {
   return migrated
 }
 
+// 磁盘上已有的 initialCommit：只读配置文件本身（不走旧 knowledge-git.json 迁移，那里没有该字段）
+function readPersistedInitialCommit(root: string): string {
+  const configPath = path.join(repoDir(root), CONFIG_FILE)
+  if (!fs.existsSync(configPath)) return ''
+  try {
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Partial<ReviewGitConfig>
+    return normalizeFullSha(raw.initialCommit)
+  } catch {
+    return ''
+  }
+}
+
 export function writeReviewConfig(root: string, config: ReviewGitConfig): { success: boolean; error?: string } {
   const branch = String(config?.branch ?? '').trim() || DEFAULT_BRANCH
   // 分支名在这里统一校验：init（git init -b）/ ensureBranch（checkout -b）/ IPC 都走这一个入口
   if (!isValidBranchName(branch)) return { success: false, error: `非法的分支名: ${config?.branch}` }
+  // 防抹掉：渲染层整对象回写（save-review-config）时可能不带/带空 initialCommit，
+  // 非法或缺失时保留磁盘上已有的初始提交 hash，绝不写空
+  const initialCommit = normalizeFullSha(config?.initialCommit) || readPersistedInitialCommit(root)
   const normalized: ReviewGitConfig = {
     branch,
+    initialCommit,
     llmCommitMessageEnabled: !!config?.llmCommitMessageEnabled,
     llmCommitMessagePrompt: typeof config?.llmCommitMessagePrompt === 'string' ? config.llmCommitMessagePrompt : '',
     llmProviderId: typeof config?.llmProviderId === 'string' ? config.llmProviderId : '',
@@ -482,6 +513,97 @@ export function isValidBranchName(branch: string): boolean {
   return /^[A-Za-z0-9._/-]+$/.test(b)
 }
 
+// ---------- 首次同步门禁（桌面 + CLI 唯一的判定实现） ----------
+
+// unmanaged = 没有 .ocean/.git；first = 选中分支的 tip == 初始化提交（可首次同步）；
+// synced = tip != 初始化提交（已完成首次同步，不再重复提交）；error = 仓库不可用 / 校验失败
+export type SyncGateState = 'unmanaged' | 'first' | 'synced' | 'error'
+
+export interface SyncGate {
+  state: SyncGateState
+  // 设置里选中的分支（config.branch），不是碰巧 checkout 的 HEAD
+  branch: string
+  // 有效的初始化提交 hash（记录值，缺失时回退该分支根提交）
+  initialCommit?: string
+  // refs/heads/<branch> 的 tip；分支还没提交过时为 undefined
+  tip?: string
+  error?: string
+}
+
+// 分支 tip（明确按 refs/heads/<branch> 解析，不用 HEAD）
+function branchTip(root: string, branch: string): { sha?: string; missing?: boolean; error?: string } {
+  let res: child_process.SpawnSyncReturns<string>
+  try {
+    res = runGit(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])
+  } catch (e: any) {
+    return { error: `git 调用失败: ${e?.message ?? String(e)}` }
+  }
+  if (res.error) return { error: String((res.error as any)?.message || res.error) }
+  const out = String(res.stdout || '').trim()
+  if (res.status === 0) {
+    const sha = normalizeFullSha(out)
+    if (sha) return { sha }
+    return { error: out || `无法解析分支 ${branch} 的提交` }
+  }
+  // --verify --quiet 下引用不存在 = 退出码 1 且无输出（分支还没提交过）
+  if (res.status === 1 && !out && !errText(res)) return { missing: true }
+  return { error: errText(res) || `读取分支 ${branch} 失败` }
+}
+
+// 该分支的根提交（老项目 review-git.json 里没有 initialCommit 时兜底；只读，不写盘）
+function branchRootCommit(root: string, branch: string): { sha?: string; error?: string } {
+  let res: child_process.SpawnSyncReturns<string>
+  try {
+    res = runGit(root, ['rev-list', '--max-parents=0', `refs/heads/${branch}`])
+  } catch (e: any) {
+    return { error: `git 调用失败: ${e?.message ?? String(e)}` }
+  }
+  if (res.error) return { error: String((res.error as any)?.message || res.error) }
+  if (res.status !== 0) return { error: errText(res) || `读取分支 ${branch} 的根提交失败` }
+  const first = String(res.stdout || '').split('\n').map((line) => line.trim()).find(Boolean)
+  const sha = normalizeFullSha(first)
+  if (!sha) return { error: `无法解析分支 ${branch} 的根提交` }
+  return { sha }
+}
+
+/**
+ * 首次同步门禁：取设置中选中的分支 config.branch，判断 refs/heads/<branch> 的 tip
+ * 是否等于初始化提交 hash：相等（或分支还没提交过）→ first；不等 → synced。
+ * 未托管 → unmanaged；仓库不可用 / git 失败 / 根提交读不到 → error（带原文）。
+ */
+export function getSyncGate(root: string): SyncGate {
+  const config = readReviewConfig(root)
+  const branch = config.branch
+  const detail = managedStateDetail(root)
+  if (detail.state === 'none') return { state: 'unmanaged', branch }
+  if (detail.state === 'error') return { state: 'error', branch, error: detail.error || '资产托管仓库不可用' }
+  if (!isValidBranchName(branch)) return { state: 'error', branch, error: `非法的分支名: ${branch}` }
+
+  const recorded = normalizeFullSha(config.initialCommit)
+  const tipRes = branchTip(root, branch)
+  if (tipRes.error) return { state: 'error', branch, error: tipRes.error }
+  if (tipRes.missing || !tipRes.sha) {
+    // 分支不存在（还没在该分支上提交过）：视为第一次
+    return { state: 'first', branch, ...(recorded ? { initialCommit: recorded } : {}) }
+  }
+  const tip = tipRes.sha
+  let initialCommit = recorded
+  if (!initialCommit) {
+    // 老项目兜底：没有记录时用该分支根提交判定（只读，不写盘）
+    const rootRes = branchRootCommit(root, branch)
+    if (rootRes.error || !rootRes.sha) {
+      return { state: 'error', branch, tip, error: rootRes.error || `无法读取分支 ${branch} 的根提交` }
+    }
+    initialCommit = rootRes.sha
+  }
+  return {
+    state: tip === initialCommit ? 'first' : 'synced',
+    branch,
+    initialCommit,
+    tip,
+  }
+}
+
 export function gitStatus(root: string): {
   managed: boolean
   branch: string | null
@@ -489,10 +611,24 @@ export function gitStatus(root: string): {
   uncommitted: number
   // 仓库存在但 git 不可用/损坏时的错误（此时 managed=false 但不能当「未托管」处理）
   error?: string
+  // 首次同步门禁（选中分支 config.branch 的判定）
+  syncState: SyncGateState
+  syncBranch: string
+  syncError?: string
 } {
   const detail = managedStateDetail(root)
-  if (detail.state === 'none') return { managed: false, branch: null, hasCommits: false, uncommitted: 0 }
-  if (detail.state === 'error') return { managed: false, branch: null, hasCommits: false, uncommitted: 0, error: detail.error }
+  const gate = getSyncGate(root)
+  const sync = {
+    syncState: gate.state,
+    syncBranch: gate.branch,
+    ...(gate.state === 'error' ? { syncError: gate.error || '首次同步状态校验失败' } : {}),
+  }
+  if (detail.state === 'none') {
+    return { managed: false, branch: null, hasCommits: false, uncommitted: 0, ...sync }
+  }
+  if (detail.state === 'error') {
+    return { managed: false, branch: null, hasCommits: false, uncommitted: 0, error: detail.error, ...sync }
+  }
   const porcelain = runGit(root, ['status', '--porcelain'])
   const uncommitted = porcelain.status === 0
     ? String(porcelain.stdout || '').split('\n').filter((l) => l.trim()).length
@@ -502,6 +638,7 @@ export function gitStatus(root: string): {
     branch: currentBranch(root),
     hasCommits: hasCommits(root),
     uncommitted,
+    ...sync,
   }
 }
 
@@ -559,17 +696,30 @@ export function initReviewGit(root: string): {
   alreadyManaged?: boolean
   branch?: string
   hasCommits?: boolean
+  initialCommit?: string
   error?: string
 } {
   const config = readReviewConfig(root)
   if (isManaged(root)) {
     const ensured = ensureBranch(root)
     if (!ensured.success) return { success: false, error: ensured.error }
+    // 不覆盖已有的 initialCommit；旧项目缺失且有提交时顺手回填（取选中分支的根提交）
+    let latest = readReviewConfig(root)
+    if (!normalizeFullSha(latest.initialCommit) && hasCommits(root)) {
+      const rootRes = branchRootCommit(root, latest.branch)
+      if (rootRes.sha) {
+        const written = writeReviewConfig(root, { ...latest, initialCommit: rootRes.sha })
+        if (!written.success) return { success: false, error: written.error }
+        latest = readReviewConfig(root)
+      }
+    }
+    const initialCommit = normalizeFullSha(latest.initialCommit)
     return {
       success: true,
       alreadyManaged: true,
-      branch: config.branch,
+      branch: latest.branch,
       hasCommits: hasCommits(root),
+      ...(initialCommit ? { initialCommit } : {}),
     }
   }
   // 有 .git 但 git 不可用/仓库损坏：不能当「未托管」重新 init，否则会盖掉已有基线
@@ -615,7 +765,21 @@ export function initReviewGit(root: string): {
     const commit = runGit(root, [...identityArgs(), 'commit', '-m', 'chore(review): 资产托管基线'])
     if (commit.status !== 0) return { success: false, error: errText(commit) || '基线提交失败' }
   }
-  return { success: true, branch: config.branch, hasCommits: hasCommits(root) }
+  // 首次同步门禁的基准：把基线提交 hash 记进 review-git.json（initialCommit）
+  let initialCommit = ''
+  const head = runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
+  if (head.status === 0) initialCommit = normalizeFullSha(String(head.stdout || ''))
+  if (initialCommit) {
+    const persisted = readReviewConfig(root)
+    const written = writeReviewConfig(root, { ...persisted, initialCommit })
+    if (!written.success) return { success: false, error: written.error }
+  }
+  return {
+    success: true,
+    branch: config.branch,
+    hasCommits: hasCommits(root),
+    ...(initialCommit ? { initialCommit } : {}),
+  }
 }
 
 // 切换托管分支：不存在则 checkout -b（保留历史，不重建仓库），已存在则 checkout

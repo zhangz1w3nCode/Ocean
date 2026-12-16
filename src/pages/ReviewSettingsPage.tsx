@@ -165,6 +165,13 @@ export const ReviewSettingsPage: FC = () => {
         addToast(plan.error || '读取同步计划失败', 'error')
         return
       }
+      // 已同步：按钮本应禁用，这里再防一层（后端 apply 同样会拦）
+      if (plan.syncState === 'synced') {
+        setSyncPlan(null)
+        addToast('已同步（不会重复提交）', 'info')
+        await refresh()
+        return
+      }
       if (!plan.hasChanges) {
         setSyncPlan(null)
         addToast('资产已是最新，无需同步', 'info')
@@ -174,7 +181,7 @@ export const ReviewSettingsPage: FC = () => {
     } finally {
       setSyncing(false)
     }
-  }, [addToast])
+  }, [addToast, refresh])
 
   // 同步第二步（用户确认后）：写盘 + 一条总提交；失败展示后端原文，不吞错误
   const handleApplySync = useCallback(async () => {
@@ -186,6 +193,11 @@ export const ReviewSettingsPage: FC = () => {
         return
       }
       setSyncPlan(null)
+      if (outcome.alreadySynced) {
+        addToast('已同步（不会重复提交）', 'info')
+        await refresh()
+        return
+      }
       if (!outcome.changed) {
         addToast('资产已是最新，无需同步', 'info')
         return
@@ -405,6 +417,11 @@ export const ReviewSettingsPage: FC = () => {
             规范化只对六类资产目录内快照域内的文本主文件做；二进制 / 非 UTF-8 文件不补审核标记但原样入库（内容不改）。
             instance 段 / .git 目录 / .DS_Store / .review.json / 域外文件不写、不提交、不删除，只计入「被排除」。
             审核队列不动：只统计受影响的过期待审条数并提示，不删除不修改队列条目。
+            <br />
+            首次同步门禁：只在所选托管分支的 tip 等于初始化提交（记录在{" "}
+            <code className="bg-gray-100 px-1 rounded">.ocean/review-git.json</code> 的{" "}
+            <code className="bg-gray-100 px-1 rounded">initialCommit</code>）时可用；
+            完成后按钮显示「已同步」并禁用，不会重复提交。切换到从初始提交切出的新分支可再次同步。
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -412,12 +429,12 @@ export const ReviewSettingsPage: FC = () => {
               variant="outline"
               size="sm"
               onClick={handlePlanSync}
-              disabled={!status.managed || syncing || loading}
-              className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400"
+              disabled={status.syncState !== 'first' || syncing || loading}
+              className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {syncing && !syncPlan ? '读取中...' : '同步资产'}
+              {status.syncState === 'synced' ? '已同步' : (syncing && !syncPlan ? '读取中...' : '同步资产')}
             </Button>
-            {syncPlan && (
+            {syncPlan && status.syncState === 'first' && (
               <>
                 <Button
                   variant="secondary"
@@ -438,6 +455,21 @@ export const ReviewSettingsPage: FC = () => {
               </>
             )}
           </div>
+          {status.syncState === 'synced' && (
+            <p className="mt-2 text-xs text-macos-text-tertiary">
+              已在 {status.syncBranch || config.branch} 完成首次同步；之后的新资产请走正常审核，或切换到尚未同步的分支后再同步
+            </p>
+          )}
+          {status.managed && status.syncState === 'first' && (
+            <p className="mt-2 text-xs text-macos-text-tertiary">
+              当前分支 {status.syncBranch || config.branch} 尚未同步：点击「同步资产」预览并完成首次同步
+            </p>
+          )}
+          {status.managed && status.syncState === 'error' && (
+            <p className="mt-2 text-xs text-red-600">
+              同步状态校验失败，无法同步资产{status.syncError || status.error ? `：${status.syncError || status.error}` : ''}
+            </p>
+          )}
           {!status.managed && (
             <p className="mt-2 text-xs text-macos-text-tertiary">
               {status.error ? '托管仓库不可用，无法同步资产' : '开启托管后才能同步资产'}

@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -81,7 +81,7 @@ declare global {
       loadAllKnowledgeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       listKnowledgeFolders: () => Promise<{ success: boolean; folders?: KnowledgeFolder[]; error?: string }>
       // 资产审核托管（.ocean/.git + reviewQueue；P1 只提供内核能力）
-      reviewGitStatus: () => Promise<{ success: boolean; managed?: boolean; branch?: string | null; hasCommits?: boolean; pendingCommits?: number; pendingReviews?: number; legacyKnowledgeRepo?: boolean; error?: string }>
+      reviewGitStatus: () => Promise<{ success: boolean; managed?: boolean; branch?: string | null; hasCommits?: boolean; pendingCommits?: number; pendingReviews?: number; legacyKnowledgeRepo?: boolean; syncState?: ReviewSyncGateState; syncBranch?: string; syncError?: string; error?: string }>
       reviewGitInit: () => Promise<{ success: boolean; alreadyManaged?: boolean; branch?: string; hasCommits?: boolean; error?: string }>
       reviewGitBranchSet: (branch: string) => Promise<{ success: boolean; error?: string }>
       reviewGitLegacyRemove: () => Promise<{ success: boolean; error?: string }>
@@ -2220,6 +2220,7 @@ export const listKnowledgeFoldersFromLocal = async (): Promise<KnowledgeFolder[]
 
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   branch: 'ocean-assets',
+  initialCommit: '',
   llmCommitMessageEnabled: false,
   // 默认就把提示词写进去：空串会让人以为提示词为空（生成时虽然会回退到默认值）
   llmCommitMessagePrompt: DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT,
@@ -2242,10 +2243,16 @@ export const loadReviewGitStatus = async (): Promise<ReviewGitStatus> => {
     pendingCommits: 0,
     pendingReviews: 0,
     legacyKnowledgeRepo: false,
+    syncState: 'unmanaged',
+    syncBranch: '',
   }
   if (!isElectron()) return empty
   try {
     const result = await window.electronAPI!.reviewGitStatus()
+    const syncState: ReviewSyncGateState =
+      result.syncState === 'unmanaged' || result.syncState === 'first' || result.syncState === 'synced' || result.syncState === 'error'
+        ? result.syncState
+        : (!result.managed ? 'unmanaged' : result.error ? 'error' : 'first')
     return {
       managed: !!result.managed,
       branch: result.branch ?? null,
@@ -2253,6 +2260,9 @@ export const loadReviewGitStatus = async (): Promise<ReviewGitStatus> => {
       pendingCommits: result.pendingCommits ?? 0,
       pendingReviews: result.pendingReviews ?? 0,
       legacyKnowledgeRepo: !!result.legacyKnowledgeRepo,
+      syncState,
+      syncBranch: typeof result.syncBranch === 'string' ? result.syncBranch : '',
+      ...(typeof result.syncError === 'string' && result.syncError ? { syncError: result.syncError } : {}),
       ...(typeof result.error === 'string' && result.error ? { error: result.error } : {}),
     }
   } catch (error) {

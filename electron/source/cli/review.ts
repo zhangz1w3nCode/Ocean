@@ -13,7 +13,7 @@ import {
   type ReviewEntryDiffResult,
 } from '../../core/review-actions'
 import { deletedFilesSummary } from '../../core/review-text'
-import { gitStatus, initReviewGit, readReviewConfig, setBranch } from '../../core/review-git'
+import { gitStatus, initReviewGit, readReviewConfig, setBranch, type SyncGateState } from '../../core/review-git'
 import {
   ASSET_SYNC_SKIP_LABELS,
   ASSET_SYNC_SKIP_REASONS,
@@ -289,6 +289,9 @@ export function handleReview(root: string, args: Args): void {
           pendingCommits: st.uncommitted,
           pendingReviews,
           configBranch: config.branch,
+          syncState: st.syncState,
+          syncBranch: st.syncBranch,
+          ...(st.syncError ? { syncError: st.syncError } : {}),
           ...(st.error ? { error: st.error } : {}),
         })
         break
@@ -296,6 +299,7 @@ export function handleReview(root: string, args: Args): void {
       printDataTable(['项', '值'], [
         ['资产托管', st.managed ? '已托管' : (st.error ? '托管仓库不可用' : '未托管')],
         ['托管分支', st.branch || '-'],
+        ['同步状态', syncStateSummary(st.syncState, st.syncError)],
         ['已有提交', st.hasCommits ? '是' : '否'],
         ['未提交变更', String(st.uncommitted)],
         ['待审条数', String(pendingReviews)],
@@ -309,10 +313,19 @@ export function handleReview(root: string, args: Args): void {
       if (!res.success) throw new Error(res.error || '开启资产托管失败')
       const action = res.alreadyManaged ? 'already-managed' : 'initialized'
       if (json) {
-        printJson({ action, branch: res.branch, hasCommits: !!res.hasCommits })
+        printJson({
+          action,
+          branch: res.branch,
+          hasCommits: !!res.hasCommits,
+          initialCommit: res.initialCommit ?? null,
+        })
         break
       }
-      printAction(action, { branch: res.branch || '-', 'has-commits': res.hasCommits ? 'true' : 'false' })
+      printAction(action, {
+        branch: res.branch || '-',
+        'has-commits': res.hasCommits ? 'true' : 'false',
+        'initial-commit': res.initialCommit || '-',
+      })
       break
     }
 
@@ -338,8 +351,24 @@ function skipSummary(counts: Record<string, number>): string {
   return ASSET_SYNC_SKIP_REASONS.map((reason) => `${ASSET_SYNC_SKIP_LABELS[reason]} ${counts[reason] ?? 0}`).join('、')
 }
 
+// 首次同步门禁的文本口径（与桌面端按钮状态同源：core getSyncGate）
+function syncStateSummary(state: SyncGateState, error?: string): string {
+  switch (state) {
+    case 'first':
+      return '第一次同步（可同步）'
+    case 'synced':
+      return '已同步（不会重复提交）'
+    case 'unmanaged':
+      return '未开启资产托管'
+    default:
+      return `同步状态校验失败${error ? `: ${error}` : ''}`
+  }
+}
+
 // 同步计划（dry-run）：按类型的文件数 / 将补齐审核标记的文件 / 被排除的文件 / 受影响的待审条目
 function printSyncPlan(plan: AssetSyncPlan): void {
+  rawOut(`同步状态: ${syncStateSummary(plan.syncState, plan.syncError)}（分支 ${plan.syncBranch}）`)
+  rawOut('')
   const active = ASSET_KINDS.filter((kind) => plan.counts[kind].total > 0)
   if (active.length > 0) {
     printDataTable(
@@ -384,11 +413,24 @@ function printSyncPlan(plan: AssetSyncPlan): void {
     rawOut('资产已是最新，无需同步')
     return
   }
+  if (plan.syncState === 'synced') {
+    rawOut('提示: 当前分支已同步，--apply 不会重复提交（不写盘、不产生提交）')
+    return
+  }
   rawOut('提示: 以上为同步计划（未执行），加 --apply 执行')
 }
 
 // 同步结果（已执行）
 function printSyncResult(res: AssetSyncResult): void {
+  if (res.alreadySynced) {
+    rawOut('同步状态: 已同步（不会重复提交；本次未写盘、未产生提交）')
+    rawOut(`受影响的过期待审条目: ${res.stalePending} 条（只统计，不删除、不改写队列条目）`)
+    if (res.skipped.length > 0) {
+      rawOut(`被排除文件: ${res.skipped.length} 个（${skipSummary(res.skippedCounts)}）`)
+      for (const item of res.skipped) rawOut(`  ${item.path}（${ASSET_SYNC_SKIP_LABELS[item.reason]}）`)
+    }
+    return
+  }
   if (res.changed) {
     rawOut(`规范化文件: ${res.normalizedFiles.length} 个`)
     for (const p of res.normalizedFiles) rawOut(`  ${p}`)

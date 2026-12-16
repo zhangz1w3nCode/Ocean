@@ -9,7 +9,7 @@ describe('审核配置默认值', () => {
     expect(DEFAULT_REVIEW_CONFIG.llmCommitMessagePrompt).toContain('{{diff}}')
     // 配置里不出现任何密钥字段
     expect(Object.keys(DEFAULT_REVIEW_CONFIG).sort()).toEqual(
-      ['branch', 'llmCommitMessageEnabled', 'llmCommitMessagePrompt', 'llmModel', 'llmProviderId'],
+      ['branch', 'initialCommit', 'llmCommitMessageEnabled', 'llmCommitMessagePrompt', 'llmModel', 'llmProviderId'],
     )
   })
 })

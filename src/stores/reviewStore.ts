@@ -15,6 +15,8 @@ export const EMPTY_REVIEW_STATUS: ReviewGitStatus = {
   pendingCommits: 0,
   pendingReviews: 0,
   legacyKnowledgeRepo: false,
+  syncState: 'unmanaged',
+  syncBranch: '',
 }
 
 interface ReviewState {

@@ -850,9 +850,9 @@ flag:
   diff    待审快照 vs 线上已通过版本（托管分支 HEAD）的逐文件 unified diff
   approve 通过：先回退该资产范围手动改动到 HEAD → 落盘 + 该资产一条提交 + 删除队列快照
   reject  拒绝：原因必填，只改队列快照，不动线上与 git
-  sync    一键同步资产：把 .ocean/ 下已有资产规范化为「已通过」并一次性提交（默认 dry-run，--apply 执行）
-  status  托管状态（是否托管、分支、待审数、未提交变更数）
-  init    开启托管：git init + 白名单 .gitignore + 现有资产基线提交
+  sync    一键同步资产：把 .ocean/ 下已有资产规范化为「已通过」并一次性提交（首次同步门禁：已同步后不重复提交；默认 dry-run，--apply 执行）
+  status  托管状态（是否托管、分支、待审数、未提交变更数、首次同步状态）
+  init    开启托管：git init + 白名单 .gitignore + 现有资产基线提交（分支与基线 hash 写入 review-git.json）
   branch  切换托管分支（不存在则新建，保留历史）
 
 用法:
@@ -892,10 +892,18 @@ review diff / show --diff / approve 输出与 JSON（deletedFiles）都给；快
 托管开启时 delete 子命令不可用。
 
 sync（一键同步资产）：把 .ocean/ 下已有资产（未跟踪的 + 有未提交改动的）采纳为「已通过」并一次性提交，
-跳过逐条审核；默认 dry-run 只打印计划，加 --apply 才写盘并提交。规范化（补 reviewStatus/reviewedAt）只对六类目录内快照域内的文本主文件做；
+跳过逐条审核；默认 dry-run 打印当前同步状态（第一次同步（可同步） / 已同步（不会重复提交））与计划，
+加 --apply 才写盘并提交。规范化（补 reviewStatus/reviewedAt）只对六类目录内快照域内的文本主文件做；
 二进制/非 UTF-8 文件不补审核标记但**原样入库**（内容一字不改，单独列在 binaryFiles）；
 instance 段 / .git 目录 / .DS_Store / .review.json / 快照域外的文件一律不写、不 stage、不删除（计入 skipped）；
-不动审核队列（只统计受影响的过期待审条数并提示，不删除不改写）、不动 .gitignore 与 review-git.json。`)
+不动审核队列（只统计受影响的过期待审条数并提示，不删除不改写）、不动 .gitignore 与 review-git.json。
+
+首次同步门禁：.ocean/review-git.json 记录设置中选中的托管分支 branch 与初始化提交 initialCommit
+（review init 的基线提交 hash）；判定取 refs/heads/<branch> 的 tip 是否等于 initialCommit：
+相等（或分支还没提交过）→ first（可同步）；不等 → synced（已同步，--apply 不写盘、不提交，输出「已同步」，退出码 0）。
+initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；仓库不可用 / git 失败 → error。
+切分支按新配置分支的 tip 判定：从初始提交切出的新分支仍是 first，从已同步提交切出的新分支是 synced。
+--json 输出计划/结果对象带 syncState / syncBranch / syncInitialCommit / syncTip（apply 已同步时带 alreadySynced: true）。`)
       break
     case 'diff':
       out(`ocean diff — 同一已通过资产在两个 git 版本（ref）之间的差异
