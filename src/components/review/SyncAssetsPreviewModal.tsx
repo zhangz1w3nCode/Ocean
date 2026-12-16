@@ -1,4 +1,4 @@
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { Modal, Button } from '../ui'
 import { SYNC_KINDS, SYNC_SKIP_LABELS, syncSkipSummary } from '../../utils/reviewSync'
 import type { ReviewSyncPlan } from '../../types'
@@ -14,9 +14,28 @@ interface SyncAssetsPreviewModalProps {
 }
 
 /**
+ * 文件清单容器：完整渲染全部条目（不截断），条目多时在区块内滚动，
+ * 既能看到全部文件又不把弹窗撑爆。
+ */
+const FileList: FC<{ children: ReactNode; muted?: boolean }> = ({ children, muted = false }) => (
+  <ul
+    className={`mt-1 max-h-48 overflow-y-auto overscroll-contain pr-1 space-y-0.5 font-mono ${
+      muted ? 'text-macos-text-tertiary' : 'text-macos-text-secondary'
+    }`}
+  >
+    {children}
+  </ul>
+)
+
+/** plan 原始分类（新增/修改）与「补齐审核标记」清单可能重叠的说明 */
+const RawClassificationNote: FC = () => (
+  <span className="text-macos-text-tertiary">（plan 原始分类，可与「将补齐审核标记的文件」重叠）</span>
+)
+
+/**
  * 同步资产确认弹窗：把原先平铺在设置页「同步资产」卡片里的整块预览收进弹窗提示与选择。
- * 内容（计数表 / 补齐审核标记清单 / 二进制清单 / 过期待审计数 / 被排除清单 / 琥珀色提示）
- * 与措辞保持原样；长清单靠 Modal 的 bodyScroll 滚动，不被裁切。
+ * 内容（计数表 / 补齐审核标记清单 / 新增与改动清单 / 二进制清单 / 过期待审计数 / 被排除清单 / 琥珀色提示）
+ * 与措辞保持原样；弹窗高度随内容自适应（autoHeight），每个文件清单完整列出全部条目并各自在区块内滚动。
  */
 export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
   isOpen,
@@ -45,8 +64,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
       onClose={handleClose}
       title="确认同步资产"
       size="xl"
-      bodyScroll
-      initialMaxHeight={640}
+      autoHeight
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={handleClose} disabled={syncing}>
@@ -77,35 +95,57 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           </div>
 
           {plan.normalizeFiles.length > 0 && (
-            <div className="mt-3">
-              <div className="text-macos-text-secondary mb-1">将补齐审核标记的文件:</div>
-              <ul className="space-y-0.5 font-mono text-macos-text-secondary">
-                {plan.normalizeFiles.slice(0, 10).map((file) => (
+            <section className="mt-3">
+              <div className="text-macos-text-secondary mb-1">
+                将补齐审核标记的文件: {plan.normalizeFiles.length} 个
+              </div>
+              <FileList>
+                {plan.normalizeFiles.map((file) => (
                   <li key={file.path} className="break-all">
                     {file.path}（{file.fields.join('、')}）
                   </li>
                 ))}
-                {plan.normalizeFiles.length > 10 && (
-                  <li>等 {plan.normalizeFiles.length} 个文件</li>
-                )}
-              </ul>
-            </div>
+              </FileList>
+            </section>
+          )}
+
+          {plan.untrackedFiles.length > 0 && (
+            <section className="mt-3">
+              <div className="text-macos-text-secondary mb-1">
+                新增（未跟踪）文件: {plan.untrackedFiles.length} 个 <RawClassificationNote />
+              </div>
+              <FileList>
+                {plan.untrackedFiles.map((p) => (
+                  <li key={p} className="break-all">{p}</li>
+                ))}
+              </FileList>
+            </section>
+          )}
+
+          {plan.modifiedFiles.length > 0 && (
+            <section className="mt-3">
+              <div className="text-macos-text-secondary mb-1">
+                已跟踪的改动文件: {plan.modifiedFiles.length} 个 <RawClassificationNote />
+              </div>
+              <FileList>
+                {plan.modifiedFiles.map((p) => (
+                  <li key={p} className="break-all">{p}</li>
+                ))}
+              </FileList>
+            </section>
           )}
 
           {plan.binaryFiles.length > 0 && (
-            <div className="mt-3">
+            <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
                 二进制 / 非 UTF-8 文件（不补审核标记，原样入库）: {plan.binaryFiles.length} 个
               </div>
-              <ul className="space-y-0.5 font-mono text-macos-text-secondary">
-                {plan.binaryFiles.slice(0, 10).map((p) => (
+              <FileList>
+                {plan.binaryFiles.map((p) => (
                   <li key={p} className="break-all">{p}</li>
                 ))}
-                {plan.binaryFiles.length > 10 && (
-                  <li>等 {plan.binaryFiles.length} 个文件</li>
-                )}
-              </ul>
-            </div>
+              </FileList>
+            </section>
           )}
 
           <div className="mt-3 text-macos-text-secondary">
@@ -113,21 +153,18 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           </div>
 
           {plan.skipped.length > 0 && (
-            <div className="mt-3">
+            <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
                 被排除的文件（不写、不提交、不删除）: {plan.skipped.length} 个（{syncSkipSummary(plan.skippedCounts)}）
               </div>
-              <ul className="space-y-0.5 font-mono text-macos-text-tertiary">
-                {plan.skipped.slice(0, 10).map((file) => (
+              <FileList muted>
+                {plan.skipped.map((file) => (
                   <li key={`${file.path}:${file.reason}`} className="break-all">
                     {file.path}（{SYNC_SKIP_LABELS[file.reason]}）
                   </li>
                 ))}
-                {plan.skipped.length > 10 && (
-                  <li>等 {plan.skipped.length} 个文件</li>
-                )}
-              </ul>
-            </div>
+              </FileList>
+            </section>
           )}
 
           <div className="mt-3 text-amber-600">

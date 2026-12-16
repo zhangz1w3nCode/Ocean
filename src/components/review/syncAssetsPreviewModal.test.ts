@@ -70,6 +70,12 @@ describe('SyncAssetsPreviewModal：同步确认弹窗内容', () => {
     expect(html).toContain('agents/code-base-search.md（reviewStatus、reviewedAt）')
     expect(html).toContain('nodes/巡检.md（reviewedAt）')
 
+    // 新增（未跟踪）文件 / 已跟踪的改动文件（plan 原始分类，照实列出）
+    expect(html).toContain('新增（未跟踪）文件: 2 个')
+    expect(html).toContain('nodes/巡检.md')
+    expect(html).toContain('agents/code-base-search.md')
+    expect(html).toContain('已跟踪的改动文件: 1 个')
+
     // 二进制 / 非 UTF-8 文件
     expect(html).toContain('二进制 / 非 UTF-8 文件（不补审核标记，原样入库）: 1 个')
     expect(html).toContain('resources/banner.png')
@@ -109,35 +115,103 @@ describe('SyncAssetsPreviewModal：同步确认弹窗内容', () => {
     expect(html).not.toContain('确认后将直接提交进托管分支')
   })
 
-  it('清单超过 10 条时截断并提示总数（补齐审核标记 / 二进制 / 被排除）', () => {
+  it('清单不截断：超过 10 条时第 11 条及以后仍完整渲染（补齐审核标记 / 新增 / 改动 / 二进制 / 被排除）', () => {
     const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
     const bigPlan: ReviewSyncPlan = {
       ...plan,
       total: 25,
-      normalizeFiles: many(12, 'agents/a').map((p) => ({
+      normalizeFiles: many(30, 'agents/a').map((p) => ({
         path: `${p}.md`, kind: 'agents' as const, name: p, fields: ['reviewStatus', 'reviewedAt'],
       })),
+      untrackedFiles: many(12, 'agents/u').map((p) => `${p}.md`),
+      modifiedFiles: many(12, 'nodes/m').map((p) => `${p}.md`),
       binaryFiles: many(11, 'resources/b'),
-      skipped: many(12, 'knowledges/instance/s').map((p) => ({
+      skipped: many(30, 'knowledges/instance/s').map((p) => ({
         path: `${p}.md`, kind: 'knowledges' as const, reason: 'instance' as const,
       })),
-      skippedCounts: { instance: 12, 'git-dir': 0, 'ds-store': 0, 'review-meta': 0, 'outside-snapshot': 0 },
+      skippedCounts: { instance: 30, 'git-dir': 0, 'ds-store': 0, 'review-meta': 0, 'outside-snapshot': 0 },
     }
     const html = render({ isOpen: true, plan: bigPlan, syncing: false, onCancel: noop, onConfirm: noop })
-    // 第 10 条可见，第 11/12 条不渲染
+
+    // 补齐审核标记：标题带计数，第 11 / 30 条都渲染，不再有「等 N 个文件」
+    expect(html).toContain('将补齐审核标记的文件: 30 个')
     expect(html).toContain('agents/a10.md（reviewStatus、reviewedAt）')
-    expect(html).not.toContain('agents/a11.md')
-    expect(html).toContain('等 12 个文件')
+    expect(html).toContain('agents/a11.md（reviewStatus、reviewedAt）')
+    expect(html).toContain('agents/a30.md（reviewStatus、reviewedAt）')
+    expect(html).not.toContain('等 30 个文件')
+
+    // 新增（未跟踪）/ 已跟踪的改动
+    expect(html).toContain('新增（未跟踪）文件: 12 个')
+    expect(html).toContain('agents/u11.md')
+    expect(html).toContain('agents/u12.md')
+    expect(html).toContain('已跟踪的改动文件: 12 个')
+    expect(html).toContain('nodes/m11.md')
+    expect(html).toContain('nodes/m12.md')
+
+    // 二进制
     expect(html).toContain('resources/b10')
-    expect(html).not.toContain('resources/b11')
-    expect(html).toContain('等 11 个文件')
+    expect(html).toContain('resources/b11')
+    expect(html).not.toContain('等 11 个文件')
+
+    // 被排除：第 11 / 30 条都渲染
     expect(html).toContain('knowledges/instance/s10.md（instance 段）')
-    expect(html).not.toContain('knowledges/instance/s11.md')
+    expect(html).toContain('knowledges/instance/s11.md（instance 段）')
+    expect(html).toContain('knowledges/instance/s30.md（instance 段）')
+    expect(html).not.toContain('等 30 个文件')
   })
 
-  it('没有二进制 / 被排除文件时对应区块不渲染，计数为 0 的待审提示仍显示', () => {
+  it('大列表（250 个文件）全部渲染，列表各自在可滚动容器内（不靠截断）', () => {
+    const many = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
+    const hugePlan: ReviewSyncPlan = {
+      ...plan,
+      total: 250,
+      normalizeFiles: many(250, 'agents/big').map((p) => ({
+        path: `${p}.md`, kind: 'agents' as const, name: p, fields: ['reviewStatus'],
+      })),
+      untrackedFiles: many(250, 'nodes/big').map((p) => `${p}.md`),
+      modifiedFiles: many(250, 'resources/big').map((p) => `${p}.md`),
+      binaryFiles: many(250, 'resources/bin').map((p) => `${p}.bin`),
+      skipped: many(250, 'knowledges/instance/big').map((p) => ({
+        path: `${p}.md`, kind: 'knowledges' as const, reason: 'instance' as const,
+      })),
+      skippedCounts: { instance: 250, 'git-dir': 0, 'ds-store': 0, 'review-meta': 0, 'outside-snapshot': 0 },
+    }
+    const html = render({ isOpen: true, plan: hugePlan, syncing: false, onCancel: noop, onConfirm: noop })
+
+    // 每个清单的第 250 条都在 HTML 里（没有 slice / 截断）
+    expect(html).toContain('将补齐审核标记的文件: 250 个')
+    expect(html).toContain('agents/big250.md（reviewStatus）')
+    expect(html).toContain('新增（未跟踪）文件: 250 个')
+    expect(html).toContain('nodes/big250.md')
+    expect(html).toContain('已跟踪的改动文件: 250 个')
+    expect(html).toContain('resources/big250.md')
+    expect(html).toContain('resources/bin250.bin')
+    expect(html).toContain('knowledges/instance/big250.md（instance 段）')
+    expect(html).not.toContain('等 250 个文件')
+
+    // 每个清单容器各自可纵向滚动（max-h-48 overflow-y-auto），不把弹窗撑爆
+    const scrollContainers = html.match(/<ul[^>]*overflow-y-auto[^>]*>/g) ?? []
+    expect(scrollContainers.length).toBe(5)
+    for (const ul of scrollContainers) {
+      expect(ul).toContain('max-h-48')
+      expect(ul).toContain('pr-1')
+    }
+  })
+
+  it('弹窗高度自适应：Modal 用 autoHeight（style height:auto + 视口高度上限），不再有固定 640 高', () => {
+    const html = render({ isOpen: true, plan, syncing: false, onCancel: noop, onConfirm: noop })
+    expect(html).toMatch(/style="[^"]*height:auto/)
+    expect(html).toContain('max-height:calc(100vh - 64px)')
+    expect(html).not.toContain('height:640px')
+    // 内容区在 autoHeight 下自身可滚动
+    expect(html).toContain('overflow-y-auto')
+  })
+
+  it('没有二进制 / 被排除 / 新增 / 改动文件时对应区块不渲染，计数为 0 的待审提示仍显示', () => {
     const minimal: ReviewSyncPlan = {
       ...plan,
+      untrackedFiles: [],
+      modifiedFiles: [],
       binaryFiles: [],
       skipped: [],
       skippedCounts: { instance: 0, 'git-dir': 0, 'ds-store': 0, 'review-meta': 0, 'outside-snapshot': 0 },
@@ -146,6 +220,8 @@ describe('SyncAssetsPreviewModal：同步确认弹窗内容', () => {
     const html = render({ isOpen: true, plan: minimal, syncing: false, onCancel: noop, onConfirm: noop })
     expect(html).not.toContain('二进制 / 非 UTF-8 文件')
     expect(html).not.toContain('被排除的文件')
+    expect(html).not.toContain('新增（未跟踪）文件')
+    expect(html).not.toContain('已跟踪的改动文件')
     expect(html).toContain('受影响的过期待审条目: 0 条（只统计，不删除、不改写队列条目）')
   })
 })
