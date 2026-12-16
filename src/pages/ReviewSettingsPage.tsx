@@ -4,6 +4,7 @@ import {
   AlertCircle, AlertTriangle, CheckCircle2, GitBranch, Loader2, RefreshCw, RotateCcw, Sparkles,
 } from 'lucide-react'
 import { Button, Dropdown, MarkdownEditor, Switch } from '../components/ui'
+import { SyncAssetsPreviewModal } from '../components/review/SyncAssetsPreviewModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useToastStore } from '../stores/toastStore'
@@ -19,7 +20,6 @@ import {
   loadReviewLlmOptions,
 } from '../utils/storage'
 import { getDefaultReviewCommitMessagePrompt } from '../utils/reviewGit'
-import { SYNC_KINDS, SYNC_SKIP_LABELS, syncSkipSummary } from '../utils/reviewSync'
 import { reloadAssetStores } from '../utils/assetReload'
 import type { ReviewConfig, ReviewLlmProvider, ReviewSyncPlan } from '../types'
 
@@ -36,7 +36,7 @@ export const ReviewSettingsPage: FC = () => {
   const [removingLegacy, setRemovingLegacy] = useState(false)
   const [branchInput, setBranchInput] = useState('')
   const [savingBranch, setSavingBranch] = useState(false)
-  // 一键同步资产：plan 内联预览，确认后再 apply
+  // 一键同步资产：plan 进弹窗预览，确认后再 apply
   const [syncPlan, setSyncPlan] = useState<ReviewSyncPlan | null>(null)
   const [syncing, setSyncing] = useState(false)
 
@@ -89,13 +89,6 @@ export const ReviewSettingsPage: FC = () => {
     }
     return list.map((m) => ({ value: m, label: m }))
   })()
-
-  // 同步预览：只列有文件的类型（计数来自 core plan）
-  const syncKindRows = syncPlan
-    ? SYNC_KINDS
-      .filter(({ kind }) => (syncPlan.counts[kind]?.total ?? 0) > 0)
-      .map(({ kind, label }) => ({ kind, label, count: syncPlan.counts[kind] }))
-    : []
 
   const handleInit = useCallback(async () => {
     setInitializing(true)
@@ -155,7 +148,7 @@ export const ReviewSettingsPage: FC = () => {
     }
   }, [branchInput, refresh, addToast])
 
-  // 同步第一步：只读 plan。无改动直接提示；有改动先内联预览（按类型计数 + 待规范化清单 + 受影响待审条数）
+  // 同步第一步：只读 plan。无改动直接提示；有改动弹窗预览（按类型计数 + 待规范化清单 + 受影响待审条数）
   const handlePlanSync = useCallback(async () => {
     setSyncing(true)
     try {
@@ -185,6 +178,8 @@ export const ReviewSettingsPage: FC = () => {
 
   // 同步第二步（用户确认后）：写盘 + 一条总提交；失败展示后端原文，不吞错误
   const handleApplySync = useCallback(async () => {
+    // 防重复提交（弹窗按钮已禁用，这里再兜一层）
+    if (syncing) return
     setSyncing(true)
     try {
       const outcome = await applyReviewSync()
@@ -212,7 +207,7 @@ export const ReviewSettingsPage: FC = () => {
     } finally {
       setSyncing(false)
     }
-  }, [addToast, refresh])
+  }, [addToast, refresh, syncing])
 
   const handleSaveConfig = useCallback(async () => {
     let toSave = config
@@ -434,26 +429,6 @@ export const ReviewSettingsPage: FC = () => {
             >
               {status.syncState === 'synced' ? '已同步' : (syncing && !syncPlan ? '读取中...' : '同步资产')}
             </Button>
-            {syncPlan && status.syncState === 'first' && (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleApplySync}
-                  disabled={syncing}
-                >
-                  {syncing ? '同步中...' : '确认同步'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setSyncPlan(null)}
-                  disabled={syncing}
-                >
-                  取消
-                </Button>
-              </>
-            )}
           </div>
           {status.syncState === 'synced' && (
             <p className="mt-2 text-xs text-macos-text-tertiary">
@@ -476,83 +451,6 @@ export const ReviewSettingsPage: FC = () => {
             </p>
           )}
 
-          {syncPlan && (
-            <div className="mt-3 p-3 rounded-lg bg-gray-50 border border-gray-100 text-xs">
-              <div className="font-medium text-macos-text mb-2">
-                确认同步：共 {syncPlan.total} 个资产文件，其中 {syncPlan.normalizeFiles.length} 个将补齐审核标记
-              </div>
-              <div className="space-y-1 text-macos-text-secondary">
-                {syncKindRows.map(({ kind, label, count }) => (
-                  <div key={kind} className="flex flex-wrap gap-x-3">
-                    <span className="w-12 text-macos-text">{label}</span>
-                    <span>总数 {count.total}</span>
-                    <span>新增 {count.untracked}</span>
-                    <span>修改 {count.modified}</span>
-                    <span>规范化 {count.normalize}</span>
-                    <span>无变化 {count.unchanged}</span>
-                  </div>
-                ))}
-              </div>
-
-              {syncPlan.normalizeFiles.length > 0 && (
-                <div className="mt-2">
-                  <div className="text-macos-text-secondary mb-1">将补齐审核标记的文件:</div>
-                  <ul className="space-y-0.5 font-mono text-macos-text-secondary">
-                    {syncPlan.normalizeFiles.slice(0, 10).map((file) => (
-                      <li key={file.path} className="break-all">
-                        {file.path}（{file.fields.join('、')}）
-                      </li>
-                    ))}
-                    {syncPlan.normalizeFiles.length > 10 && (
-                      <li>等 {syncPlan.normalizeFiles.length} 个文件</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-
-              {syncPlan.binaryFiles.length > 0 && (
-                <div className="mt-2">
-                  <div className="text-macos-text-secondary mb-1">
-                    二进制 / 非 UTF-8 文件（不补审核标记，原样入库）: {syncPlan.binaryFiles.length} 个
-                  </div>
-                  <ul className="space-y-0.5 font-mono text-macos-text-secondary">
-                    {syncPlan.binaryFiles.slice(0, 10).map((p) => (
-                      <li key={p} className="break-all">{p}</li>
-                    ))}
-                    {syncPlan.binaryFiles.length > 10 && (
-                      <li>等 {syncPlan.binaryFiles.length} 个文件</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-
-              <div className="mt-2 text-macos-text-secondary">
-                受影响的过期待审条目: {syncPlan.stalePending} 条（只统计，不删除、不改写队列条目）
-              </div>
-
-              {syncPlan.skipped.length > 0 && (
-                <div className="mt-2">
-                  <div className="text-macos-text-secondary mb-1">
-                    被排除的文件（不写、不提交、不删除）: {syncPlan.skipped.length} 个（{syncSkipSummary(syncPlan.skippedCounts)}）
-                  </div>
-                  <ul className="space-y-0.5 font-mono text-macos-text-tertiary">
-                    {syncPlan.skipped.slice(0, 10).map((file) => (
-                      <li key={`${file.path}:${file.reason}`} className="break-all">
-                        {file.path}（{SYNC_SKIP_LABELS[file.reason]}）
-                      </li>
-                    ))}
-                    {syncPlan.skipped.length > 10 && (
-                      <li>等 {syncPlan.skipped.length} 个文件</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-
-              <div className="mt-2 text-amber-600">
-                确认后将直接提交进托管分支（不再逐条审核）。
-              </div>
-            </div>
-          )}
         </div>
 
         {/* LLM 提交信息 */}
@@ -631,6 +529,15 @@ export const ReviewSettingsPage: FC = () => {
         </div>
 
       </div>
+
+      {/* 同步确认弹窗：点「同步资产」读到有改动的 plan 后打开，取消/确认后关闭 */}
+      <SyncAssetsPreviewModal
+        isOpen={syncPlan !== null}
+        plan={syncPlan}
+        syncing={syncing}
+        onCancel={() => { if (!syncing) setSyncPlan(null) }}
+        onConfirm={handleApplySync}
+      />
     </div>
   )
 }

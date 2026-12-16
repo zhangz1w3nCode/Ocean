@@ -24,6 +24,9 @@ vi.mock('../../stores/reviewStore', () => ({
 
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
 
+// Modal（同步确认弹窗）用 window.innerWidth/innerHeight 计算初始尺寸（SSR 无 DOM），这里给最小桩
+;(globalThis as unknown as { window: unknown }).window = { innerWidth: 1200, innerHeight: 800 }
+
 // React SSR 在相邻文本节点之间插入 <!-- -->，断言前去掉便于按可读文案匹配
 const render = (): string => renderToString(createElement(ReviewSettingsPage)).replace(/<!-- -->/g, '')
 
@@ -64,6 +67,11 @@ describe('同步资产卡片：首次同步门禁的按钮状态', () => {
     expect(btn).toContain('>同步资产<')
     expect(btn).not.toMatch(/\sdisabled=""/)
     expect(html).not.toContain('之后的新资产请走正常审核')
+    // 同步预览已移进弹窗：未读到 plan（同步计划）时卡片里不得平铺预览内容或「确认同步 / 取消」按钮
+    expect(html).not.toContain('确认同步：共')
+    expect(html).not.toContain('确认后将直接提交进托管分支')
+    expect(html).not.toContain('确认同步资产')
+    expect(html).not.toMatch(/<button[^>]*>确认同步<\/button>/)
   })
 
   it('synced：按钮「已同步」禁用，卡片说明完成首次同步的分支', () => {
