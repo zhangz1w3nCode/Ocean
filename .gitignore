@@ -57,6 +57,7 @@ Thumbs.db
 
 # Ocean 运行时配置
 .ocean/
+.codex/
 .pi/
 .worktrees/
 .tasks/
