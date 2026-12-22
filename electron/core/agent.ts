@@ -3,6 +3,9 @@ import * as path from 'node:path'
 import { parseDocument, Document } from 'yaml'
 import { resolveAssetDir } from './executor'
 import { assetDir } from './paths'
+import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
+import { readAssetTextForUpdate } from './review-git'
+import { renderBodyBlock } from './frontmatter-patch'
 
 export function dir(root: string): string {
   return assetDir(root, 'agents')
@@ -23,19 +26,15 @@ export function splitRaw(raw: string): { fm: string | null; body: string } {
 }
 
 /**
- * 归一化正文首尾换行。
- *
- * 写盘模板固定是 `---\n<fm>\n---\n\n<body>\n`，而 splitRaw 的 `\r?\n?` 只吃掉一个换行，
- * 读回来的 body 会带前后各一个换行（`\n正文\n`）。若把读到的 body 原样写回，
- * 每轮往返都会多一层空行：CLI `read` → `update` 就是这条路径。
- * 写入前统一削掉首尾换行，读-写往返才能稳定。
+ * 正文归一化的**唯一实现**在 frontmatter-patch.ts（normalizeBody / renderBodyBlock）：
+ * create 与 update 必须共用同一口径，否则「同内容再保存」会被判为有差异。
+ * 这里仅再导出，保留既有调用方（测试等）的 import 路径。
  */
-export function normalizeBody(content: string): string {
-  return content.replace(/^\n+/, '').replace(/\n+$/, '')
-}
+export { normalizeBody } from './frontmatter-patch'
 
-function writeAgentFile(filePath: string, doc: Document, content: string): void {
-  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content)}\n`, 'utf-8')
+// 智能体文件正文模板：frontmatter + 归一化后的正文（正文段落与 patchFrontmatter 的 body 选项同一实现）
+function renderAgentFile(doc: Document, content: string): string {
+  return `---\n${doc.toString().trimEnd()}\n---\n\n${renderBodyBlock(content)}`
 }
 
 export function isNestedDoc(obj: Record<string, unknown>): boolean {
@@ -106,9 +105,8 @@ export function create(root: string, name: string, content: string, opts?: {
   systemPromptMode?: string
   inheritProjectContext?: boolean
   inheritSkills?: boolean
-}): void {
-  const d = dir(root)
-  const filePath = path.join(d, `${name}.md`)
+}): SaveAssetResult {
+  const filePath = path.join(dir(root), `${name}.md`)
   if (fs.existsSync(filePath)) throw new Error(`智能体已存在: ${name}`)
 
   const side = currentSide(root)
@@ -117,7 +115,12 @@ export function create(root: string, name: string, content: string, opts?: {
   if (opts?.description) doc.set('description', opts.description)
 
   const own: Record<string, unknown> = {}
-  own.model = opts?.model || 'haiku'
+  // model 是展示用元信息，缺省值按侧区分——以 currentSide(root) 判定，不信任调用方传的是哪一侧：
+  //   pi     —— 自由填写、没有默认模型：有值才写，不给就不出现 model 键（不能把 haiku 写进 pi 侧）
+  //   claude —— haiku/sonnet/opus 三选一的真实维度，缺省 haiku（存量智能体与详情徽章都依赖它）
+  const model = typeof opts?.model === 'string' ? opts.model.trim() : ''
+  if (model) own.model = model
+  else if (side === 'claude') own.model = 'haiku'
   own.systemPromptMode = opts?.systemPromptMode || 'inherit'
   if (opts?.color) own.color = opts.color
   else if (side === 'claude') own.color = 'blue'
@@ -127,8 +130,12 @@ export function create(root: string, name: string, content: string, opts?: {
 
   doc.set(side, own)
 
-  fs.mkdirSync(d, { recursive: true })
-  writeAgentFile(filePath, doc, content)
+  return assertSaved(saveAsset(root, {
+    kind: 'agents',
+    name,
+    files: [{ relPath: `${name}.md`, content: renderAgentFile(doc, content) }],
+    source: 'create',
+  }))
 }
 
 export function update(root: string, name: string, content: string | null, opts?: {
@@ -139,15 +146,21 @@ export function update(root: string, name: string, content: string | null, opts?
   systemPromptMode?: string
   inheritProjectContext?: boolean
   inheritSkills?: boolean
-}): void {
+}): SaveAssetResult {
   const filePath = path.join(dir(root), `${name}.md`)
-  if (!fs.existsSync(filePath)) throw new Error(`智能体不存在: ${name}`)
-
-  const raw = fs.readFileSync(filePath, 'utf-8')
+  // 现有内容底稿：托管态优先读 HEAD（已通过版本），HEAD 不存在时回退磁盘（拷进来还没通过的新资产）
+  const raw = readAssetTextForUpdate(root, 'agents', name, `${name}.md`, filePath)
+  if (raw === null) throw new Error(`智能体不存在: ${name}`)
   const { fm, body } = splitRaw(raw)
   if (fm === null) {
-    if (content !== null) fs.writeFileSync(filePath, content, 'utf-8')
-    return
+    // 没有 frontmatter 的存量文件：保持原样，只允许整体替换正文
+    if (content === null) return { success: true, queued: false }
+    return assertSaved(saveAsset(root, {
+      kind: 'agents',
+      name,
+      files: [{ relPath: `${name}.md`, content }],
+      source: 'update',
+    }))
   }
 
   const doc = parseDocument(fm)
@@ -156,18 +169,22 @@ export function update(root: string, name: string, content: string | null, opts?
 
   if (opts?.description) doc.set('description', opts.description)
 
+  // update 两侧同口径：空串/纯空白视为「未提供」，不覆盖文件里已有的 model（与 description 传空不覆盖一致）。
+  // claude 侧的缺省 haiku 只在 create 时给，update 不替用户补写。
+  const model = typeof opts?.model === 'string' && opts.model.trim() ? opts.model.trim() : undefined
+
   if (isNestedDoc(obj)) {
     const setOwn = (key: string, value: unknown) => {
       if (value !== undefined) doc.setIn([side, key], value)
     }
-    setOwn('model', opts?.model)
+    setOwn('model', model)
     setOwn('color', opts?.color)
     setOwn('tools', opts?.tools)
     setOwn('systemPromptMode', opts?.systemPromptMode)
     setOwn('inheritProjectContext', opts?.inheritProjectContext)
     setOwn('inheritSkills', opts?.inheritSkills)
   } else if (side === 'pi') {
-    if (opts?.model !== undefined) doc.set('model', opts.model)
+    if (model !== undefined) doc.set('model', model)
     if (opts?.color !== undefined) doc.set('color', opts.color)
     if (opts?.tools !== undefined) doc.set('tools', opts.tools)
     if (opts?.systemPromptMode !== undefined) doc.set('systemPromptMode', opts.systemPromptMode)
@@ -177,7 +194,12 @@ export function update(root: string, name: string, content: string | null, opts?
     if (opts?.inheritSkills !== undefined) doc.set('inheritSkills', opts.inheritSkills)
   }
 
-  fs.writeFileSync(filePath, `---\n${doc.toString().trimEnd()}\n---\n\n${normalizeBody(content === null ? body : content)}\n`, 'utf-8')
+  return assertSaved(saveAsset(root, {
+    kind: 'agents',
+    name,
+    files: [{ relPath: `${name}.md`, content: renderAgentFile(doc, content === null ? body : content) }],
+    source: 'update',
+  }))
 }
 
 export function del(root: string, name: string): void {

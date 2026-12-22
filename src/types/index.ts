@@ -165,9 +165,6 @@ export interface AgentFile {
 // 知识库文件类型
 export type KnowledgeFileType = 'knowledge'
 
-// 知识审核状态：新建/更新默认 pending，审核通过后 validated
-export type KnowledgeStatus = 'pending' | 'validated'
-
 // 知识库文件定义
 export interface KnowledgeFile {
   id: string
@@ -176,7 +173,6 @@ export interface KnowledgeFile {
   summary: string // 从 frontmatter 的 summary 字段读取（历史 description 字段兼容读取）
   content: string // frontmatter 后的内容
   tags: string[] // 标签数组
-  status: KnowledgeStatus // 审核状态（frontmatter 的 status 字段，缺失时视为 pending）
   category?: string // 分类路径（如 "backend" 或 "backend/v2"），对应子目录结构
   filepath?: string // 完整文件相对路径（如 "backend/api"），用于文件系统操作
   rawFrontmatter?: Record<string, any> // 解析出的完整 frontmatter 快照，保存时用于合并保留未知字段
@@ -554,4 +550,221 @@ export interface CodebaseSearchHit {
   text: string
   before: string[]
   after: string[]
+}
+// ===== 资产审核与本地托管（.ocean/.git + reviewQueue） =====
+
+// 六类托管资产
+export type AssetKind = 'nodes' | 'resources' | 'agents' | 'knowledges' | 'skills' | 'workflows'
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected'
+
+// 审核来源（只影响卡片展示：新建 = 全新增）
+export type ReviewSource = 'create' | 'update'
+
+export interface ReviewEntry {
+  kind: AssetKind
+  name: string
+  timestamp: string
+  status: ReviewStatus
+  reviewReason?: string
+  // 主 Markdown 在快照内的相对路径；纯数据快照（如只改 meta-data/flow.json）为 null
+  primaryRelPath: string | null
+  files: Array<{ relPath: string; content: string }>
+  source: ReviewSource
+  // 入队时该资产在托管分支 HEAD 的基线标识（blob / tree SHA，或 absent）
+  baseRef?: string
+  // 快照基线已落后于线上 HEAD（主进程在列队列时标注）：通过会被后端拒绝，审核页要标「已过时」
+  stale?: boolean
+}
+
+// 已通过列表来自 git log（一次通过 = 该资产一条 commit）
+export interface ReviewCommitEntry {
+  hash: string
+  date: string
+  message: string
+  kind: AssetKind
+  name: string
+}
+
+// 审核详情：同一文件的线上内容与快照内容（新建资产 liveContent 为 null）
+export interface ReviewFileDiff {
+  path: string
+  liveContent: string | null
+  snapshotContent: string
+  // 快照内容不是合法 UTF-8 时置 true（正常链路不会出现：二进制不进快照）
+  binary?: boolean
+}
+
+// 审核详情：逐文件 diff + 线上被排除在 diff 之外的二进制文件
+// + 通过时会被删除的文件 + 不会被删的线上文件
+export interface ReviewDetail {
+  files: ReviewFileDiff[]
+  // 二进制文件（不参与 diff）：进不了快照，通过时也不会被改写/删除
+  binaryFiles: string[]
+  // 不在快照内、HEAD 里快照域内的文本文件：通过时会从线上删除（点「通过」之前就展示）
+  deletedFiles: string[]
+  // 快照之外的 HEAD 文本文件里不会被删的部分（快照域之外的路径如 instance 段）；工作区未跟踪文件不在 HEAD、不列入
+  skippedPruneFiles: string[]
+}
+
+// 首次同步门禁状态（与 electron/core/review-git.ts 的 SyncGateState 一致）
+// unmanaged = 未托管；first = 选中分支 tip == 初始化提交（可首次同步）；
+// synced = 已完成首次同步；error = 仓库不可用 / 校验失败
+export type ReviewSyncGateState = 'unmanaged' | 'first' | 'synced' | 'error'
+
+export interface ReviewGitStatus {
+  managed: boolean
+  branch: string | null
+  hasCommits: boolean
+  // 未提交变更数
+  pendingCommits: number
+  // 待审条数
+  pendingReviews: number
+  // 是否存在待迁移的旧知识库仓库 .ocean/knowledges/.git
+  legacyKnowledgeRepo: boolean
+  // 有 .ocean/.git 但 git 不可用/仓库损坏时的错误（此时 managed=false 但不能当「未托管」处理）
+  error?: string
+  // 首次同步门禁（设置中选中的托管分支的判定）
+  syncState: ReviewSyncGateState
+  syncBranch: string
+  syncError?: string
+}
+
+export interface ReviewConfig {
+  branch: string
+  // 首次同步门禁的初始化提交 hash（40 位全 SHA，由主进程 init 时写入；老项目可能为空串）
+  initialCommit?: string
+  llmCommitMessageEnabled: boolean
+  llmCommitMessagePrompt: string
+  llmProviderId: string
+  llmModel: string
+}
+
+// ========== 一键同步资产（review sync）==========
+// 与 electron/core/review-sync.ts 的 AssetSync* 类型逐一对应（主进程直接返回 core 结果）
+
+export type AssetSyncSkipReason =
+  | 'instance'
+  | 'git-dir'
+  | 'ds-store'
+  | 'review-meta'
+  | 'outside-snapshot'
+
+export interface ReviewSyncSkippedFile {
+  // 相对 .ocean/ 的路径
+  path: string
+  kind: AssetKind
+  reason: AssetSyncSkipReason
+}
+
+// 按类型的文件计数（维度可重叠：untracked/modified 是 git 状态，normalize 是 frontmatter 状态）
+export interface ReviewSyncKindCount {
+  kind: AssetKind
+  total: number
+  untracked: number
+  modified: number
+  normalize: number
+  unchanged: number
+}
+
+export interface ReviewSyncNormalizeFile {
+  path: string
+  kind: AssetKind
+  name: string
+  // 将补齐的字段名（reviewStatus / reviewedAt）
+  fields: string[]
+}
+
+// 同步计划（纯读，不写盘不提交）
+export interface ReviewSyncPlan {
+  success: boolean
+  error?: string
+  counts: Record<AssetKind, ReviewSyncKindCount>
+  total: number
+  untrackedFiles: string[]
+  modifiedFiles: string[]
+  normalizeFiles: ReviewSyncNormalizeFile[]
+  hasChanges: boolean
+  // 受本次同步影响的过期待审条数（只统计，不删除不改写队列条目）
+  stalePending: number
+  // 原样入库的非文本文件（二进制 / 不合法 UTF-8）：不写、不补审核标记，内容一字不改
+  binaryFiles: string[]
+  // 被排除、不参与同步的文件（不写、不 stage、不删除）
+  skipped: ReviewSyncSkippedFile[]
+  skippedCounts: Record<AssetSyncSkipReason, number>
+  // 首次同步门禁（选中分支 config.branch 的 tip 是否等于初始化提交）
+  syncState: ReviewSyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
+}
+
+// 同步结果（已执行）
+export interface ReviewSyncResult {
+  success: boolean
+  error?: string
+  changed: boolean
+  // 当前分支已完成首次同步：本次未写盘、未提交（changed 必为 false）
+  alreadySynced?: boolean
+  commitHash?: string
+  commitMessage?: string
+  normalizedFiles: string[]
+  addedFiles: string[]
+  modifiedFiles: string[]
+  counts: Record<AssetKind, ReviewSyncKindCount>
+  total: number
+  stalePending: number
+  // 原样入库的非文本文件（未规范化、字节未改）
+  binaryFiles: string[]
+  skipped: ReviewSyncSkippedFile[]
+  skippedCounts: Record<AssetSyncSkipReason, number>
+  // 首次同步门禁（与 plan 同源）
+  syncState: ReviewSyncGateState
+  syncBranch: string
+  syncInitialCommit?: string
+  syncTip?: string
+  syncError?: string
+}
+
+// 资产写入结果：queued 表示内容已进入审核队列（线上文件保持已审版本不变）
+export interface AssetSaveOutcome {
+  success: boolean
+  queued?: boolean
+  timestamp?: string
+  error?: string
+  // 托管态下「剥离审核字段后与线上已通过内容完全一致」：什么都没入队，队列与线上都不动。
+  // UI 要提示「与线上无差异，未入队」（与 CLI 同一句），且不能再说成「已进入审核队列/保存成功」
+  unchanged?: boolean
+  // 目录型资产里被丢弃的非文本文件（二进制 / 非 UTF-8 文本）：不写入、不进快照，磁盘原文件保持不变。
+  // UI/CLI 必须提示，否则用户会以为编辑已保存（P1-A / P2-R2）
+  skippedBinaryFiles?: string[]
+}
+
+// 审核提交信息可用的 LLM 提供商（pi 来源与 app 自带 provider 同构）
+export interface ReviewLlmProvider {
+  id: string
+  name: string
+  type: LLMProviderType
+  baseUrl: string
+  apiKey: string
+  defaultModel: string
+  availableModels: string[]
+  isEnabled: boolean
+  // pi 来源：是否为 pi settings.json 的默认 provider
+  isDefault?: boolean
+}
+
+// 单个资产的变更历史（托管分支上触及该资产的提交）
+export interface ReviewAssetCommit {
+  hash: string
+  date: string
+  message: string
+}
+
+// 某次提交里该资产的逐文件变更（before/after 全文，交给 diff 组件）
+export interface ReviewAssetDiffFile {
+  path: string
+  before: string
+  after: string
 }

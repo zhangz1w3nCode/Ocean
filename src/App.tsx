@@ -14,6 +14,7 @@ import { useKnowledgeStore } from './stores/knowledgeStore'
 import { useCodebaseStore } from './stores/codebaseStore'
 import { useSkillStore } from './stores/skillStore'
 import { useSettingsStore } from './stores/settingsStore'
+import { useReviewStore } from './stores/reviewStore'
 import { motion } from 'framer-motion'
 
 const App: FC = () => {
@@ -27,6 +28,7 @@ const App: FC = () => {
   const { isProjectLoaded, loadAppConfigOnStart, currentProject, setCurrentProject } = useProjectStore()
   const { isSwitchingProject, finishSwitchingProject, isSidebarCollapsed } = useAppStore()
   const { loadAssetRoot, assetRoot } = useSettingsStore()
+  const loadReviewState = useReviewStore((state) => state.load)
 
   // 应用启动时加载应用配置
   useEffect(() => {
@@ -52,8 +54,10 @@ const App: FC = () => {
       loadKnowledgeFiles()
       loadSkillFiles()
       loadCodebases()
+      // 待审角标数据（审核队列 + 托管状态）
+      loadReviewState()
     }
-  }, [isProjectLoaded, currentProject, assetRoot, loadNodeDefinitions, loadWorkflows, loadResourceFiles, loadAgentFiles, loadKnowledgeFiles, loadSkillFiles, loadCodebases])
+  }, [isProjectLoaded, currentProject, assetRoot, loadNodeDefinitions, loadWorkflows, loadResourceFiles, loadAgentFiles, loadKnowledgeFiles, loadSkillFiles, loadCodebases, loadReviewState])
 
   // 切换项目时的处理
   useEffect(() => {

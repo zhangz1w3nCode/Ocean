@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { Layers, Edit3, Trash2 } from 'lucide-react'
+import { Layers, History, Edit3, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { NodeDefinition } from '../../types'
 
@@ -7,10 +7,11 @@ interface NodeCardProps {
   node: NodeDefinition
   onClick?: () => void
   onEdit?: () => void
+  onHistory?: () => void
   onDelete?: () => void
 }
 
-export const NodeCard: FC<NodeCardProps> = ({ node, onClick, onEdit, onDelete }) => {
+export const NodeCard: FC<NodeCardProps> = ({ node, onClick, onEdit, onHistory, onDelete }) => {
   // 提取内容的前 100 个字符作为预览
   const contentPreview = node.content?.replace(/[#*`]/g, '').slice(0, 100) || ''
 
@@ -46,6 +47,19 @@ export const NodeCard: FC<NodeCardProps> = ({ node, onClick, onEdit, onDelete })
             >
               <Edit3 size={14} />
             </button>
+            {/* 悬浮时显示的历史版本按钮 */}
+            {onHistory && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onHistory()
+                }}
+                title="历史版本"
+                className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <History size={14} />
+              </button>
+            )}
             {/* 删除按钮 */}
             <button
               onClick={(e) => {

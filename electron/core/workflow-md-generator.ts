@@ -5,7 +5,27 @@
  * 输出：WORKFLOW.md 全文字符串
  */
 
+// 工作流稳定 id：wf-<毫秒时间戳>。落盘进 WORKFLOW.md 的 id: 字段
+// （旧文件没有 id: 时读侧退化为 name，下一次保存自然补齐）。
+export function newWorkflowId(): string {
+  return `wf-${Date.now()}`
+}
+
+// 有 id 就沿用；没有就现场生成并回写到对象上，
+// 保证同一次保存里写进 md 的 id 与内存对象一致。
+export function ensureWorkflowId(workflow: any): string {
+  const existing = typeof workflow?.id === 'string' ? workflow.id.trim() : ''
+  if (existing) {
+    if (workflow.id !== existing) workflow.id = existing
+    return existing
+  }
+  const generated = newWorkflowId()
+  if (workflow) workflow.id = generated
+  return generated
+}
+
 export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): string {
+  const workflowId = ensureWorkflowId(workflow)
   const nodeMap = new Map<string, any>()
   const outgoingEdges = new Map<string, any[]>()
 
@@ -165,6 +185,7 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
 
   lines.push('---')
   lines.push(`type: workflow`)
+  lines.push(`id: ${workflowId}`)
   lines.push(`name: ${workflow.name}`)
   if (workflow.description) {
     lines.push(`description: ${workflow.description}`)

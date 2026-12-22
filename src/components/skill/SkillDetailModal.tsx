@@ -3,9 +3,8 @@ import { useState, useEffect } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Wand2, MessageSquare, FileText, FileCode, FolderOpen } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
-import { useSkillStore } from '../../stores/skillStore'
+import { loadSkillResources } from '../../utils/storage'
 import { SkillResourceDetailModal } from './SkillResourceDetailModal'
-import { SkillResourceEditModal } from './SkillResourceEditModal'
 import type { SkillFile, SkillResource } from '../../types'
 
 type TabType = 'content' | 'scripts' | 'references' | 'examples'
@@ -35,7 +34,6 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
   onEdit,
   skill,
 }) => {
-  const { loadResources, saveResource } = useSkillStore()
   const [activeTab, setActiveTab] = useState<TabType>('content')
   const [resources, setResources] = useState<Record<TabType, SkillResource[]>>({
     content: [],
@@ -45,27 +43,24 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
   })
   const [isResourceDetailOpen, setIsResourceDetailOpen] = useState(false)
   const [viewingResource, setViewingResource] = useState<SkillResource | null>(null)
-  const [isResourceEditOpen, setIsResourceEditOpen] = useState(false)
-  const [editingResource, setEditingResource] = useState<SkillResource | null>(null)
 
   useEffect(() => {
     if (isOpen && skill) {
       setActiveTab('content')
       setIsResourceDetailOpen(false)
       setViewingResource(null)
-      setIsResourceEditOpen(false)
-      setEditingResource(null)
+      // 详情只读：文件编辑一律走「编辑」→ 编辑器草稿，避免绕过审核直写
       const loadAll = async () => {
         const [scripts, references, examples] = await Promise.all([
-          loadResources(skill.name, 'scripts'),
-          loadResources(skill.name, 'references'),
-          loadResources(skill.name, 'examples'),
+          loadSkillResources(skill.name, 'scripts'),
+          loadSkillResources(skill.name, 'references'),
+          loadSkillResources(skill.name, 'examples'),
         ])
         setResources({ content: [], scripts, references, examples })
       }
       loadAll()
     }
-  }, [isOpen, skill, loadResources])
+  }, [isOpen, skill])
 
   if (!skill) return null
 
@@ -80,25 +75,6 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
 
   const currentResources = resources[activeTab] || []
   const currentTabConfig = tabConfig[activeTab]
-
-  const handleSaveResourceCallback = async (fileName: string, fileContent: string) => {
-    if (!skill) return false
-    const success = await saveResource(
-      skill.name,
-      activeTab as 'scripts' | 'references' | 'examples',
-      fileName,
-      fileContent
-    )
-    if (success) {
-      const [scripts, references, examples] = await Promise.all([
-        loadResources(skill.name, 'scripts'),
-        loadResources(skill.name, 'references'),
-        loadResources(skill.name, 'examples'),
-      ])
-      setResources({ content: [], scripts, references, examples })
-    }
-    return success
-  }
 
   return (
     <>
@@ -249,7 +225,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
         </div>
       </Modal>
 
-      {/* 资源详情弹窗 */}
+      {/* 资源详情弹窗（只读：编辑入口统一在技能编辑弹窗的草稿里） */}
       <SkillResourceDetailModal
         isOpen={isResourceDetailOpen}
         onClose={() => {
@@ -258,28 +234,13 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
         }}
         onEdit={() => {
           setIsResourceDetailOpen(false)
-          setEditingResource(viewingResource)
           setViewingResource(null)
-          setIsResourceEditOpen(true)
+          onEdit()
         }}
         resource={viewingResource}
         tabLabel={currentTabConfig.label}
         TabIcon={currentTabConfig.icon}
         tabColor={currentTabConfig.color}
-      />
-
-      {/* 资源编辑弹窗 */}
-      <SkillResourceEditModal
-        isOpen={isResourceEditOpen}
-        onClose={() => {
-          setIsResourceEditOpen(false)
-          setEditingResource(null)
-        }}
-        onConfirm={handleSaveResourceCallback}
-        mode="edit"
-        initialData={editingResource}
-        filePlaceholder={currentTabConfig.label.toLowerCase()}
-        contentPlaceholder="# 在此输入文件内容..."
       />
     </>
   )

@@ -101,7 +101,11 @@ export function generateSubAgentMarkdown(
   isPi: boolean,
 ): string {
   const side: Side = isPi ? 'pi' : 'claude'
-  const own: Record<string, unknown> = { model: edited.model || 'haiku' }
+  // model 是展示用元信息，没有「默认模型」：空值不写，也不拿 haiku 兜底（pi 侧 haiku 无意义）。
+  // 空值 = 不写入 → 嵌套基座里已有的 model 原样保留（update 不覆盖），新建则整段不出现 model 键。
+  const model = typeof edited.model === 'string' ? edited.model.trim() : ''
+  const own: Record<string, unknown> = {}
+  if (model) own.model = model
 
   if (side === 'pi') {
     // pi 不主动添加 color，仅在基座已有 color 时跟随编辑（扁平顶层或嵌套 pi 块皆可）

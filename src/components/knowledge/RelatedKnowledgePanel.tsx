@@ -11,7 +11,7 @@ const EMPTY_GRAPH: GraphData = { nodes: [], links: [] }
 
 interface RelatedKnowledgePanelProps {
   graphData: GraphData
-  /** 仅 validated 的知识列表，与 graphData 出自同一次 memo */
+  /** 线上知识列表（useKnowledgeGraph 返回），与 graphData 出自同一次 memo */
   knowledgeFiles: KnowledgeFile[]
   selectedPath: string | null
   onSelectKnowledge: (path: string) => void

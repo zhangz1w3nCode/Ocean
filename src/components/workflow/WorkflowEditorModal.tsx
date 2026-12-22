@@ -4,13 +4,17 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ReactFlowProvider } from '@xyflow/react'
 import { FlowCanvas } from '../flow/FlowCanvas'
 import { FlowToolbar } from '../flow/FlowToolbar'
+import { isNewWorkflowSession, applyWorkflowEditorTarget } from '../../utils/workflowSession'
 import { PropertiesPanel } from '../flow/PropertiesPanel'
 import { NodePanel } from '../flow/NodePanel'
 import { useFlowEditorStore } from '../../stores/flowEditorStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { isElectron } from '../../utils/storage'
+import { validateFlow } from '../../../electron/core/workflow-validate'
 import { loadWorkflowPackageModule } from '../../utils/workflowPackageBridge'
 import { getLayout, setLayout } from '../ui/Modal'
 import { ConfirmModal } from '../ui/ConfirmModal'
@@ -35,12 +39,15 @@ const resizeCursors: Record<ResizeDirection, string> = {
 interface WorkflowEditorModalProps {
   isOpen: boolean
   workflowId: string | null
+  // 新建工作流的编辑会话（无磁盘文件）：提交前不产生任何写入
+  newWorkflow?: { name: string; description?: string } | null
   onClose: () => void
 }
 
 export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   isOpen,
   workflowId,
+  newWorkflow,
   onClose,
 }) => {
   const [position, setPosition] = useState(() => {
@@ -84,10 +91,6 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   const initialSnapshot = useRef<string>('')
 
   const {
-    initNewWorkflow,
-    reset,
-    loadWorkflow,
-    workflowId: currentId,
     canUndo,
     canRedo,
     undo,
@@ -97,9 +100,6 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   } = useFlowEditorStore()
   const { getWorkflowById, saveWorkflowData } = useWorkflowStore()
   const { addToast } = useToastStore()
-
-  const workflow = workflowId ? getWorkflowById(workflowId) : null
-  const workflowName = workflow?.name || '未命名工作流'
 
   const handleClose = useCallback((skipConfirm = false) => {
     if (!skipConfirm) {
@@ -123,113 +123,27 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     setShowConfirm(false)
   }, [])
 
+  // 校验规则与 CLI 的 workflow save/import 共用 electron/core/workflow-validate（单一实现）
   const validateWorkflow = (): string | null => {
     const state = useFlowEditorStore.getState()
-    const wfNodes = state.nodes
-    const wfEdges = state.edges
-
-    if (wfNodes.length === 0) {
-      return '工作流不能为空，请添加节点'
-    }
-
-    const startNodes = wfNodes.filter(n => n.type === 'start')
-    const endNodes = wfNodes.filter(n => n.type === 'end')
-
-    if (startNodes.length === 0) {
-      return '缺少起始节点，请添加一个起始节点'
-    }
-    if (endNodes.length === 0) {
-      return '缺少结束节点，请添加一个结束节点'
-    }
-
-    for (const startNode of startNodes) {
-      if (!wfEdges.some(e => e.source === startNode.id)) {
-        return '起始节点没有连接到其他节点'
-      }
-    }
-
-    for (const endNode of endNodes) {
-      if (!wfEdges.some(e => e.target === endNode.id)) {
-        return '结束节点没有连接到其他节点'
-      }
-    }
-
-    for (const node of wfNodes) {
-      if (node.type === 'start' || node.type === 'end') continue
-      const hasOut = wfEdges.some(e => e.source === node.id)
-      const hasIn = wfEdges.some(e => e.target === node.id)
-      if (!hasOut && !hasIn) {
-        return '存在没有连接到任何其他节点的孤立节点'
-      }
-    }
-
-    // Check decision node branches are all connected
-    for (const node of wfNodes) {
-      if (node.type !== 'decision') continue
-      const branches = (node.data?.branches || []) as { id: string }[]
-      if (branches.length === 0) continue
-
-      for (const branch of branches) {
-        if (!wfEdges.some(e => e.source === node.id && e.sourceHandle === branch.id)) {
-          return '存在分支节点的分支未连接，请检查分支连线'
-        }
-      }
-    }
-
-    const adjacency = new Map<string, string[]>()
-    for (const node of wfNodes) {
-      adjacency.set(node.id, [])
-    }
-    for (const edge of wfEdges) {
-      if (adjacency.has(edge.source)) {
-        adjacency.get(edge.source)!.push(edge.target)
-      }
-    }
-
-    const visited = new Set<string>()
-    const queue = [...startNodes.map(n => n.id)]
-    while (queue.length > 0) {
-      const current = queue.shift()!
-      if (visited.has(current)) continue
-      visited.add(current)
-      for (const neighbor of adjacency.get(current) || []) {
-        if (!visited.has(neighbor)) queue.push(neighbor)
-      }
-    }
-
-    // All non-start nodes must be reachable from start (supports cycles via visited set)
-    for (const node of wfNodes) {
-      if (node.type === 'start') continue
-      if (!visited.has(node.id)) {
-        return '存在无法从起始节点到达的节点，请检查节点连线'
-      }
-    }
-
-    return null
+    return validateFlow({ nodes: state.nodes, edges: state.edges })
   }
-  // 初始化工作流
+  // 初始化工作流：每次会话开始都按「目标」重建画布。
+  // reset 后再从 workflowStore 取目标工作流的图加载，不保留上一条会话的
+  // nodes/edges/history/selection（新建会话则重新生成开始/结束）。
   const initializeWorkflow = useCallback(() => {
-    if (!workflowId) return
-
-    if (workflowId !== currentId) {
-      const wf = getWorkflowById(workflowId)
-      // 判断是否为新工作流：检查是否有已保存的节点数据，而不是依赖 ID 格式
-      if (wf && wf.nodes && wf.nodes.length > 0) {
-        // 有已保存的节点数据，加载它们
-        loadWorkflow(wf.nodes, wf.edges, wf.name, workflowId)
-      } else {
-        // 没有节点数据，初始化新工作流
-        reset()
-        initNewWorkflow(workflowName, workflowId)
-      }
-    }
-  }, [workflowId, currentId, workflowName, initNewWorkflow, reset, loadWorkflow, getWorkflowById])
+    applyWorkflowEditorTarget(
+      useFlowEditorStore.getState(),
+      useWorkflowStore.getState(),
+      { workflowId: workflowId || null, newWorkflow: newWorkflow || null },
+    )
+  }, [workflowId, newWorkflow])
 
   useEffect(() => {
-    if (isOpen && workflowId) {
+    if (isOpen && (workflowId || newWorkflow)) {
       initializeWorkflow()
     }
-  }, [isOpen, workflowId, initializeWorkflow])
+  }, [isOpen, workflowId, newWorkflow, initializeWorkflow])
 
   useEffect(() => {
     if (isOpen) {
@@ -513,7 +427,9 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   }
 
   const handleSave = async () => {
-    if (!workflowId) {
+    // 新建会话：没有磁盘文件，用会话里的名称/描述提交（编辑器是唯一写入口）
+    const isNewSession = isNewWorkflowSession(workflowId, newWorkflow)
+    if (!workflowId && !newWorkflow) {
       addToast('没有工作流ID，无法保存', 'error')
       return
     }
@@ -525,15 +441,32 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     }
 
     const loadingToastId = addToast('正在保存...', 'info', 0)
-    const success = await saveWorkflowData(workflowId, nodes, edges)
+    const result = await saveWorkflowData(workflowId, nodes, edges, newWorkflow || undefined)
     useToastStore.getState().removeToast(loadingToastId)
 
-    if (success) {
-      addToast('保存成功', 'success')
+    if (result.success) {
+      const managed = useReviewStore.getState().status.managed
+      // 托管开启时保存只进审核队列（store 已弹入队提示），不再谎报保存成功；
+      // 无内容变更时什么都没入队（store 已弹「与线上无差异，未入队」），同样不能报成功
+      if (!result.unchanged && shouldShowAssetWriteSuccessToast(managed)) {
+        addToast('保存成功', 'success')
+      }
+      // 目录里被丢弃的非文本文件必须说出来（P1-A / P2-R2）：否则用户以为已保存
+      if (result.skippedBinaryFiles && result.skippedBinaryFiles.length > 0) {
+        addToast(
+          `${result.skippedBinaryFiles.length} 个非文本文件未纳入审核快照（原文件保持不变）：${result.skippedBinaryFiles.join(', ')}`,
+          'warning'
+        )
+      }
+      if (isNewSession || managed) {
+        // 提交即完成：新会话与托管态（内容已入队）都关闭编辑器，与其它资产的弹窗行为一致
+        onClose()
+        return
+      }
       const state = useFlowEditorStore.getState()
       initialSnapshot.current = JSON.stringify({ nodes: state.nodes, edges: state.edges })
     } else {
-      addToast('保存失败，请重试', 'error')
+      addToast(result.error || '保存失败，请重试', 'error')
     }
   }
 
@@ -580,6 +513,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
                 className={isDragging ? 'cursor-grabbing' : 'cursor-grab'}
               >
                 <FlowToolbar
+                  newSession={isNewWorkflowSession(workflowId, newWorkflow)}
                   onBack={() => handleClose()}
                   onSave={handleSave}
                   onExport={handleExport}

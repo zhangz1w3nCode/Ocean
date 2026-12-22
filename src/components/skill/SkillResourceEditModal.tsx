@@ -74,7 +74,7 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
 
     const success = await onConfirm(fileName.trim(), fileContent.trim())
     if (success) {
-      addToast(mode === 'create' ? '文件创建成功' : '文件更新成功', 'success')
+      // onConfirm 现在只改父弹窗的内存草稿（保存技能时才写盘/入队），父层负责提示
       initialSnapshot.current = getSnapshot()
       onClose()
     } else {

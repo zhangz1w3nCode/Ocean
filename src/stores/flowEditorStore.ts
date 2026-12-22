@@ -262,9 +262,13 @@ export const useFlowEditorStore = create<FlowEditorState>((set, get) => ({
         data: { label: '结束' },
       },
     ]
+    // 默认给一条 开始→结束 的边：新建会话直接保存即可通过校验（不需要先手动连线才有合法图）
+    const initialEdges: ReactFlowEdge[] = [
+      { id: 'edge-start-end', source: 'start-1', target: 'end-1', type: 'default' },
+    ]
     set({
       nodes: initialNodes,
-      edges: [],
+      edges: initialEdges,
       selectedNodeId: null,
       selectedEdgeId: null,
       selectedNodeIds: [],
@@ -272,7 +276,7 @@ export const useFlowEditorStore = create<FlowEditorState>((set, get) => ({
       workflowName: name,
       workflowId: id,
       clipboard: null,
-      history: [{ nodes: initialNodes, edges: [] }],
+      history: [{ nodes: initialNodes, edges: initialEdges }],
       historyIndex: 0,
     })
   },

@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { parseDocument } from 'yaml'
 import * as agent from '../agent'
 
 let root: string
@@ -30,6 +31,14 @@ function readAgent(dirRoot: string, name: string) {
   return fs.readFileSync(path.join(agentsDir(dirRoot), `${name}.md`), 'utf-8')
 }
 
+// 按 frontmatter 实际键值断言：「不该出现 model 键」这类要求用字符串包含判断会误判
+function readFm(dirRoot: string, name: string): Record<string, any> {
+  const raw = readAgent(dirRoot, name)
+  const m = raw.match(/^---\n([\s\S]*?)\n---\n/)
+  if (!m) throw new Error('frontmatter 缺失')
+  return (parseDocument(m[1]).toJS() ?? {}) as Record<string, any>
+}
+
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-agent-'))
 })
@@ -53,7 +62,7 @@ describe('create', () => {
     expect(raw).toContain('body text')
   })
 
-  it('claude 侧生成嵌套 claude 块，model 为 haiku 且 color 默认 blue', () => {
+  it('claude 侧生成嵌套 claude 块，model 缺省 haiku 且 color 默认 blue', () => {
     setSide(root, 'claude')
     agent.create(root, 'demo', 'body text', { description: '描述' })
 
@@ -62,6 +71,55 @@ describe('create', () => {
     expect(raw).toContain('model: haiku')
     expect(raw).toContain('color: blue')
     expect(raw).not.toContain('pi:')
+  })
+
+  it('claude 侧显式传入 model 时不被缺省值盖掉', () => {
+    setSide(root, 'claude')
+    agent.create(root, 'demo', 'body text', { description: '描述', model: 'opus' })
+
+    const raw = readAgent(root, 'demo')
+    expect(raw).toContain('claude:')
+    expect(readFm(root, 'demo').claude.model).toBe('opus')
+    expect(raw).not.toContain('haiku')
+  })
+
+  it('pi 侧不传 model：pi 块不出现 model 键（pi 没有默认模型，不能把 haiku 写进去）', () => {
+    // 回归点：create 曾经对两侧统一 own.model = opts?.model || 'haiku'，把 haiku 写进 pi 侧的 md
+    setSide(root, 'pi')
+    agent.create(root, 'demo', 'body text', { description: '描述' })
+
+    const fm = readFm(root, 'demo')
+    expect(fm.name).toBe('demo')
+    expect(fm.pi).toBeDefined()
+    expect(Object.prototype.hasOwnProperty.call(fm.pi, 'model')).toBe(false)
+    expect(readAgent(root, 'demo')).not.toContain('haiku')
+    expect(readAgent(root, 'demo')).not.toContain('claude:')
+  })
+
+  it('缺省值按项目资产来源（currentSide）判定：同一份入参 claude 侧得 haiku、pi 侧无 model', () => {
+    // 两个回归点都堵住：曾经两侧统一兜底 haiku（污染 pi），也曾经两侧统一「有值才写」（claude 侧丢模型标识）
+    for (const side of ['pi', 'claude'] as const) {
+      const dirRoot = fs.mkdtempSync(path.join(os.tmpdir(), `ocean-agent-${side}-`))
+      setSide(dirRoot, side)
+      agent.create(dirRoot, 'demo', 'body text', { description: '描述' })
+
+      const block = readFm(dirRoot, 'demo')[side]
+      expect(Object.prototype.hasOwnProperty.call(block, 'model')).toBe(side === 'claude')
+      expect(block.model).toBe(side === 'claude' ? 'haiku' : undefined)
+      fs.rmSync(dirRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('纯空白的 model 等同未提供：pi 侧不写该字段，claude 侧取缺省 haiku', () => {
+    setSide(root, 'pi')
+    agent.create(root, 'demo', 'body', { model: '   ' })
+    expect(Object.prototype.hasOwnProperty.call(readFm(root, 'demo').pi, 'model')).toBe(false)
+
+    const claudeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-agent-claude-blank-'))
+    setSide(claudeRoot, 'claude')
+    agent.create(claudeRoot, 'demo', 'body', { model: '   ' })
+    expect(readFm(claudeRoot, 'demo').claude.model).toBe('haiku')
+    fs.rmSync(claudeRoot, { recursive: true, force: true })
   })
 
   it('同名文件已存在时抛错', () => {
@@ -116,6 +174,56 @@ describe('update', () => {
     expect(raw).toContain('model: opus')
     expect(raw).toContain('model: Alibaba/old')
     expect(raw).toContain('inheritSkills: true')
+  })
+
+  it('model 传空串/纯空白视为未提供：不覆盖已有值（嵌套与扁平均适用）', () => {
+    setSide(root, 'pi')
+    writeAgent(root, 'demo', nestedPi)
+    agent.update(root, 'demo', null, { model: '' })
+    agent.update(root, 'demo', null, { model: '  ' })
+    expect(readFm(root, 'demo').pi.model).toBe('Alibaba/old')
+
+    const flatRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-agent-flat-'))
+    setSide(flatRoot, 'pi')
+    writeAgent(flatRoot, 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: Alibaba/old',
+      '---',
+      '',
+      'old body',
+      '',
+    ].join('\n'))
+    agent.update(flatRoot, 'demo', null, { model: '' })
+    expect(readFm(flatRoot, 'demo').model).toBe('Alibaba/old')
+    fs.rmSync(flatRoot, { recursive: true, force: true })
+  })
+
+  it('claude 侧 update 传空串/纯空白：不覆盖已有的 model（缺省 haiku 只在 create 给）', () => {
+    setSide(root, 'claude')
+    writeAgent(root, 'demo', nestedPi)
+
+    agent.update(root, 'demo', null, { model: '' })
+    agent.update(root, 'demo', null, { model: '  ' })
+
+    const fm = readFm(root, 'demo')
+    expect(fm.claude.model).toBe('sonnet')
+    expect(fm.claude.tools).toBe('Read, Grep')
+    expect(fm.pi.model).toBe('Alibaba/old')
+    expect(readAgent(root, 'demo')).not.toContain('haiku')
+  })
+
+  it('claude 侧 update 不传 model：同样保留原值，不补写缺省 haiku', () => {
+    setSide(root, 'claude')
+    writeAgent(root, 'demo', nestedPi)
+
+    agent.update(root, 'demo', null, { description: '新描述' })
+
+    const fm = readFm(root, 'demo')
+    expect(fm.claude.model).toBe('sonnet')
+    expect(fm.description).toBe('新描述')
+    expect(readAgent(root, 'demo')).not.toContain('haiku')
   })
 
   it('fallbackModels 数组在更新后完整保留（回归：旧扁平解析会丢失数组）', () => {

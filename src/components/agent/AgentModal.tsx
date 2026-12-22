@@ -3,13 +3,15 @@ import { useState, useEffect, useRef } from 'react'
 import { Type, Bot, Cpu, Palette, Eye, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
+import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
-import type { AgentFile } from '../../types'
+import type { AgentFile, AssetSaveOutcome } from '../../types'
 
 interface AgentModalProps {
   isOpen: boolean
   onClose: () => void
-  onConfirm: (agent: Omit<AgentFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => Promise<boolean>
+  onConfirm: (agent: Omit<AgentFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => Promise<AssetSaveOutcome>
   mode: 'create' | 'edit'
   initialData?: AgentFile
   existingNames?: string[]
@@ -44,7 +46,9 @@ export const AgentModal: FC<AgentModalProps> = ({
   const isPi = useSettingsStore((state) => state.assetRoot) === 'pi'
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [model, setModel] = useState<string>('haiku')
+  // pi 侧模型是自由输入框，没有「默认模型」这种东西：不填就是空串，提交时不写 model 字段。
+  // claude 侧仍是三选一单选（默认 haiku），由 modelOptions 决定，不在这里兜底。
+  const [model, setModel] = useState<string>('')
   const [color, setColor] = useState<string>('blue')
   const [content, setContent] = useState('')
 
@@ -82,14 +86,14 @@ export const AgentModal: FC<AgentModalProps> = ({
       if (mode === 'edit' && initialData) {
         setName(initialData.name)
         setDescription(initialData.description || '')
-        setModel(initialData.model || 'haiku')
+        setModel(isPi ? (initialData.model ?? '') : (initialData.model || 'haiku'))
         setColor(initialData.color || 'blue')
         setContent(initialData.content || '')
       } else {
-        // 创建模式：重置为默认值
+        // 创建模式：重置为默认值（pi 侧模型留空，claude 侧预选 haiku）
         setName('')
         setDescription('')
-        setModel('haiku')
+        setModel(isPi ? '' : 'haiku')
         setColor('blue')
         setContent('')
       }
@@ -100,7 +104,7 @@ export const AgentModal: FC<AgentModalProps> = ({
         initialSnapshot.current = getSnapshot()
       }, 0)
     }
-  }, [isOpen, mode, initialData])
+  }, [isOpen, mode, initialData, isPi])
 
   const handleSubmit = async () => {
     // 验证智能体名称
@@ -128,20 +132,25 @@ export const AgentModal: FC<AgentModalProps> = ({
     // 清除验证失败状态
     setInvalidFields(new Set())
 
-    // 提交
-    const success = await onConfirm({
+    // 提交：pi 侧模型留空/纯空白时不写 model 字段（写入侧再兜一层，见 subAgentView）
+    const outcome = await onConfirm({
       name: name.trim(),
       description: description.trim(),
-      model: model,
+      model: model.trim(),
       color: color,
       content: content.trim(),
     })
 
-    if (success) {
-      addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+    if (outcome.success) {
+      // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功；
+      // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+      }
       handleClose(true)
     } else {
-      addToast(mode === 'create' ? '智能体创建失败，请重试' : '智能体更新失败，请重试', 'error')
+      // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
+      addToast(outcome.error || (mode === 'create' ? '智能体创建失败，请重试' : '智能体更新失败，请重试'), 'error')
     }
   }
 
@@ -154,7 +163,7 @@ export const AgentModal: FC<AgentModalProps> = ({
 
     setName('')
     setDescription('')
-    setModel('haiku')
+    setModel(isPi ? '' : 'haiku')
     setColor('blue')
     setContent('')
     setInvalidFields(new Set())

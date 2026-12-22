@@ -1,8 +1,11 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { installWebApi, methodToChannel } from './webApiShim'
+import { installWebApi, methodToChannel, resolveWebToken } from './webApiShim'
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => {
+  vi.unstubAllGlobals()
+  delete (globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__
+})
 
 describe('methodToChannel', () => {
   it('5 个例外方法映射到正确的 channel 名（与 launch.cjs 注册名核对过）', () => {
@@ -10,25 +13,76 @@ describe('methodToChannel', () => {
     expect(methodToChannel('saveLLMConfig')).toBe('save-llm-config')
     expect(methodToChannel('loadLLMConfig')).toBe('load-llm-config')
     expect(methodToChannel('testLLMConnection')).toBe('test-llm-connection')
-    expect(methodToChannel('loadKnowledgeBaseline')).toBe('get-knowledge-baseline')
   })
 
   it('其余方法按 camelCase→kebab-case 规则映射', () => {
     expect(methodToChannel('getAppVersion')).toBe('get-app-version')
-    expect(methodToChannel('saveWorkflowFile')).toBe('save-workflow-file')
+    expect(methodToChannel('saveWorkflowMd')).toBe('save-workflow-md')
     expect(methodToChannel('loadAllWorkflowFolders')).toBe('load-all-workflow-folders')
     expect(methodToChannel('subscribeInstanceDetail')).toBe('subscribe-instance-detail')
     expect(methodToChannel('runAgentLoop')).toBe('run-agent-loop')
-    expect(methodToChannel('knowledgeGitStatus')).toBe('knowledge-git-status')
+    expect(methodToChannel('reviewApprove')).toBe('review-approve')
+  })
+})
+
+const stubWindow = (): Record<string, unknown> => {
+  vi.stubGlobal('window', { location: { origin: 'http://api.test' } })
+  return (globalThis as unknown as { window: Record<string, unknown> }).window
+}
+
+describe('resolveWebToken（token 解析顺序）', () => {
+  // 运行时读的是 import.meta.env.VITE_OCEAN_WEB_TOKEN，但 vitest 的 import.meta.env 是启动时的
+  // 快照（不支持运行时新增 VITE_* 键），因此 env 参数在此显式注入。
+  const ENV = { VITE_OCEAN_WEB_TOKEN: 'dev-random-token' }
+
+  it('window 注入优先：生产/预览由服务端首页注入', () => {
+    ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__ = 'window-token'
+    expect(resolveWebToken(ENV)).toBe('window-token')
+  })
+
+  it('无 window 注入时回退 dev token：pnpm web:dev 的随机值', () => {
+    expect(resolveWebToken(ENV)).toBe('dev-random-token')
+  })
+
+  it('两者都无则为空串（桌面端 / 生产构建里该变量被 define 成空串）', () => {
+    expect(resolveWebToken({})).toBe('')
+    expect(resolveWebToken()).toBe('')
+  })
+
+  it('window 上的非字符串（未注入时）不采信，继续走 env', () => {
+    ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: unknown }).__OCEAN_WEB_TOKEN__ = 123
+    expect(resolveWebToken(ENV)).toBe('dev-random-token')
+  })
+
+  it('invoke 带上解析出的 token（生产 window 链路）', async () => {
+    const w = stubWindow()
+    ;(globalThis as unknown as { __OCEAN_WEB_TOKEN__?: string }).__OCEAN_WEB_TOKEN__ = 'window-token'
+    const calls: Array<{ init: RequestInit | undefined }> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: any, init?: any) => {
+      calls.push({ init })
+      return { json: async () => ({ success: true }) }
+    }))
+    installWebApi()
+    const api = w.electronAPI as Record<string, (...a: unknown[]) => Promise<unknown>>
+    await api.getAppVersion()
+    expect((calls[0].init?.headers as Record<string, string>)['x-ocean-token']).toBe('window-token')
+  })
+
+  it('invoke 在两个来源都空时不带 x-ocean-token（桌面端）', async () => {
+    const w = stubWindow()
+    const calls: Array<{ init: RequestInit | undefined }> = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: any, init?: any) => {
+      calls.push({ init })
+      return { json: async () => ({ success: true }) }
+    }))
+    installWebApi()
+    const api = w.electronAPI as Record<string, (...a: unknown[]) => Promise<unknown>>
+    await api.getAppVersion()
+    expect((calls[0].init?.headers as Record<string, string>)['x-ocean-token']).toBeUndefined()
   })
 })
 
 describe('installWebApi', () => {
-  const stubWindow = () => {
-    vi.stubGlobal('window', { location: { origin: 'http://api.test' } })
-    return (globalThis as unknown as { window: Record<string, unknown> }).window
-  }
-
   it('桌面端已注入 electronAPI 时不覆盖', () => {
     const w = stubWindow()
     w.electronAPI = { fromDesktop: true }
@@ -52,7 +106,7 @@ describe('installWebApi', () => {
     expect(calls[0].init?.method).toBe('POST')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ args: [] })
 
-    await (api.saveWorkflowFile as any)('demo', '# x')
+    await (api.saveWorkflowMd as any)('demo', '# x')
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ args: ['demo', '# x'] })
   })
 
@@ -114,6 +168,8 @@ describe('installWebApi', () => {
     // 网页端故意不注入的 preload 方法（新增排除项必须在此登记并注明原因）：
     // - webServerStatus/Start/Stop：http.cjs 的 HTTP_DENIED_CHANNELS，网页端禁止递归拉起子进程
     // - saveLlmReviewConfig/loadLlmReviewConfig：网页端走 localStorage 降级（见 storage.ts）
+    // - review* / loadReviewConfig / saveReviewConfig：审核托管属桌面端能力，网页端注入空实现
+    // review* / loadReviewConfig / saveReviewConfig 网页端已注入，但是空实现（见 webApiShim 的 WEB_STUB_METHODS）
     const WEB_EXCLUDED = new Set([
       'webServerStatus', 'webServerStart', 'webServerStop',
       'saveLlmReviewConfig', 'loadLlmReviewConfig',

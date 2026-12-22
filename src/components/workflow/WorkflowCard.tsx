@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { GitBranch, Edit3, Trash2 } from 'lucide-react'
+import { GitBranch, History, Edit3, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { Workflow } from '../../types'
 
@@ -7,6 +7,7 @@ interface WorkflowCardProps {
   workflow: Workflow
   onClick?: () => void
   onEdit?: () => void
+  onHistory?: () => void
   onDelete?: () => void
 }
 
@@ -14,6 +15,7 @@ export const WorkflowCard: FC<WorkflowCardProps> = ({
   workflow,
   onClick,
   onEdit,
+  onHistory,
   onDelete,
 }) => {
   // 提取描述的前 100 个字符作为预览
@@ -51,6 +53,19 @@ export const WorkflowCard: FC<WorkflowCardProps> = ({
             >
               <Edit3 size={14} />
             </button>
+            {/* 悬浮时显示的历史版本按钮 */}
+            {onHistory && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onHistory()
+                }}
+                title="历史版本"
+                className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <History size={14} />
+              </button>
+            )}
             {/* 删除按钮 */}
             <button
               onClick={(e) => {

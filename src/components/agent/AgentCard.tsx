@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { Bot, Edit3, Trash2 } from 'lucide-react'
+import { Bot, History, Edit3, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { AgentFile } from '../../types'
 
@@ -7,10 +7,11 @@ interface AgentCardProps {
   agent: AgentFile
   onClick?: () => void
   onEdit?: () => void
+  onHistory?: () => void
   onDelete?: () => void
 }
 
-export const AgentCard: FC<AgentCardProps> = ({ agent, onClick, onEdit, onDelete }) => {
+export const AgentCard: FC<AgentCardProps> = ({ agent, onClick, onEdit, onHistory, onDelete }) => {
   // 提取角色指令内容的前 100 个字符作为预览
   const contentPreview = agent.content?.replace(/[#*`]/g, '').slice(0, 100) || ''
 
@@ -46,6 +47,19 @@ export const AgentCard: FC<AgentCardProps> = ({ agent, onClick, onEdit, onDelete
             >
               <Edit3 size={14} />
             </button>
+            {/* 悬浮时显示的历史版本按钮 */}
+            {onHistory && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onHistory()
+                }}
+                title="历史版本"
+                className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <History size={14} />
+              </button>
+            )}
             {/* 删除按钮 */}
             <button
               onClick={(e) => {

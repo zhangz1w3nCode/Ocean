@@ -151,6 +151,24 @@ describe('generateSubAgentMarkdown', () => {
     expect(fm.claude).toBeUndefined()
   })
 
+  it('pi 侧新建不填模型：pi 块不出现 model 键（不再拿 haiku 兜底）', () => {
+    const blank = { ...edited, model: '' }
+    const fm = parseFm(generateSubAgentMarkdown(blank, undefined, '正文', true))
+    expect(fm.pi).toBeDefined()
+    expect(Object.prototype.hasOwnProperty.call(fm.pi, 'model')).toBe(false)
+    expect(JSON.stringify(fm)).not.toContain('haiku')
+
+    const whitespace = { ...edited, model: '   ' }
+    const fm2 = parseFm(generateSubAgentMarkdown(whitespace, undefined, '正文', true))
+    expect(Object.prototype.hasOwnProperty.call(fm2.pi, 'model')).toBe(false)
+  })
+
+  it('已有 model 时传空值等同未提供：保留原值不覆盖', () => {
+    const raw = { name: 'demo', description: '描述', pi: { model: 'Alibaba/old' } }
+    const fm = parseFm(generateSubAgentMarkdown({ ...edited, model: '' }, raw, '正文', true))
+    expect(fm.pi.model).toBe('Alibaba/old')
+  })
+
   it('空对象基座等同于新建', () => {
     const md = generateSubAgentMarkdown(edited, {}, '正文', false)
     const fm = parseFm(md)

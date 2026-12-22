@@ -1,11 +1,9 @@
 import { create } from 'zustand'
-import type { Workflow } from '../types'
+import type { AssetSaveOutcome, Workflow } from '../types'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
+import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
+import { newWorkflowId } from '../utils/workflow-generator'
 import {
-  saveWorkflowFileToLocal,
-  loadWorkflowFilesFromLocal,
-  deleteWorkflowFileFromLocal,
-  // 新增文件夹操作方法
   saveWorkflowToFolder,
   loadAllWorkflowFolders,
   deleteWorkflowFolder,
@@ -22,7 +20,12 @@ interface WorkflowState {
   deleteWorkflow: (id: string) => Promise<boolean>
   getWorkflowById: (id: string) => Workflow | undefined
   getWorkflowByName: (name: string) => Workflow | undefined
-  saveWorkflowData: (id: string, nodes: ReactFlowNode[], edges: ReactFlowEdge[]) => Promise<boolean>
+  saveWorkflowData: (
+    id: string | null,
+    nodes: ReactFlowNode[],
+    edges: ReactFlowEdge[],
+    newWorkflow?: { name: string; description?: string },
+  ) => Promise<AssetSaveOutcome>
   loadWorkflows: () => Promise<void>
   // 新增文件夹操作方法
   setUseFolderStructure: (use: boolean) => void
@@ -59,12 +62,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   deleteWorkflow: async (id) => {
     const workflow = get().workflows.find((wf) => wf.id === id)
     if (!workflow) return false
-    let success = true
-    if (workflow.hasMetadata) {
-      success = await deleteWorkflowFolder(workflow.name)
-    } else {
-      success = await deleteWorkflowFileFromLocal(workflow.name)
-    }
+    const success = await deleteWorkflowFolder(workflow.name)
     if (success) {
       set({ workflows: get().workflows.filter((wf) => wf.id !== id) })
     }
@@ -75,10 +73,25 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   getWorkflowByName: (name) => get().workflows.find((wf) => wf.name === name),
 
-  saveWorkflowData: async (id, nodes, edges) => {
+  saveWorkflowData: async (id, nodes, edges, newWorkflow) => {
     try {
-      const workflow = get().getWorkflowById(id)
-      if (!workflow) return false
+      // 新建会话没有磁盘文件：用会话里的名称/描述构造一次性的工作流对象，提交时才写盘/入队
+      const workflow = id
+        ? get().getWorkflowById(id)
+        : (newWorkflow
+          ? {
+              // 稳定 id：落盘 WORKFLOW.md 的 id: 用它，重载后不会变成 name
+              id: newWorkflowId(),
+              name: newWorkflow.name,
+              description: newWorkflow.description || '',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+              nodes: [],
+              edges: [],
+              hasMetadata: true,
+            }
+          : undefined)
+      if (!workflow) return { success: false, error: '工作流不存在' }
 
       const updatedWorkflow = {
         ...workflow,
@@ -89,66 +102,30 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         hasMetadata: true, // 标记为使用新的文件夹结构
       }
 
-      // 更新 store
-      set((state) => ({
-        workflows: state.workflows.map((wf) =>
-          wf.id === id ? updatedWorkflow : wf
-        ),
-      }))
+      // 不做乐观写入：提交前不修改列表里的图（详情/画布只能看到已通过版本）。
+      // 工作流统一按文件夹结构保存（单文件 .md 旧路径已下线）
+      const res = await saveWorkflowToFolder(updatedWorkflow, nodes, edges)
 
-      // 根据配置选择保存方式
-      if (get().useFolderStructure || workflow.hasMetadata) {
-        // 使用新的文件夹结构保存
-        await saveWorkflowToFolder(updatedWorkflow, nodes, edges)
-      } else {
-        // 使用旧的 MD 文件保存
-        await saveWorkflowFileToLocal(workflow, nodes, edges)
+      if (res.success) {
+        // 无论入队还是直写，都以磁盘为准重载：托管=回到已通过版本，未托管=读回落盘结果
+        await get().loadWorkflows()
       }
 
-      return true
+      // 无内容变更（剥离审核字段后与线上一致）：没入队、线上也不动，提示与 CLI 同一句
+      if (res.unchanged) notifyUnchangedAsset()
+      // 入队：内容只进审核队列，线上保持已审版本（D1）
+      else if (res.queued) notifyQueuedAsset('workflows', updatedWorkflow.name)
+      return res
     } catch (error) {
       console.error('保存工作流失败:', error)
-      return false
+      return { success: false, error: String(error) }
     }
   },
 
   loadWorkflows: async () => {
-    // 优先尝试加载新的文件夹结构
-    if (get().useFolderStructure) {
-      const folderWorkflows = await loadAllWorkflowFolders()
-      if (folderWorkflows && folderWorkflows.length > 0) {
-        set({ workflows: folderWorkflows, isLoaded: true })
-        return
-      }
-    }
-
-    // 如果没有找到文件夹结构，尝试加载旧的 MD 文件
-    const loadedWorkflows = await loadWorkflowFilesFromLocal()
-
-    if (loadedWorkflows && loadedWorkflows.length > 0) {
-      // 自动迁移：将旧版MD文件转换为新的文件夹结构
-      console.log('检测到旧版工作流文件,开始自动迁移到文件夹结构...')
-
-      for (const workflow of loadedWorkflows) {
-        // 标记为使用新的文件夹结构
-        workflow.hasMetadata = true
-
-        // 保存到新的文件夹结构
-        await saveWorkflowToFolder(workflow, workflow.nodes || [], workflow.edges || [])
-
-        // 删除旧的MD文件
-        await deleteWorkflowFileFromLocal(workflow.name)
-
-        console.log(`已迁移工作流: ${workflow.name}`)
-      }
-
-      // 更新store
-      set({ workflows: loadedWorkflows, isLoaded: true, useFolderStructure: true })
-      console.log('工作流迁移完成!')
-    } else {
-      // 没有本地数据，使用空数组
-      set({ workflows: [], isLoaded: true })
-    }
+    // 工作流统一按文件夹结构加载（.ocean/workflows/<name>/，单文件 .md 旧路径已下线）
+    const folderWorkflows = await loadAllWorkflowFolders()
+    set({ workflows: folderWorkflows || [], isLoaded: true })
   },
 
   renameWorkflow: async (id, newName) => {

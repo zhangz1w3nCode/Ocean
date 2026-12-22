@@ -1,17 +1,23 @@
 import type { FC } from 'react'
 import { Plus, Search, BookOpen, FileSearch, FolderOpen } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
-import { KnowledgeCard, KnowledgeModal, KnowledgeDetailModal, GlobalIndexModal, KnowledgeHistoryModal } from '../components/knowledge'
+import { KnowledgeCard, KnowledgeModal, KnowledgeDetailModal, GlobalIndexModal } from '../components/knowledge'
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
+import { useReviewStore } from '../stores/reviewStore'
+import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
-import type { KnowledgeFile } from '../types'
+import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
+import { filterKnowledgeFiles } from '../utils/knowledgeFilters'
 
 export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { knowledgeFiles, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -30,10 +36,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   // 全局索引弹窗状态
   const [isGlobalIndexOpen, setIsGlobalIndexOpen] = useState(false)
 
-  // 历史版本弹窗状态
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false)
-  const [historyKnowledge, setHistoryKnowledge] = useState<KnowledgeFile | null>(null)
-
   // 获取全局索引文件（INDEX.md）
   const globalIndexKnowledge = useMemo(() => {
     return knowledgeFiles.find(
@@ -43,30 +45,17 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 动态生成索引内容（当 INDEX.md 不存在时使用）
   const generatedIndexContent = useMemo(() => {
-    // 使用排除 INDEX 且已审核通过（validated）的知识文件列表来生成树形目录
-    const nonIndexFiles = knowledgeFiles
-      .filter((k) => k.name.toLowerCase() !== 'index')
-      .filter((k) => k.status === 'validated')
+    // 使用排除 INDEX 的线上知识文件列表来生成树形目录
+    const nonIndexFiles = knowledgeFiles.filter((k) => k.name.toLowerCase() !== 'index')
     if (nonIndexFiles.length === 0) return null
     return generateIndexContent(nonIndexFiles)
   }, [knowledgeFiles])
 
   // 过滤知识文件（排除 INDEX.md，支持标签搜索）
-  const filteredKnowledges = useMemo(() => {
-    return knowledgeFiles
-      .filter((k) => k.name.toLowerCase() !== 'index') // 排除全局索引
-      .filter((k) => k.status === 'validated') // 知识库仅展示已审核通过的知识
-      .filter((knowledge) => {
-        const query = searchQuery.toLowerCase()
-        const matchesSearch =
-          knowledge.name.toLowerCase().includes(query) ||
-          knowledge.summary?.toLowerCase().includes(query) ||
-          knowledge.content?.toLowerCase().includes(query) ||
-          knowledge.category?.toLowerCase().includes(query) ||
-          knowledge.tags?.some(tag => tag.toLowerCase().includes(query))
-        return matchesSearch
-      })
-  }, [knowledgeFiles, searchQuery])
+  const filteredKnowledges = useMemo(
+    () => filterKnowledgeFiles(knowledgeFiles, searchQuery),
+    [knowledgeFiles, searchQuery],
+  )
 
   // 按分类分组
   const groupedKnowledges = useMemo(() => {
@@ -111,23 +100,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     setViewingKnowledge(null)
   }
 
-  // 关闭历史版本弹窗
-  const handleHistoryClose = () => {
-    setIsHistoryOpen(false)
-    setHistoryKnowledge(null)
-  }
-
-  // 从详情弹窗进入历史版本
-  const handleHistoryFromDetail = () => {
-    if (viewingKnowledge) {
-      const target = viewingKnowledge
-      setIsDetailOpen(false)
-      setViewingKnowledge(null)
-      setHistoryKnowledge(target)
-      setIsHistoryOpen(true)
-    }
-  }
-
   // 从详情弹窗进入编辑
   const handleEditFromDetail = () => {
     if (viewingKnowledge) {
@@ -152,7 +124,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   }
 
   // 确认创建/编辑
-  const handleModalConfirm = async (knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'status'>) => {
+  const handleModalConfirm = async (knowledgeData: Omit<KnowledgeFile, 'id' | 'createdAt' | 'updatedAt' | 'type'>) => {
     const now = new Date().toISOString()
 
     if (modalMode === 'create') {
@@ -163,8 +135,6 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         type: 'knowledge',
         createdAt: now,
         updatedAt: now,
-        // 新建知识默认待审核
-        status: 'pending',
       }
       return await addKnowledgeFile(newKnowledge)
     } else if (modalMode === 'edit' && editingKnowledge) {
@@ -172,15 +142,18 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
       return await updateKnowledgeFile(editingKnowledge.id, {
         ...knowledgeData,
         updatedAt: now,
-        // 更新知识后回退为待审核
-        status: 'pending',
       })
     }
-    return false
+    return { success: false }
   }
 
   // 点击删除
   const handleDeleteClick = (knowledgeId: string) => {
+    // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
+    if (useReviewStore.getState().status.managed) {
+      addToast('审核托管中暂不支持删除', 'warning')
+      return
+    }
     setDeletingKnowledgeId(knowledgeId)
     setDeleteConfirmOpen(true)
   }
@@ -207,13 +180,11 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
 
   // 保存全局索引（将动态生成的内容直接保存为 INDEX.md）
   const handleSaveGlobalIndex = async () => {
-    let success = false
+    let outcome: AssetSaveOutcome = { success: false }
     if (globalIndexKnowledge) {
       // 已存在则覆盖更新
-      success = await updateKnowledgeFile(globalIndexKnowledge.id, {
+      outcome = await updateKnowledgeFile(globalIndexKnowledge.id, {
         content: generatedIndexContent || '',
-        // INDEX.md 为系统生成的全局索引，始终保持 validated
-        status: 'validated',
         updatedAt: new Date().toISOString(),
       })
     } else {
@@ -226,17 +197,18 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         summary: '知识库全局索引',
         content: generatedIndexContent || '',
         tags: ['index'],
-        status: 'validated',
         createdAt: now,
         updatedAt: now,
       }
-      success = await addKnowledgeFile(newKnowledge)
+      outcome = await addKnowledgeFile(newKnowledge)
     }
-    if (success) {
+    if (outcome.success) {
       setIsGlobalIndexOpen(false)
-      addToast('保存成功', 'success')
+      if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
+        addToast('保存成功', 'success')
+      }
     } else {
-      addToast('保存失败，请重试', 'error')
+      addToast(outcome.error || '保存失败，请重试', 'error')
     }
   }
 
@@ -244,9 +216,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   const handleRefreshGlobalIndex = async (): Promise<string | null> => {
     await loadKnowledgeFiles() // 从磁盘重新读取知识库文件
     const latestFiles = useKnowledgeStore.getState().knowledgeFiles
-    const nonIndexFiles = latestFiles
-      .filter((k) => k.name.toLowerCase() !== 'index')
-      .filter((k) => k.status === 'validated')
+    const nonIndexFiles = latestFiles.filter((k) => k.name.toLowerCase() !== 'index')
     if (nonIndexFiles.length === 0) {
       addToast('刷新成功', 'success')
       return null
@@ -328,6 +298,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
                         onClick={() => handleCardClick(knowledge)}
                         onEdit={() => handleEditClick(knowledge)}
                         onDelete={() => handleDeleteClick(knowledge.id)}
+                        onHistory={() => setHistoryTarget({ name: knowledge.filepath || (knowledge.category ? `${knowledge.category}/${knowledge.name}` : knowledge.name) })}
                       />
                     ))}
                   </div>
@@ -371,15 +342,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         isOpen={isDetailOpen}
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
-        onHistory={handleHistoryFromDetail}
         knowledge={viewingKnowledge}
-      />
-
-      {/* 历史版本弹窗 */}
-      <KnowledgeHistoryModal
-        isOpen={isHistoryOpen}
-        onClose={handleHistoryClose}
-        knowledge={historyKnowledge}
       />
 
       {/* 全局索引弹窗 */}
@@ -391,6 +354,14 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         generatedContent={generatedIndexContent}
         onSave={handleSaveGlobalIndex}
         onRefresh={handleRefreshGlobalIndex}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="knowledges"
+        name={historyTarget?.name || ''}
       />
     </>
   )

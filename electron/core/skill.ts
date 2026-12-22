@@ -1,6 +1,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { assetDir } from './paths'
+import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
+import { readAssetTextForUpdate } from './review-git'
+import { buildSkillMarkdown, patchFrontmatter } from './frontmatter-patch'
 
 export function baseDir(root: string): string {
   return assetDir(root, 'skills')
@@ -20,33 +23,49 @@ export function read(root: string, name: string): string {
   return fs.readFileSync(filePath, 'utf-8')
 }
 
-export function create(root: string, name: string, content: string, description: string): void {
+export function create(root: string, name: string, content: string, description: string): SaveAssetResult {
   if (!description || !description.trim()) {
     throw new Error('技能描述为必填项（与 GUI ApplyModal.tsx:148 验证一致）')
   }
-  const d = baseDir(root)
-  const skillDir = path.join(d, name)
+  const skillDir = path.join(baseDir(root), name)
   if (fs.existsSync(skillDir)) throw new Error(`技能目录已存在: ${name}`)
 
-  fs.mkdirSync(skillDir, { recursive: true })
-  for (const subDir of ['scripts', 'references', 'examples']) {
-    fs.mkdirSync(path.join(skillDir, subDir), { recursive: true })
-  }
+  // SKILL.md 与桌面端、CLI update 共用同一个序列化器（frontmatter-patch.buildSkillMarkdown）
+  const skillMd = buildSkillMarkdown(name, description, content)
+  const res = assertSaved(saveAsset(root, {
+    kind: 'skills',
+    name,
+    files: [{ relPath: 'SKILL.md', content: skillMd }],
+    source: 'create',
+  }))
 
-  const skillMd = `---\nname: ${name}\ndescription: ${description}\n---\n${content}\n`
-  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), skillMd, 'utf-8')
+  // 未托管时保持旧行为：建目录并补齐空的脚本/引用/示例目录
+  if (!res.queued) {
+    fs.mkdirSync(skillDir, { recursive: true })
+    for (const subDir of ['scripts', 'references', 'examples']) {
+      fs.mkdirSync(path.join(skillDir, subDir), { recursive: true })
+    }
+  }
+  return res
 }
 
 export function update(root: string, name: string, content: string | null, opts?: {
   description?: string
-}): void {
+}): SaveAssetResult {
   const filePath = path.join(baseDir(root), name, 'SKILL.md')
-  if (!fs.existsSync(filePath)) throw new Error(`技能不存在: ${name}`)
-  const raw = fs.readFileSync(filePath, 'utf-8')
-  const { fields, body } = parseFrontmatter(raw)
-  if (opts?.description) fields.description = opts.description
-  const updated = buildFrontmatter(fields, content === null ? normalizeBody(body) : content)
-  fs.writeFileSync(filePath, updated, 'utf-8')
+  // 现有内容底稿：托管态优先读 HEAD（已通过版本），HEAD 不存在时回退磁盘（拷进来还没通过的新资产）
+  const raw = readAssetTextForUpdate(root, 'skills', name, 'SKILL.md', filePath)
+  if (raw === null) throw new Error(`技能不存在: ${name}`)
+  // 字段级补丁：嵌套映射、块标量、注释、键序都按原文保留（content === null 时正文也逐字节不变）
+  const patch: Record<string, string | undefined> = {}
+  if (opts?.description) patch.description = opts.description
+  const updated = patchFrontmatter(raw, patch, content === null ? undefined : { body: content })
+  return assertSaved(saveAsset(root, {
+    kind: 'skills',
+    name,
+    files: [{ relPath: 'SKILL.md', content: updated }],
+    source: 'update',
+  }))
 }
 
 export function del(root: string, name: string): void {
@@ -54,35 +73,4 @@ export function del(root: string, name: string): void {
   if (fs.existsSync(skillDir)) fs.rmSync(skillDir, { recursive: true, force: true })
 }
 
-// --- frontmatter helpers ---
-
-function parseFrontmatter(raw: string): { fields: Record<string, string>, body: string } {
-  const match = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
-  if (!match) return { fields: {}, body: raw }
-  const block = match[1]
-  const body = match[2] || ''
-  const fields: Record<string, string> = {}
-  for (const line of block.split('\n')) {
-    const idx = line.indexOf(':')
-    if (idx > 0) {
-      const key = line.substring(0, idx).trim()
-      const val = line.substring(idx + 1).trim()
-      if (key) fields[key] = val
-    }
-  }
-  return { fields, body }
-}
-
-// 保留原正文时也需归一，否则每次更新会累积空行
-function normalizeBody(body: string): string {
-  return body.replace(/^\n+/, '').replace(/\n+$/, '')
-}
-
-function buildFrontmatter(fields: Record<string, string>, body: string): string {
-  let fm = '---\n'
-  for (const [key, val] of Object.entries(fields)) {
-    fm += `${key}: ${val}\n`
-  }
-  fm += `---\n${body}\n`
-  return fm
-}
+// --- frontmatter helpers removed: 字段级补丁见 frontmatter-patch.ts ---

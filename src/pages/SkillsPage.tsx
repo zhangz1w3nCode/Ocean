@@ -5,11 +5,16 @@ import { SkillCard, SkillModal, SkillDetailModal } from '../components/skill'
 import { useSkillStore } from '../stores/skillStore'
 import { useState, useEffect } from 'react'
 import type { SkillFile } from '../types'
+import type { SkillDraftInput } from '../utils/skillDraft'
 import { useToastStore } from '../stores/toastStore'
+import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
+import { useReviewStore } from '../stores/reviewStore'
 
 export const SkillsPage: FC = () => {
-  const { skillFiles, addSkillFile, updateSkillFile, deleteSkillFile, loadSkillFiles } = useSkillStore()
+  const { skillFiles, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
   const { addToast } = useToastStore()
+  // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
+  const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
   // 详情弹窗状态
@@ -72,35 +77,21 @@ export const SkillsPage: FC = () => {
     setEditingSkill(undefined)
   }
 
-  // 确认创建/编辑
-  const handleModalConfirm = async (skillData: Omit<SkillFile, 'id' | 'createdAt' | 'updatedAt' | 'type' | 'scripts' | 'references' | 'examples'>) => {
-    const now = new Date().toISOString()
-
-    if (modalMode === 'create') {
-      // 创建新技能
-      const newSkill: SkillFile = {
-        ...skillData,
-        id: `skill-${Date.now()}`,
-        type: 'skill',
-        scripts: [],
-        references: [],
-        examples: [],
-        createdAt: now,
-        updatedAt: now,
-      }
-      return await addSkillFile(newSkill)
-    } else if (modalMode === 'edit' && editingSkill) {
-      // 更新技能
-      return await updateSkillFile(editingSkill.id, {
-        ...skillData,
-        updatedAt: now,
-      })
-    }
-    return false
+  // 确认创建/编辑：草稿（技能内容 + 全部资源文件）一次提交
+  const handleModalConfirm = async (draft: Omit<SkillDraftInput, 'source'>) => {
+    return await saveSkillDraft({
+      ...draft,
+      source: modalMode === 'create' ? 'create' : 'update',
+    })
   }
 
   // 点击删除
   const handleDeleteClick = (skillId: string) => {
+    // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
+    if (useReviewStore.getState().status.managed) {
+      addToast('审核托管中暂不支持删除', 'warning')
+      return
+    }
     setDeletingSkillId(skillId)
     setDeleteConfirmOpen(true)
   }
@@ -185,6 +176,7 @@ export const SkillsPage: FC = () => {
                     onClick={() => handleCardClick(skill)}
                     onEdit={() => handleEditClick(skill)}
                     onDelete={() => handleDeleteClick(skill.id)}
+                    onHistory={() => setHistoryTarget({ name: skill.name })}
                   />
                 ))}
               </div>
@@ -229,6 +221,14 @@ export const SkillsPage: FC = () => {
         onClose={handleDetailClose}
         onEdit={handleEditFromDetail}
         skill={viewingSkill}
+      />
+
+      {/* 变更历史弹窗 */}
+      <AssetHistoryModal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        kind="skills"
+        name={historyTarget?.name || ''}
       />
     </div>
   )

@@ -1,5 +1,22 @@
-import { describe, it, expect } from 'vitest'
-import { generateKnowledgeMarkdown } from './storage'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { generateFlowJson, generateKnowledgeMarkdown, generateWorkflowMd, loadKnowledgeFilesFromLocal, parseWorkflowMd } from './storage'
+
+describe('generateWorkflowMd（旧单文件格式）：稳定 id', () => {
+  it('有 id：frontmatter 按 type → id → name 写入，parseWorkflowMd 读回同一个 id', () => {
+    const md = generateWorkflowMd({ id: 'wf-1', name: 'demo', description: '' }, [], [])
+    const fm = md.match(/^---\n([\s\S]*?)\n---\n/)![1].split('\n')
+    expect(fm.slice(0, 3)).toEqual(['type: workflow', 'id: wf-1', 'name: demo'])
+    expect(parseWorkflowMd(md).id).toBe('wf-1')
+  })
+
+  it('无 id：生成 wf- 前缀 id 并回写到对象上', () => {
+    const workflow: Record<string, any> = { name: 'demo' }
+    const md = generateWorkflowMd(workflow, [], [])
+    expect(workflow.id).toMatch(/^wf-\d+$/)
+    expect(md).toContain(`id: ${workflow.id}`)
+    expect(parseWorkflowMd(md).id).toBe(workflow.id)
+  })
+})
 
 describe('generateKnowledgeMarkdown', () => {
   // 解析 frontmatter 块，返回 frontmatter 字符串和 body
@@ -70,7 +87,7 @@ describe('generateKnowledgeMarkdown', () => {
       expect(fm).not.toContain('tags:')
     })
 
-    it('无 rawFrontmatter 且 tags 为空时 frontmatter 为 name/summary/status', () => {
+    it('无 rawFrontmatter 且 tags 为空时 frontmatter 为 name/summary', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'desc', tags: [] },
         '内容'
@@ -78,51 +95,44 @@ describe('generateKnowledgeMarkdown', () => {
       const fm = parse(md).frontmatter
       expect(fm).toContain('name: test')
       expect(fm).toContain('summary: desc')
-      expect(fm).toContain('status: pending')
-      expect(fm.split('\n').filter(l => l.trim() && !l.startsWith(' ')).length).toBe(3)
+      expect(fm).not.toContain('status:')
+      expect(fm.split('\n').filter(l => l.trim() && !l.startsWith(' ')).length).toBe(2)
     })
   })
 
-  describe('status 语义', () => {
-    it('未指定 status 且无 rawFrontmatter 时默认 pending', () => {
+  describe('status 已废弃', () => {
+    it('新建生成不含 status（审核状态只走 reviewStatus）', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'd', tags: [] },
         '内容'
       )
-      expect(parse(md).frontmatter).toContain('status: pending')
+      expect(parse(md).frontmatter).not.toContain('status:')
     })
 
-    it('显式指定 status=validated 时以其为准', () => {
-      const md = generateKnowledgeMarkdown(
-        { name: 'test', summary: 'd', tags: [], status: 'validated' },
-        '内容',
-        { status: 'pending' }
-      )
-      const fm = parse(md).frontmatter
-      expect(fm).toContain('status: validated')
-      expect(fm).not.toContain('status: pending')
-    })
-
-    it('未指定 status 但 rawFrontmatter 已有 status 时保留原值', () => {
+    it('旧 frontmatter 带 status: pending 时重新生成后 status 行消失，其它未知字段保留', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'd', tags: [] },
         '内容',
-        { status: 'validated' }
+        { status: 'pending', domain: 'ocean/sub', reviewStatus: 'approved', reviewedAt: '2024-01-01T00:00:00.000Z' }
       )
-      expect(parse(md).frontmatter).toContain('status: validated')
+      const fm = parse(md).frontmatter
+      expect(fm).not.toMatch(/^status:/m)
+      expect(fm).toContain('domain: ocean/sub')
+      expect(fm).toContain('reviewStatus: approved')
+      expect(fm).toContain('reviewedAt: 2024-01-01T00:00:00.000Z')
     })
   })
 
   describe('未知字段保留（rawFrontmatter 合并）', () => {
-    it('保留 rawFrontmatter 中的 domain/status 等未知字段', () => {
+    it('保留 rawFrontmatter 中的 domain/reviewStatus 等未知字段', () => {
       const md = generateKnowledgeMarkdown(
         { name: 'test', summary: 'd', tags: ['a'] },
         '内容',
-        { domain: 'ocean/sub', status: 'validated' }
+        { domain: 'ocean/sub', reviewStatus: 'approved' }
       )
       const fm = parse(md).frontmatter
       expect(fm).toContain('domain: ocean/sub')
-      expect(fm).toContain('status: validated')
+      expect(fm).toContain('reviewStatus: approved')
       expect(fm).toContain('summary: d')
       expect(fm).toContain('name: test')
     })
@@ -198,5 +208,129 @@ describe('generateKnowledgeMarkdown', () => {
       expect(tagsLine).toContain('保留标签')
       expect(tagsLine).not.toContain('旧')
     })
+  })
+})
+
+describe('loadKnowledgeFilesFromLocal（线上即已通过）', () => {
+  const api = {
+    loadAllKnowledgeFiles: async () => ({ success: true, files: ['legacy.md', 'entities/fresh.md'] }),
+    loadKnowledgeFile: async (name: string) => ({
+      success: true,
+      content: name === 'legacy'
+        ? '---\nname: legacy\nstatus: pending\ndomain: entities\n---\n旧正文\n'
+        : '---\nname: fresh\n---\n新正文\n',
+      mtime: '2024-01-01T00:00:00.000Z',
+    }),
+  }
+
+  beforeEach(() => {
+    ;(globalThis as unknown as { window: unknown }).window = { electronAPI: api }
+  })
+
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window
+  })
+
+  it('旧文件（含 status: pending）读出的对象没有 status 字段，列表照常返回', async () => {
+    const files = await loadKnowledgeFilesFromLocal()
+    expect(files).toHaveLength(2)
+    const legacy = files.find((f) => f.name === 'legacy')!
+    expect('status' in legacy).toBe(false)
+    expect(legacy.content).toContain('旧正文')
+    // 原始快照仍保留旧字段，供保存时惰性清理
+    expect(legacy.rawFrontmatter.status).toBe('pending')
+    expect(legacy.category).toBe('')
+    const fresh = files.find((f) => f.name === 'fresh')!
+    expect(fresh.category).toBe('entities')
+    expect(fresh.filepath).toBe('entities/fresh')
+  })
+})
+
+describe('generateFlowJson（P2-13）：flow.json 与 WORKFLOW.md 同一份元信息', () => {
+  it('写入 id/name/description/inputs/outputs/customFields，已有 id 原样沿用', () => {
+    const workflow = {
+      id: 'wf-1',
+      name: 'demo',
+      description: '旧流程',
+      inputs: ['输入A'],
+      outputs: ['输出B'],
+      customFields: [{ key: 'k', label: '自定义' }],
+    }
+    const flow = JSON.parse(generateFlowJson(workflow, [], []))
+    expect(flow).toMatchObject({
+      id: 'wf-1',
+      name: 'demo',
+      description: '旧流程',
+      inputs: ['输入A'],
+      outputs: ['输出B'],
+      customFields: [{ key: 'k', label: '自定义' }],
+    })
+    expect(flow.nodes).toEqual([])
+    expect(flow.edges).toEqual([])
+  })
+
+  it('缺 id 时现场生成并回写到 workflow 对象（md 与 json 用同一个 id）', () => {
+    const workflow: Record<string, any> = { name: 'demo' }
+    const flow = JSON.parse(generateFlowJson(workflow, [], []))
+    expect(flow.id).toMatch(/^wf-\d+$/)
+    expect(workflow.id).toBe(flow.id)
+  })
+
+  it('业务节点仍然只存引用路径，不存正文', () => {
+    const flow = JSON.parse(generateFlowJson(
+      { id: 'wf-2', name: 'demo' },
+      [{ id: 'n1', type: 'business', position: { x: 0, y: 0 }, data: { nodeDefName: 'node-a', content: '正文' } }],
+      [],
+    ))
+    expect(flow.nodes[0].data.content).toBeUndefined()
+    expect(flow.nodes[0].data.nodeRefPath).toBe('nodes/node-a.md')
+  })
+})
+
+describe('loadSkillResources（P1-A）：非文本资源不读成字符串，判定只由主进程做', () => {
+  it('只加载主进程判定为文本的文件，并回报被跳过的非文本文件', async () => {
+    const loaded: string[] = []
+    ;(globalThis as unknown as { window: unknown }).window = {
+      electronAPI: {
+        // 文本判定在主进程（isSnapshotTextFile）完成：png/pdf 与 GBK 的 .md 都在 nonTextFiles 里
+        listSkillResources: async () => ({
+          success: true,
+          files: ['run.mjs', 'logo.png', 'manual.pdf', 'notes.md', 'gbk.md'],
+          textFiles: ['run.mjs', 'notes.md'],
+          nonTextFiles: ['logo.png', 'manual.pdf', 'gbk.md'],
+        }),
+        loadSkillResource: async (_skill: string, _type: string, fileName: string) => {
+          loaded.push(fileName)
+          return { success: true, content: `# ${fileName}` }
+        },
+      },
+    }
+    // 延迟导入：模块加载时会读 window（isElectron 是运行时判断，这里其实直接可用）
+    const { loadSkillResourcesDetailed } = await import('./storage')
+    const result = await loadSkillResourcesDetailed('s1', 'scripts')
+    expect(result.files.map((r: any) => r.name)).toEqual(['run.mjs', 'notes.md'])
+    expect(result.skipped).toEqual(['logo.png', 'manual.pdf', 'gbk.md'])
+    expect(loaded).toEqual(['run.mjs', 'notes.md'])
+    delete (globalThis as unknown as { window?: unknown }).window
+  })
+
+  it('主进程没给文本判定结果时一个都不加载（绝不让非文本文件进草稿）', async () => {
+    const loaded: string[] = []
+    ;(globalThis as unknown as { window: unknown }).window = {
+      // 旧版主进程只返回 files：渲染进程无法自己判内容，只能拒绝加载
+      electronAPI: {
+        listSkillResources: async () => ({ success: true, files: ['logo.png', 'notes.md'] }),
+        loadSkillResource: async (_skill: string, _type: string, fileName: string) => {
+          loaded.push(fileName)
+          return { success: true, content: `# ${fileName}` }
+        },
+      },
+    }
+    const { loadSkillResourcesDetailed } = await import('./storage')
+    const result = await loadSkillResourcesDetailed('s1', 'scripts')
+    expect(result.files).toEqual([])
+    expect(result.skipped).toEqual(['logo.png', 'notes.md'])
+    expect(loaded).toEqual([])
+    delete (globalThis as unknown as { window?: unknown }).window
   })
 })
