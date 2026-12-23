@@ -112,15 +112,15 @@ Ocean 管理 7 类 Agent 资产，每种均支持完整的增删改查、Markdow
 
 | 资产 | 存储位置 | 说明 |
 |------|----------|------|
-| 智能体 | `.claude/agents/` 或 `.pi/agents/` | 定义 Agent 配置，支持模型选择、角色指令、图标自定义 |
-| 技能 | `.claude/skills/` 或 `.pi/skills/` | 以目录结构打包复杂技能，包含 SKILL.md、脚本、参考文档和示例 |
-| 知识 | `.knowledges/` | 管理业务知识，支持标签、分类、知识域、WikiLink 引用和可视化知识图谱 |
-| 节点 | `.nodes/` | 定义可复用的工作流构建块 |
-| 资源 | `.resources/` | 管理参考资源文件 |
-| 工作流 | `.workflows/` | 工作流定义、局部节点、实例与产物 |
-| 任务 | `.tasks/` | 任务库：任务、上下文与处理时间线 |
+| 智能体 | `.ocean/agents/` | 定义 Agent 配置，支持模型选择、角色指令、图标自定义；含 `pi` / `claude` / `codex` YAML 分块 |
+| 技能 | `.ocean/skills/` | 以目录结构打包复杂技能，包含 SKILL.md、脚本、参考文档和示例 |
+| 知识 | `.ocean/knowledges/` | 管理业务知识，支持标签、分类、知识域、WikiLink 引用和可视化知识图谱 |
+| 节点 | `.ocean/nodes/` | 定义可复用的工作流构建块 |
+| 资源 | `.ocean/resources/` | 管理参考资源文件 |
+| 工作流 | `.ocean/workflows/` | 工作流定义、局部节点、实例与产物 |
+| 任务 | `.ocean/tasks/` | 任务库：任务、上下文与处理时间线 |
 
-智能体和技能从可切换的资产来源加载（设置 > 来源，`.claude/` 或 `.pi/`）；其余资产存储在项目级共享目录中；`.ocean/` 存放项目级配置。
+所有资产统一存放在 `.ocean/`。可切换的资产来源（设置 > 来源：`claude`、`pi` 或 `codex`）决定读写 agent YAML 的哪一侧配置块，不改变资产目录。
 
 ## 功能特性
 
@@ -316,30 +316,30 @@ Ocean/
 
 ```
 your-project/
-├── .claude/  (或 .pi/)          # 资产来源根目录（可在设置中切换）
-│   ├── agents/                  # 智能体定义 (*.md)
-│   └── skills/                  # 技能包（每个技能一个目录）
-├── .knowledges/                 # 知识条目 (*.md)，与其余五类资产共用 .ocean/.git 审核托管
-├── .nodes/                      # 节点定义 (*.md) -- 共享
-├── .resources/                  # 资源文件 (*.md) -- 共享
-├── .workflows/                  # 工作流定义 -- 共享
-│   └── workflow-name/
-│       ├── WORKFLOW.md          # 生成的工作流文档
-│       ├── meta-data/
-│       │   └── flow.json        # 图结构数据（节点与边）
-│       ├── nodes/               # 局部节点（local 类型）
-│       └── instance/            # 实例（每个实例一个目录）
-│           └── {instance-id}/
-│               ├── instance.md  # 工作流文档快照
-│               ├── status.json  # 执行状态（权威状态源）
-│               ├── process.md   # 人类可读的执行轨迹
-│               ├── context.md   # 暂存上下文
-│               ├── trace/
-│               │   └── trace.jsonl   # 结构化追踪日志
-│               └── artifacts/
-│                   └── {node}/{invoke}/v{N}/detail.md   # 版本化产物
-├── .tasks/                      # 任务库
-└── .ocean/                      # 项目级配置（资产来源、通用设置）
+├── .ocean/                      # 全部资产（通过 .ocean/.git 审核与版本化）
+│   ├── agents/                  # 智能体定义 (*.md；含 pi/claude/codex YAML 分块)
+│   ├── skills/                  # 技能包（每个技能一个目录）
+│   ├── knowledges/              # 知识条目 (*.md)
+│   ├── nodes/                   # 节点定义 (*.md)
+│   ├── resources/               # 资源文件 (*.md)
+│   ├── workflows/               # 工作流定义
+│   │   └── workflow-name/
+│   │       ├── WORKFLOW.md      # 生成的工作流文档
+│   │       ├── meta-data/
+│   │       │   └── flow.json    # 图结构数据（节点与边）
+│   │       ├── nodes/           # 局部节点（local 类型）
+│   │       └── instance/        # 实例（每个实例一个目录）
+│   │           └── {instance-id}/
+│   │               ├── instance.md  # 工作流文档快照
+│   │               ├── status.json  # 执行状态（权威状态源）
+│   │               ├── process.md   # 人类可读的执行轨迹
+│   │               ├── context.md   # 暂存上下文
+│   │               ├── trace/
+│   │               │   └── trace.jsonl   # 结构化追踪日志
+│   │               └── artifacts/
+│   │                   └── {node}/{invoke}/v{N}/detail.md   # 版本化产物
+│   ├── tasks/                   # 任务库
+│   └── asset-root.json          # 来源选择：claude | pi | codex
 ```
 
 每个资产都是标准的 Markdown 文件，支持可选的 YAML Frontmatter 元数据。这意味着你可以用 Git 对资产进行版本控制，也可以用任何文本编辑器直接编辑。

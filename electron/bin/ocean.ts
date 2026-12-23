@@ -619,18 +619,18 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
   update <name>                更新智能体
   delete <name>                删除智能体
 
-说明：同一份 md 文件同时承载两侧配置，展示哪些字段取决于当前资产来源
-      （ocean config asset-root）。pi 侧只看 pi 块，claude 侧只看 claude 块，
-      扁平存量文件在 claude 侧不展示专有字段——写入与读取保持对称。
+说明：同一份 md 文件同时承载 pi / claude / codex 三侧配置，展示哪些字段取决于当前资产来源
+      （ocean config asset-root）。pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块；
+      扁平存量文件在 pi/codex 侧展示专有字段，claude 侧不展示——写入与读取保持对称。
 
 常用 flag:
   --description <text>         智能体描述
-  --model <model>              模型名称
-  --color <color>              颜色标识
-  --tools <tools>              工具列表
-  --system-prompt-mode <mode>  系统提示模式
-  --inherit-project-context    继承项目上下文
-  --inherit-skills             继承技能
+  --model <model>              模型名称（pi 为 provider/model，codex 为直接模型名，claude 为 haiku/sonnet/opus）
+  --color <color>              颜色标识（仅 pi/claude）
+  --tools <tools>              工具列表（仅 pi/claude）
+  --system-prompt-mode <mode>  系统提示模式（仅 pi/claude）
+  --inherit-project-context    继承项目上下文（仅 pi/claude）
+  --inherit-skills             继承技能（仅 pi/claude）
   --content "文本"             短内容直接传
   --content-file <path>         长内容指向文件
   stdin                        管道输入（三选一）
@@ -939,7 +939,7 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
 用法: ocean config <subcommand>
 
 子命令:
-  asset-root                   查询当前资产来源（pi 或 claude）`)
+  asset-root                   查询当前资产来源（pi、claude 或 codex）`)
       break
     default:
       out(`未知命名空间: ${namespace}
@@ -1796,6 +1796,23 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
 
 function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
   const cmd = args.subcommand
+  const side = agentCrud.currentSide(root)
+  const assertCodexAgentFlags = () => {
+    if (side !== 'codex') return
+    const unsupported = [
+      'color',
+      'tools',
+      'system-prompt-mode',
+      'inherit-project-context',
+      'inherit-skills',
+    ].filter((key) => args.flags[key] !== undefined)
+    if (unsupported.length > 0) {
+      throw new Error(
+        `codex 来源不支持 ${unsupported.map((key) => `--${key}`).join(', ')}；` +
+          'codex agent 仅支持 --model 与正文（正文对应 developer_instructions）',
+      )
+    }
+  }
   switch (cmd) {
     case 'list':
       if (args.flags.json) printJson(agentCrud.list(root))
@@ -1853,6 +1870,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     }
     case 'create': {
+      assertCodexAgentFlags()
       const name = args.positional[0]
       const content = readContent(args.flags)
       const res = agentCrud.create(root, name, content, {
@@ -1868,6 +1886,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     }
     case 'update': {
+      assertCodexAgentFlags()
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean agent update')
       const res = agentCrud.update(root, name, content, {

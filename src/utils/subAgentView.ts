@@ -1,9 +1,21 @@
 import { Document } from 'yaml'
+import type { AssetRoot } from '../types'
 
-export type Side = 'pi' | 'claude'
+export type Side = 'pi' | 'claude' | 'codex'
 
 const SHARED_KEYS = ['name', 'description'] as const
-const SIDE_KEYS = ['pi', 'claude'] as const
+// 顺序决定序列化时的来源块顺序；codex 追加在末尾，避免重排既有 pi/claude 块。
+const SIDE_KEYS = ['pi', 'claude', 'codex'] as const
+
+export const assetRootToSide = (root: AssetRoot): Side => {
+  if (root === 'pi') return 'pi'
+  if (root === 'codex') return 'codex'
+  return 'claude'
+}
+
+// pi 与 codex 共享「自由模型输入、无默认 model/color、扁平存量视为本侧」的编辑体验；
+// 注意 codex 的字段白名单更窄（只写 model），由 electron/core/agent.ts 负责收窄。
+export const isPiLikeSide = (side: Side): boolean => side !== 'claude'
 
 export interface ComposedAgentView {
   shared: Record<string, unknown>
@@ -37,7 +49,7 @@ export function composeAgentView(
   }
 
   const own: Record<string, unknown> = {}
-  if (side === 'pi') {
+  if (isPiLikeSide(side)) {
     for (const [key, value] of Object.entries(metadata)) {
       if (!(SHARED_KEYS as readonly string[]).includes(key)) own[key] = value
     }
@@ -78,7 +90,7 @@ export function buildSubAgentMarkdown(
     }
     yamlDoc.set('name', edited.name)
     yamlDoc.set('description', edited.description)
-    if (side === 'pi') {
+    if (isPiLikeSide(side)) {
       for (const [key, value] of Object.entries(edited.own)) {
         yamlDoc.set(key, value)
       }
@@ -98,28 +110,27 @@ export function generateSubAgentMarkdown(
   edited: { name: string; description: string; model: string; color: string },
   rawFrontmatter: Record<string, any> | undefined,
   content: string,
-  isPi: boolean,
+  side: Side,
 ): string {
-  const side: Side = isPi ? 'pi' : 'claude'
-  // model 是展示用元信息，没有「默认模型」：空值不写，也不拿 haiku 兜底（pi 侧 haiku 无意义）。
+  // model 是展示用元信息，没有「默认模型」：空值不写，也不拿 haiku 兜底（pi/codex 侧 haiku 无意义）。
   // 空值 = 不写入 → 嵌套基座里已有的 model 原样保留（update 不覆盖），新建则整段不出现 model 键。
   const model = typeof edited.model === 'string' ? edited.model.trim() : ''
   const own: Record<string, unknown> = {}
   if (model) own.model = model
 
-  if (side === 'pi') {
-    // pi 不主动添加 color，仅在基座已有 color 时跟随编辑（扁平顶层或嵌套 pi 块皆可）
-    const piBlock = rawFrontmatter?.pi
-    const hasPiColor =
-      (piBlock && typeof piBlock === 'object' && !Array.isArray(piBlock) && 'color' in piBlock) ||
+  if (isPiLikeSide(side)) {
+    // pi/codex 不主动添加 color，仅在基座已有 color 时跟随编辑（扁平顶层或对应嵌套块皆可）
+    const sideBlock = rawFrontmatter?.[side]
+    const hasSideColor =
+      (sideBlock && typeof sideBlock === 'object' && !Array.isArray(sideBlock) && 'color' in sideBlock) ||
       (rawFrontmatter != null && 'color' in rawFrontmatter)
-    if (hasPiColor) own.color = edited.color
+    if (hasSideColor) own.color = edited.color
   } else {
     own.color = edited.color || 'blue'
   }
 
   // 新建 agent（无原始 frontmatter）时预置嵌套基座：空基座会被 isNestedDoc 判为扁平，
-  // 而扁平分支只在 pi 侧写专有字段，导致 claude 侧新建时 model/color 丢失。
+  // 而扁平分支只在 pi-like 侧写专有字段，导致 claude 侧新建时 model/color 丢失。
   // 预置 [side] 块使新建一律生成嵌套格式，与 core 侧 create 行为一致。
   const isNew = !rawFrontmatter || Object.keys(rawFrontmatter).length === 0
   const base: Record<string, any> = isNew

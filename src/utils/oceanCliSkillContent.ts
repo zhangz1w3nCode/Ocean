@@ -167,13 +167,13 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 ### 智能体管理
 
-智能体存于 \`.ocean/agents/<name>.md\`（同一份 md 承载两侧配置，读到哪些字段取决于 \`ocean config asset-root\`：pi 侧只看 pi 块，claude 侧只看 claude 块）。
+智能体存于 \`.ocean/agents/<name>.md\`（同一份 md 承载 pi / claude / codex 三侧配置，读到哪些字段取决于 \`ocean config asset-root\`：pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块）。
 
 | 命令 | 作用 |
 |------|------|
 | \`ocean agent list\` | 列出所有智能体 |
 | \`ocean agent read <name>\` | 读取智能体（公共 \`name\`/\`description\`/正文 + 当前来源侧专有字段） |
-| \`ocean agent create <name>\` | 创建智能体；\`--model\` 两侧不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（没有默认模型）；\`--system-prompt-mode\` 缺省 \`inherit\`，另有 \`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` |
+| \`ocean agent create <name>\` | 创建智能体；\`--model\` 按来源不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（provider/model 形式），codex 侧同样无默认且直接写模型名称。\`--system-prompt-mode\`/\`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` 仅适用于 pi/claude；codex 只接受 \`--model\` 与正文 |
 | \`ocean agent update <name>\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述，\`--model\` 传空值同样不覆盖原模型 |
 | \`ocean agent delete <name>\` | 删除智能体文件 |
 
@@ -219,7 +219,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 | 命令 | 作用 |
 |------|------|
-| \`ocean config asset-root\` | 查询当前资产来源（pi 或 claude） |
+| \`ocean config asset-root\` | 查询当前资产来源（pi、claude 或 codex） |
 
 ## Agent 自循环
 

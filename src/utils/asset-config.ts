@@ -10,5 +10,9 @@ export const updateCachedAssetRoot = (root: AssetRoot): void => {
 
 export const getAssetRoot = (): AssetRoot => cachedAssetRoot
 
-// 获取资产根目录名（.claude 或 .pi）
-export const getAssetDirName = (): string => (cachedAssetRoot === 'pi' ? '.pi' : '.claude')
+// 获取资产来源对应的目录名（.claude / .pi / .codex）
+export const getAssetDirName = (): string => {
+  if (cachedAssetRoot === 'pi') return '.pi'
+  if (cachedAssetRoot === 'codex') return '.codex'
+  return '.claude'
+}

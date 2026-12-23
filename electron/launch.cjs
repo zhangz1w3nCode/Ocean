@@ -1370,6 +1370,9 @@ ipcMain.handle('save-knowledge-graph-config', (_, config) => {
   }
 })
 
+const ASSET_ROOT_VALUES = new Set(['claude', 'pi', 'codex'])
+const normalizeAssetRoot = (value) => (ASSET_ROOT_VALUES.has(value) ? value : 'claude')
+
 // 加载资产加载来源（项目级）
 ipcMain.handle('load-asset-root', () => {
   try {
@@ -1382,7 +1385,7 @@ ipcMain.handle('load-asset-root', () => {
     }
     const content = fs.readFileSync(configPath, 'utf-8')
     const config = JSON.parse(content)
-    return { success: true, assetRoot: config.assetRoot || 'claude' }
+    return { success: true, assetRoot: normalizeAssetRoot(config.assetRoot) }
   } catch (error) {
     console.error('加载资产加载来源失败:', error)
     return { success: true, assetRoot: 'claude' }
@@ -1394,6 +1397,9 @@ ipcMain.handle('save-asset-root', (_, assetRoot) => {
   try {
     if (!currentProjectPath) {
       return { success: false, error: '未设置项目路径' }
+    }
+    if (!ASSET_ROOT_VALUES.has(assetRoot)) {
+      return { success: false, error: `无效的资产来源: ${assetRoot}` }
     }
     const oceanDir = path.join(currentProjectPath, '.ocean')
     if (!fs.existsSync(oceanDir)) {

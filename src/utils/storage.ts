@@ -4,7 +4,7 @@ import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig,
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
-import { composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
+import { assetRootToSide, composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
@@ -1793,7 +1793,7 @@ export const saveAgentFilesToLocal = async (agents: any[]): Promise<boolean> => 
 
     // 实时读取资产来源（不依赖缓存），保证序列化格式与当前项目配置一致
     const freshRoot = await window.electronAPI!.loadAssetRoot()
-    const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
+    const side = assetRootToSide(freshRoot.success ? freshRoot.assetRoot : 'claude')
 
     // 保存每个智能体的 Markdown 文件
     let allSuccess = true
@@ -1805,7 +1805,7 @@ export const saveAgentFilesToLocal = async (agents: any[]): Promise<boolean> => 
         model: agent.model ?? '',
         color: agent.color || 'blue',
       }
-      const mdContent = generateSubAgentMarkdown(metadata, agent.rawFrontmatter, agent.content || '', isPi)
+      const mdContent = generateSubAgentMarkdown(metadata, agent.rawFrontmatter, agent.content || '', side)
 
       const saveResult = await window.electronAPI!.saveAgentFile(agent.name, mdContent)
       if (!saveResult.success) {
@@ -1842,8 +1842,7 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
     if (result.success && result.files) {
       const agents: any[] = []
       const freshRoot = await window.electronAPI!.loadAssetRoot()
-      const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
-      const side: Side = isPi ? 'pi' : 'claude'
+      const side: Side = assetRootToSide(freshRoot.success ? freshRoot.assetRoot : 'claude')
 
       for (const fileName of result.files) {
         const agentName = fileName.replace(/\.md$/, '')
@@ -4179,7 +4178,7 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<AssetSaveO
 
   try {
     const freshRoot = await window.electronAPI!.loadAssetRoot()
-    const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
+    const side = assetRootToSide(freshRoot.success ? freshRoot.assetRoot : 'claude')
     const metadata = {
       name: agent.name,
       description: agent.description || '',
@@ -4187,7 +4186,7 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<AssetSaveO
       model: agent.model ?? '',
       color: agent.color || 'blue',
     }
-    const mdContent = generateSubAgentMarkdown(metadata, agent.rawFrontmatter, agent.content || '', isPi)
+    const mdContent = generateSubAgentMarkdown(metadata, agent.rawFrontmatter, agent.content || '', side)
     const saveResult = await window.electronAPI!.saveAgentFile(agent.name, mdContent)
     if (!saveResult.success) {
       console.error(`保存智能体文件 ${agent.name} 失败:`, saveResult.error)
@@ -4216,8 +4215,7 @@ export const loadSingleAgentFileFromLocal = async (agentName: string): Promise<a
     if (!contentResult.success || !contentResult.content) return null
     const { metadata, body } = parseSubAgentFrontmatter(contentResult.content)
     const freshRoot = await window.electronAPI!.loadAssetRoot()
-    const isPi = (freshRoot.success ? freshRoot.assetRoot : 'claude') === 'pi'
-    const side: Side = isPi ? 'pi' : 'claude'
+    const side: Side = assetRootToSide(freshRoot.success ? freshRoot.assetRoot : 'claude')
     const view = composeAgentView(metadata, side)
     return {
       id: `agent-${Date.now()}-${Math.random().toString(36).slice(2)}`,

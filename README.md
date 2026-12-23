@@ -112,15 +112,15 @@ Ocean manages 7 types of agent assets, each with full CRUD, Markdown preview, an
 
 | Asset | Storage | Description |
 |-------|---------|-------------|
-| Agents | `.claude/agents/` or `.pi/agents/` | Agent profiles: model selection, role instructions, custom icons |
-| Skills | `.claude/skills/` or `.pi/skills/` | Skill packages with SKILL.md, scripts, references, and examples |
-| Knowledge | `.knowledges/` | Business knowledge: tags, categories, domains, WikiLinks, and a visual graph |
-| Nodes | `.nodes/` | Reusable workflow building blocks |
-| Resources | `.resources/` | Reference resource files |
-| Workflows | `.workflows/` | Workflow definitions, local nodes, instances, and artifacts |
-| Tasks | `.tasks/` | Task library: tasks, contexts, and processing timelines |
+| Agents | `.ocean/agents/` | Agent profiles: model selection, role instructions, custom icons; `pi` / `claude` / `codex` YAML blocks |
+| Skills | `.ocean/skills/` | Skill packages with SKILL.md, scripts, references, and examples |
+| Knowledge | `.ocean/knowledges/` | Business knowledge: tags, categories, domains, WikiLinks, and a visual graph |
+| Nodes | `.ocean/nodes/` | Reusable workflow building blocks |
+| Resources | `.ocean/resources/` | Reference resource files |
+| Workflows | `.ocean/workflows/` | Workflow definitions, local nodes, instances, and artifacts |
+| Tasks | `.ocean/tasks/` | Task library: tasks, contexts, and processing timelines |
 
-Agents and skills are loaded from a switchable asset source (Settings > Source, `.claude/` or `.pi/`); the rest live in project-level shared directories; `.ocean/` holds project-level configuration.
+All assets live under `.ocean/`. The switchable asset source (Settings > Source: `claude`, `pi`, or `codex`) determines which agent YAML block is read and written; it does not move the asset directories.
 
 ## Features
 
@@ -316,30 +316,30 @@ All data is stored as plain Markdown files (with optional YAML Frontmatter) insi
 
 ```
 your-project/
-├── .claude/  (or .pi/)          # Asset-source root (switchable in Settings)
-│   ├── agents/                  # Agent definitions (*.md)
-│   └── skills/                  # Skill packages (directory per skill)
-├── .knowledges/                 # Knowledge entries (*.md), hosted with the other five asset kinds in .ocean/.git
-├── .nodes/                      # Node definitions (*.md) -- shared
-├── .resources/                  # Resource files (*.md) -- shared
-├── .workflows/                  # Workflow definitions -- shared
-│   └── workflow-name/
-│       ├── WORKFLOW.md          # Generated workflow document
-│       ├── meta-data/
-│       │   └── flow.json        # Graph structure (nodes & edges)
-│       ├── nodes/               # Local nodes (local type)
-│       └── instance/            # Instances (one directory per instance)
-│           └── {instance-id}/
-│               ├── instance.md  # Snapshot of WORKFLOW.md
-│               ├── status.json  # Execution state (authoritative source)
-│               ├── process.md   # Human-readable execution trace
-│               ├── context.md   # Stashed context
-│               ├── trace/
-│               │   └── trace.jsonl   # Structured trace log
-│               └── artifacts/
-│                   └── {node}/{invoke}/v{N}/detail.md   # Versioned artifacts
-├── .tasks/                      # Task library
-└── .ocean/                      # Project-level configuration (asset source, settings)
+├── .ocean/                      # All assets (reviewed and versioned via .ocean/.git)
+│   ├── agents/                  # Agent definitions (*.md; pi/claude/codex YAML blocks)
+│   ├── skills/                  # Skill packages (directory per skill)
+│   ├── knowledges/              # Knowledge entries (*.md)
+│   ├── nodes/                   # Node definitions (*.md)
+│   ├── resources/               # Resource files (*.md)
+│   ├── workflows/               # Workflow definitions
+│   │   └── workflow-name/
+│   │       ├── WORKFLOW.md      # Generated workflow document
+│   │       ├── meta-data/
+│   │       │   └── flow.json    # Graph structure (nodes & edges)
+│   │       ├── nodes/           # Local nodes (local type)
+│   │       └── instance/        # Instances (one directory per instance)
+│   │           └── {instance-id}/
+│   │               ├── instance.md  # Snapshot of WORKFLOW.md
+│   │               ├── status.json  # Execution state (authoritative source)
+│   │               ├── process.md   # Human-readable execution trace
+│   │               ├── context.md   # Stashed context
+│   │               ├── trace/
+│   │               │   └── trace.jsonl   # Structured trace log
+│   │               └── artifacts/
+│   │                   └── {node}/{invoke}/v{N}/detail.md   # Versioned artifacts
+│   ├── tasks/                   # Task library
+│   └── asset-root.json          # Source selection: claude | pi | codex
 ```
 
 Each asset is a standard Markdown file with optional YAML Frontmatter metadata: version it with Git, edit it with any text editor.
