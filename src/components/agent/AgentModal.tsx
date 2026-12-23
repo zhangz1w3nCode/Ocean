@@ -7,6 +7,7 @@ import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
 import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { AgentFile, AssetSaveOutcome } from '../../types'
+import { assetRootToSide, isPiLikeSide } from '../../utils/subAgentView'
 
 interface AgentModalProps {
   isOpen: boolean
@@ -43,10 +44,11 @@ export const AgentModal: FC<AgentModalProps> = ({
   existingNames = [],
 }) => {
   const { addToast } = useToastStore()
-  const isPi = useSettingsStore((state) => state.assetRoot) === 'pi'
+  const side = assetRootToSide(useSettingsStore((state) => state.assetRoot))
+  const piLike = isPiLikeSide(side)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  // pi 侧模型是自由输入框，没有「默认模型」这种东西：不填就是空串，提交时不写 model 字段。
+  // pi/codex 侧模型是自由输入框，没有「默认模型」这种东西：不填就是空串，提交时不写 model 字段。
   // claude 侧仍是三选一单选（默认 haiku），由 modelOptions 决定，不在这里兜底。
   const [model, setModel] = useState<string>('')
   const [color, setColor] = useState<string>('blue')
@@ -86,14 +88,14 @@ export const AgentModal: FC<AgentModalProps> = ({
       if (mode === 'edit' && initialData) {
         setName(initialData.name)
         setDescription(initialData.description || '')
-        setModel(isPi ? (initialData.model ?? '') : (initialData.model || 'haiku'))
+        setModel(piLike ? (initialData.model ?? '') : (initialData.model || 'haiku'))
         setColor(initialData.color || 'blue')
         setContent(initialData.content || '')
       } else {
-        // 创建模式：重置为默认值（pi 侧模型留空，claude 侧预选 haiku）
+        // 创建模式：重置为默认值（pi/codex 侧模型留空，claude 侧预选 haiku）
         setName('')
         setDescription('')
-        setModel(isPi ? '' : 'haiku')
+        setModel(piLike ? '' : 'haiku')
         setColor('blue')
         setContent('')
       }
@@ -104,7 +106,7 @@ export const AgentModal: FC<AgentModalProps> = ({
         initialSnapshot.current = getSnapshot()
       }, 0)
     }
-  }, [isOpen, mode, initialData, isPi])
+  }, [isOpen, mode, initialData, piLike])
 
   const handleSubmit = async () => {
     // 验证智能体名称
@@ -163,7 +165,7 @@ export const AgentModal: FC<AgentModalProps> = ({
 
     setName('')
     setDescription('')
-    setModel(isPi ? '' : 'haiku')
+    setModel(piLike ? '' : 'haiku')
     setColor('blue')
     setContent('')
     setInvalidFields(new Set())
@@ -248,11 +250,11 @@ export const AgentModal: FC<AgentModalProps> = ({
               <Cpu size={16} className="text-macos-text-secondary" />
               模型选择
             </label>
-            {isPi ? (
+            {piLike ? (
               <Input
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder="如 Alibaba/deepseek-v4-flash-0731"
+                placeholder={side === 'codex' ? '如 gpt-5.2-codex' : '如 Alibaba/deepseek-v4-flash-0731'}
               />
             ) : (
             <div className="flex items-center gap-2">
@@ -282,7 +284,7 @@ export const AgentModal: FC<AgentModalProps> = ({
             )}
           </div>
           {/* 颜色选择（仅 Claude 模式） */}
-          {!isPi && (
+          {side === 'claude' && (
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
               <Palette size={16} className="text-macos-text-secondary" />

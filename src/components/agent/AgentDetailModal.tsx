@@ -3,6 +3,7 @@ import { Bot, Edit3, FileText } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { AgentFile } from '../../types'
+import { assetRootToSide, isPiLikeSide } from '../../utils/subAgentView'
 
 interface AgentDetailModalProps {
   isOpen: boolean
@@ -34,7 +35,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
   onEdit,
   agent,
 }) => {
-  const isPi = useSettingsStore((state) => state.assetRoot) === 'pi'
+  const side = assetRootToSide(useSettingsStore((state) => state.assetRoot))
   if (!agent) return null
 
   const colorCfg = colorConfig[agent.color] || colorConfig.blue
@@ -42,9 +43,9 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
   const modelLabel = (agent.model || '').trim()
   const modelCfg = !modelLabel
     ? { label: '未指定模型', color: '#9CA3AF', bgColor: '#F3F4F6' }
-    : isPi
+    : isPiLikeSide(side)
       ? { label: modelLabel, color: '#6B7280', bgColor: '#F3F4F6' }
-      // claude 侧只认识 haiku/sonnet/opus；未知值按原文展示，不硬套成 Haiku
+      // claude 侧只认识 haiku/sonnet/opus；pi/codex 侧直接展示原始模型名
       : modelConfig[modelLabel] || { label: modelLabel, color: '#6B7280', bgColor: '#F3F4F6' }
 
   // 格式化日期

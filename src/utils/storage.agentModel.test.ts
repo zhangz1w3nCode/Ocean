@@ -16,7 +16,7 @@ import {
 
 const files = new Map<string, string>()
 
-function installApi(assetRoot: 'pi' | 'claude'): void {
+function installApi(assetRoot: 'pi' | 'claude' | 'codex'): void {
   const api: Record<string, unknown> = {
     loadAssetRoot: async () => ({ success: true, assetRoot }),
     saveAgentFile: async (name: string, content: string) => {
@@ -126,5 +126,119 @@ describe('claude 侧智能体：写入侧也没有 haiku 默认值', () => {
     installApi('claude')
     await saveSingleAgentFileToLocal(agent('haiku'))
     expect(fmOf('no-model-agent').claude.model).toBe('haiku')
+  })
+})
+
+describe('codex 侧智能体：直接模型名、无默认 model/color', () => {
+  it('create 传直接模型名 → codex 块原样写入，且不写 color', async () => {
+    installApi('codex')
+    await saveSingleAgentFileToLocal(agent('gpt-5.2-codex'))
+
+    const fm = fmOf('no-model-agent')
+    expect(fm.codex).toBeDefined()
+    expect(fm.codex.model).toBe('gpt-5.2-codex')
+    expect(fm.codex.color).toBeUndefined()
+    expect(fm.pi).toBeUndefined()
+    expect(fm.claude).toBeUndefined()
+
+    // YAML 不写 color，但 Ocean 展示层仍回退到 blue（与 pi 一致）
+    const loaded = await loadSingleAgentFileFromLocal('no-model-agent')
+    expect(loaded?.color).toBe('blue')
+  })
+
+  it('create 传空模型 → codex 块没有 model 键，也不出现 haiku', async () => {
+    installApi('codex')
+    await saveSingleAgentFileToLocal(agent(''))
+
+    const fm = fmOf('no-model-agent')
+    expect(fm.codex).toBeDefined()
+    expect(Object.prototype.hasOwnProperty.call(fm.codex, 'model')).toBe(false)
+    expect(files.get('no-model-agent')).not.toContain('haiku')
+  })
+
+  it('update 不填模型 → 保留 codex 块已有模型', async () => {
+    installApi('codex')
+    await saveSingleAgentFileToLocal(agent('gpt-5.1-codex'))
+    const loaded = await loadSingleAgentFileFromLocal('no-model-agent')
+    expect(loaded?.model).toBe('gpt-5.1-codex')
+
+    const res = await saveSingleAgentFileToLocal({ ...loaded, model: '', content: '改过' })
+    expect(res.success).toBe(true)
+    expect(fmOf('no-model-agent').codex.model).toBe('gpt-5.1-codex')
+  })
+
+  it('读取 codex 块：只取 codex 侧字段', async () => {
+    installApi('codex')
+    files.set('no-model-agent', [
+      '---',
+      'name: no-model-agent',
+      'description: d',
+      'pi:',
+      '  model: Alibaba/old',
+      'claude:',
+      '  model: sonnet',
+      'codex:',
+      '  model: gpt-5.2-codex',
+      '  fallbackModels:',
+      '    - gpt-5.1-codex',
+      '---',
+      '',
+      '正文',
+      '',
+    ].join('\n'))
+
+    const single = await loadSingleAgentFileFromLocal('no-model-agent')
+    expect(single?.model).toBe('gpt-5.2-codex')
+
+    const all = await loadAgentFilesFromLocal()
+    expect(all[0].model).toBe('gpt-5.2-codex')
+  })
+
+  it('codex 存量 color 不被 GUI 保存改写', async () => {
+    installApi('codex')
+    files.set('no-model-agent', [
+      '---',
+      'name: no-model-agent',
+      'description: d',
+      'codex:',
+      '  model: gpt-5.1-codex',
+      '  color: green',
+      '---',
+      '',
+      '正文',
+      '',
+    ].join('\n'))
+
+    const loaded = await loadSingleAgentFileFromLocal('no-model-agent')
+    await saveSingleAgentFileToLocal({ ...loaded, model: 'gpt-5.2-codex', color: 'red' })
+
+    const fm = fmOf('no-model-agent')
+    expect(fm.codex.model).toBe('gpt-5.2-codex')
+    expect(fm.codex.color).toBe('green')
+  })
+
+  it('混合顶层 color 且无 codex 块时，GUI 保存不生成 codex.color', async () => {
+    installApi('codex')
+    files.set('no-model-agent', [
+      '---',
+      'name: no-model-agent',
+      'description: d',
+      'color: purple',
+      'pi:',
+      '  model: Alibaba/old',
+      'claude:',
+      '  model: sonnet',
+      '---',
+      '',
+      '正文',
+      '',
+    ].join('\n'))
+
+    const loaded = await loadSingleAgentFileFromLocal('no-model-agent')
+    await saveSingleAgentFileToLocal({ ...loaded, model: 'gpt-5.2-codex', color: 'red' })
+
+    const fm = fmOf('no-model-agent')
+    expect(fm.codex).toEqual({ model: 'gpt-5.2-codex' })
+    expect(fm.color).toBe('purple')
   })
 })

@@ -26,8 +26,8 @@ export interface KnowledgeGraphConfig {
   chargeStrength: number     // 节点互斥力 (0-200)
 }
 
-// 资产加载来源（加载根目录）
-export type AssetRoot = 'claude' | 'pi'
+// 资产来源：决定 agent frontmatter 读取/写入哪一侧块（pi / claude / codex）
+export type AssetRoot = 'claude' | 'pi' | 'codex'
 
 // 应用配置
 export interface AppConfig {
@@ -36,7 +36,7 @@ export interface AppConfig {
   maxRecentProjects: number     // 最大最近项目数
   sidebarNavOrder?: string[]    // 侧边栏导航项顺序（存储 PageType 的 id）
   knowledgeGraphConfig?: KnowledgeGraphConfig  // 知识图谱配置
-  assetRoot?: AssetRoot          // 资产加载来源（claude=加载 .claude/，pi=加载 .pi/）
+  assetRoot?: AssetRoot          // 资产来源（决定 agent YAML 的 pi/claude/codex 分块）
   sidebarCollapsed?: boolean     // 侧边栏是否折叠隐藏
 }
 
@@ -188,7 +188,7 @@ export interface ReferenceItem {
   id: string
   name: string
   category: ReferenceCategory
-  path: string  // 相对路径，如 ".claude/agents/智能体名.md"、".pi/agents/智能体名.md" 或 "agents/"
+  path: string  // 相对路径，如 "agents/智能体名.md" 或 "nodes/节点名.md"
   description?: string
   isLibrary?: boolean  // 是否引用整个库
 }

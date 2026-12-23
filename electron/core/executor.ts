@@ -550,7 +550,7 @@ export function resolveRoot(explicit?: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// resolve_asset_dir — read .ocean/asset-root.json, return '.pi' or '.claude'
+// resolve_asset_dir — read .ocean/asset-root.json, return '.pi' / '.claude' / '.codex'
 // ---------------------------------------------------------------------------
 
 export function resolveAssetDir(root: string): string {
@@ -560,6 +560,7 @@ export function resolveAssetDir(root: string): string {
       const content = fs.readFileSync(configPath, 'utf-8')
       const config = JSON.parse(content)
       if (config.assetRoot === 'pi') return '.pi'
+      if (config.assetRoot === 'codex') return '.codex'
     }
   } catch {
     // ignore

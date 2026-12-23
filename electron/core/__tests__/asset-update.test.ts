@@ -10,7 +10,7 @@ import * as knowledge from '../knowledge'
 
 let root: string
 
-function setSide(dirRoot: string, side: 'pi' | 'claude') {
+function setSide(dirRoot: string, side: 'pi' | 'claude' | 'codex') {
   fs.mkdirSync(path.join(dirRoot, '.ocean'), { recursive: true })
   fs.writeFileSync(
     path.join(dirRoot, '.ocean', 'asset-root.json'),
@@ -101,6 +101,18 @@ describe('agent.update 正文与描述语义', () => {
     const raw = readRaw('agents', 'a1.md')
     expect(raw).toContain('新正文乙')
     expect(raw).not.toContain('旧正文甲')
+  })
+
+  it('codex 侧 update 直接写模型名到 codex 块', () => {
+    setSide(root, 'codex')
+    agent.create(root, 'a1', '正文', { description: '原描述', model: 'gpt-5.1-codex' })
+    agent.update(root, 'a1', null, { model: 'gpt-5.2-codex' })
+
+    const raw = readRaw('agents', 'a1.md')
+    expect(raw).toContain('codex:')
+    expect(raw).toContain('model: gpt-5.2-codex')
+    expect(raw).not.toContain('claude:')
+    expect(raw).not.toContain('pi:')
   })
 })
 

@@ -11,12 +11,16 @@ export function dir(root: string): string {
   return assetDir(root, 'agents')
 }
 
-type Side = 'pi' | 'claude'
+type Side = 'pi' | 'claude' | 'codex'
 
 const SHARED_KEYS = ['name', 'description'] as const
+const SIDE_KEYS = ['pi', 'claude', 'codex'] as const
 
 export function currentSide(root: string): Side {
-  return resolveAssetDir(root) === '.pi' ? 'pi' : 'claude'
+  const assetDirName = resolveAssetDir(root)
+  if (assetDirName === '.pi') return 'pi'
+  if (assetDirName === '.codex') return 'codex'
+  return 'claude'
 }
 
 export function splitRaw(raw: string): { fm: string | null; body: string } {
@@ -38,7 +42,7 @@ function renderAgentFile(doc: Document, content: string): string {
 }
 
 export function isNestedDoc(obj: Record<string, unknown>): boolean {
-  for (const k of ['pi', 'claude']) {
+  for (const k of SIDE_KEYS) {
     const v = obj[k]
     if (v && typeof v === 'object' && !Array.isArray(v)) return true
   }
@@ -89,7 +93,7 @@ export function readComposed(root: string, name: string): ComposedAgent {
   }
 
   const own: Record<string, unknown> = {}
-  if (currentSide(root) === 'pi') {
+  if (currentSide(root) !== 'claude') {
     for (const [key, value] of Object.entries(obj)) {
       if (!(SHARED_KEYS as readonly string[]).includes(key)) own[key] = value
     }
@@ -116,17 +120,22 @@ export function create(root: string, name: string, content: string, opts?: {
 
   const own: Record<string, unknown> = {}
   // model 是展示用元信息，缺省值按侧区分——以 currentSide(root) 判定，不信任调用方传的是哪一侧：
-  //   pi     —— 自由填写、没有默认模型：有值才写，不给就不出现 model 键（不能把 haiku 写进 pi 侧）
+  //   pi/codex —— 自由填写、没有默认模型：有值才写，不给就不出现 model 键（不能把 haiku 写进 pi-like 侧）
   //   claude —— haiku/sonnet/opus 三选一的真实维度，缺省 haiku（存量智能体与详情徽章都依赖它）
   const model = typeof opts?.model === 'string' ? opts.model.trim() : ''
   if (model) own.model = model
   else if (side === 'claude') own.model = 'haiku'
-  own.systemPromptMode = opts?.systemPromptMode || 'inherit'
-  if (opts?.color) own.color = opts.color
-  else if (side === 'claude') own.color = 'blue'
-  if (opts?.tools) own.tools = opts.tools
-  if (opts?.inheritProjectContext) own.inheritProjectContext = true
-  if (opts?.inheritSkills) own.inheritSkills = true
+  // codex agent role 文件是 Codex 的 TOML config layer，只认识 model /
+  // model_reasoning_effort / approval_policy / sandbox_mode / developer_instructions 等字段；
+  // systemPromptMode、inheritSkills、inheritProjectContext、tools、color 都是 pi/claude 侧字段。
+  if (side !== 'codex') {
+    own.systemPromptMode = opts?.systemPromptMode || 'inherit'
+    if (opts?.color) own.color = opts.color
+    else if (side === 'claude') own.color = 'blue'
+    if (opts?.tools) own.tools = opts.tools
+    if (opts?.inheritProjectContext) own.inheritProjectContext = true
+    if (opts?.inheritSkills) own.inheritSkills = true
+  }
 
   doc.set(side, own)
 
@@ -169,7 +178,7 @@ export function update(root: string, name: string, content: string | null, opts?
 
   if (opts?.description) doc.set('description', opts.description)
 
-  // update 两侧同口径：空串/纯空白视为「未提供」，不覆盖文件里已有的 model（与 description 传空不覆盖一致）。
+  // update 各侧同口径：空串/纯空白视为「未提供」，不覆盖文件里已有的 model（与 description 传空不覆盖一致）。
   // claude 侧的缺省 haiku 只在 create 时给，update 不替用户补写。
   const model = typeof opts?.model === 'string' && opts.model.trim() ? opts.model.trim() : undefined
 
@@ -178,11 +187,13 @@ export function update(root: string, name: string, content: string | null, opts?
       if (value !== undefined) doc.setIn([side, key], value)
     }
     setOwn('model', model)
-    setOwn('color', opts?.color)
-    setOwn('tools', opts?.tools)
-    setOwn('systemPromptMode', opts?.systemPromptMode)
-    setOwn('inheritProjectContext', opts?.inheritProjectContext)
-    setOwn('inheritSkills', opts?.inheritSkills)
+    if (side !== 'codex') {
+      setOwn('color', opts?.color)
+      setOwn('tools', opts?.tools)
+      setOwn('systemPromptMode', opts?.systemPromptMode)
+      setOwn('inheritProjectContext', opts?.inheritProjectContext)
+      setOwn('inheritSkills', opts?.inheritSkills)
+    }
   } else if (side === 'pi') {
     if (model !== undefined) doc.set('model', model)
     if (opts?.color !== undefined) doc.set('color', opts.color)
@@ -192,6 +203,9 @@ export function update(root: string, name: string, content: string | null, opts?
       doc.set('inheritProjectContext', opts.inheritProjectContext)
     }
     if (opts?.inheritSkills !== undefined) doc.set('inheritSkills', opts.inheritSkills)
+  } else if (side === 'codex') {
+    // codex 兼容扁平 pi 存量：只更新 codex 认识的 model，不写 pi 专有字段
+    if (model !== undefined) doc.set('model', model)
   }
 
   return assertSaved(saveAsset(root, {

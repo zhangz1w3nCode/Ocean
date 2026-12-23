@@ -7,7 +7,7 @@ import * as agent from '../agent'
 
 let root: string
 
-function setSide(dirRoot: string, side: 'pi' | 'claude') {
+function setSide(dirRoot: string, side: 'pi' | 'claude' | 'codex') {
   fs.mkdirSync(path.join(dirRoot, '.ocean'), { recursive: true })
   fs.writeFileSync(
     path.join(dirRoot, '.ocean', 'asset-root.json'),
@@ -62,6 +62,41 @@ describe('create', () => {
     expect(raw).toContain('body text')
   })
 
+  it('codex 侧生成嵌套 codex 块，model 直接写模型名，不写 pi/claude 专有字段', () => {
+    setSide(root, 'codex')
+    agent.create(root, 'demo', 'body text', {
+      description: '描述',
+      model: 'gpt-5.2-codex',
+      inheritSkills: true,
+      systemPromptMode: 'replace',
+      tools: 'read, bash',
+      color: 'green',
+    })
+
+    const raw = readAgent(root, 'demo')
+    expect(raw).toContain('codex:')
+    expect(raw).toContain('model: gpt-5.2-codex')
+    expect(raw).not.toContain('pi:')
+    expect(raw).not.toContain('claude:')
+    expect(raw).not.toContain('color:')
+    expect(raw).not.toContain('systemPromptMode')
+    expect(raw).not.toContain('inheritProjectContext')
+    expect(raw).not.toContain('inheritSkills')
+    expect(raw).not.toContain('tools:')
+    expect(raw).toContain('body text')
+  })
+
+  it('codex 侧不传 model：codex 块不出现 model 键（无默认模型）', () => {
+    setSide(root, 'codex')
+    agent.create(root, 'demo', 'body text', { description: '描述' })
+
+    const fm = readFm(root, 'demo')
+    expect(fm.codex).toBeDefined()
+    expect(Object.prototype.hasOwnProperty.call(fm.codex, 'model')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(fm.codex, 'color')).toBe(false)
+    expect(readAgent(root, 'demo')).not.toContain('haiku')
+  })
+
   it('claude 侧生成嵌套 claude 块，model 缺省 haiku 且 color 默认 blue', () => {
     setSide(root, 'claude')
     agent.create(root, 'demo', 'body text', { description: '描述' })
@@ -96,9 +131,9 @@ describe('create', () => {
     expect(readAgent(root, 'demo')).not.toContain('claude:')
   })
 
-  it('缺省值按项目资产来源（currentSide）判定：同一份入参 claude 侧得 haiku、pi 侧无 model', () => {
+  it('缺省值按项目资产来源（currentSide）判定：同一份入参 claude 侧得 haiku、pi/codex 侧无 model', () => {
     // 两个回归点都堵住：曾经两侧统一兜底 haiku（污染 pi），也曾经两侧统一「有值才写」（claude 侧丢模型标识）
-    for (const side of ['pi', 'claude'] as const) {
+    for (const side of ['pi', 'claude', 'codex'] as const) {
       const dirRoot = fs.mkdtempSync(path.join(os.tmpdir(), `ocean-agent-${side}-`))
       setSide(dirRoot, side)
       agent.create(dirRoot, 'demo', 'body text', { description: '描述' })
@@ -120,6 +155,12 @@ describe('create', () => {
     agent.create(claudeRoot, 'demo', 'body', { model: '   ' })
     expect(readFm(claudeRoot, 'demo').claude.model).toBe('haiku')
     fs.rmSync(claudeRoot, { recursive: true, force: true })
+
+    const codexRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-agent-codex-blank-'))
+    setSide(codexRoot, 'codex')
+    agent.create(codexRoot, 'demo', 'body', { model: '   ' })
+    expect(Object.prototype.hasOwnProperty.call(readFm(codexRoot, 'demo').codex, 'model')).toBe(false)
+    fs.rmSync(codexRoot, { recursive: true, force: true })
   })
 
   it('同名文件已存在时抛错', () => {
@@ -144,6 +185,12 @@ describe('update', () => {
     'claude:',
     '  model: sonnet',
     '  tools: Read, Grep',
+    'codex:',
+    '  model: gpt-5.1-codex',
+    '  fallbackModels:',
+    '    - gpt-5.0-codex',
+    '  inheritSkills: true',
+    '  color: purple',
     '---',
     '',
     'old body',
@@ -161,6 +208,8 @@ describe('update', () => {
     expect(raw).toContain('description: 新描述')
     expect(raw).toContain('model: sonnet')
     expect(raw).toContain('tools: Read, Grep')
+    expect(raw).toContain('model: gpt-5.1-codex')
+    expect(raw).toContain('- gpt-5.0-codex')
     expect(raw).toContain('new body')
   })
 
@@ -174,6 +223,23 @@ describe('update', () => {
     expect(raw).toContain('model: opus')
     expect(raw).toContain('model: Alibaba/old')
     expect(raw).toContain('inheritSkills: true')
+    expect(raw).toContain('model: gpt-5.1-codex')
+  })
+
+  it('codex 侧更新只改 codex 块，pi/claude 块与未知字段保留', () => {
+    setSide(root, 'codex')
+    writeAgent(root, 'demo', nestedPi)
+
+    agent.update(root, 'demo', 'body codex', { model: 'gpt-5.2-codex' })
+
+    const fm = readFm(root, 'demo')
+    expect(fm.codex.model).toBe('gpt-5.2-codex')
+    expect(fm.codex.fallbackModels).toEqual(['gpt-5.0-codex'])
+    expect(fm.codex.inheritSkills).toBe(true)
+    expect(fm.codex.color).toBe('purple')
+    expect(fm.pi.model).toBe('Alibaba/old')
+    expect(fm.claude.model).toBe('sonnet')
+    expect(readAgent(root, 'demo')).toContain('body codex')
   })
 
   it('model 传空串/纯空白视为未提供：不覆盖已有值（嵌套与扁平均适用）', () => {
@@ -280,6 +346,30 @@ describe('update', () => {
     expect(raw).not.toContain('model: opus')
     expect(raw).toContain('body2')
   })
+
+  it('扁平存量文件在 codex 侧按 pi-like 更新，仍保持扁平结构', () => {
+    setSide(root, 'codex')
+    writeAgent(root, 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: gpt-5.1-codex',
+      'color: blue',
+      '---',
+      '',
+      'old body',
+      '',
+    ].join('\n'))
+
+    agent.update(root, 'demo', 'new body', { model: 'gpt-5.2-codex' })
+
+    const raw = readAgent(root, 'demo')
+    expect(raw).toContain('model: gpt-5.2-codex')
+    expect(raw).not.toContain('pi:')
+    expect(raw).not.toContain('claude:')
+    expect(raw).not.toContain('codex:')
+    expect(raw).toContain('new body')
+  })
 })
 
 describe('readComposed', () => {
@@ -293,6 +383,10 @@ describe('readComposed', () => {
     'claude:',
     '  model: sonnet',
     '  tools: Read',
+    'codex:',
+    '  model: gpt-5.2-codex',
+    '  fallbackModels:',
+    '    - gpt-5.1-codex',
     '---',
     '',
     'body here',
@@ -321,6 +415,17 @@ describe('readComposed', () => {
     expect(c.own.model).toBe('sonnet')
     expect(c.own.tools).toBe('Read')
     expect(c.own.inheritSkills).toBeUndefined()
+  })
+
+  it('codex 侧只暴露共用字段与 codex 块', () => {
+    setSide(root, 'codex')
+    writeAgent(root, 'demo', nested)
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.nested).toBe(true)
+    expect(c.own.model).toBe('gpt-5.2-codex')
+    expect(c.own.fallbackModels).toEqual(['gpt-5.1-codex'])
+    expect(c.own.tools).toBeUndefined()
   })
 
   it('扁平存量文件在 pi 侧完整暴露专有字段', () => {
@@ -366,6 +471,26 @@ describe('readComposed', () => {
     expect(c.shared.description).toBe('d')
     expect(c.own).toEqual({})
     expect(c.body.trim()).toBe('flat body')
+  })
+
+  it('扁平存量文件在 codex 侧按 pi-like 完整暴露专有字段', () => {
+    setSide(root, 'codex')
+    writeAgent(root, 'demo', [
+      '---',
+      'name: demo',
+      'description: d',
+      'model: gpt-5.2-codex',
+      'color: blue',
+      '---',
+      '',
+      'flat body',
+      '',
+    ].join('\n'))
+
+    const c = agent.readComposed(root, 'demo')
+    expect(c.nested).toBe(false)
+    expect(c.own.model).toBe('gpt-5.2-codex')
+    expect(c.own.color).toBe('blue')
   })
 
   it('无 frontmatter 时 body 为全文', () => {
