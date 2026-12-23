@@ -173,7 +173,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean agent list\` | 列出所有智能体 |
 | \`ocean agent read <name>\` | 读取智能体（公共 \`name\`/\`description\`/正文 + 当前来源侧专有字段） |
-| \`ocean agent create <name>\` | 创建智能体；\`--model\` 按来源不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（provider/model 形式），codex 侧同样无默认且直接写模型名称。\`--system-prompt-mode\`/\`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` 仅适用于 pi/claude；codex 只接受 \`--model\` 与正文 |
+| \`ocean agent create <name>\` | 创建智能体；\`--model\` 按来源不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（provider/model 形式），codex 侧同样无默认且直接写模型名称。\`--system-prompt-mode\`/\`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` 仅适用于 pi/claude；codex 支持 \`--description\`、\`--model\` 与正文 |
 | \`ocean agent update <name>\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述，\`--model\` 传空值同样不覆盖原模型 |
 | \`ocean agent delete <name>\` | 删除智能体文件 |
 

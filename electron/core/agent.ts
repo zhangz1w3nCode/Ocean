@@ -178,7 +178,7 @@ export function update(root: string, name: string, content: string | null, opts?
 
   if (opts?.description) doc.set('description', opts.description)
 
-  // update 两侧同口径：空串/纯空白视为「未提供」，不覆盖文件里已有的 model（与 description 传空不覆盖一致）。
+  // update 各侧同口径：空串/纯空白视为「未提供」，不覆盖文件里已有的 model（与 description 传空不覆盖一致）。
   // claude 侧的缺省 haiku 只在 create 时给，update 不替用户补写。
   const model = typeof opts?.model === 'string' && opts.model.trim() ? opts.model.trim() : undefined
 

@@ -1743,7 +1743,7 @@ export const loadResourceFilesFromLocal = async (): Promise<any[]> => {
 // ===== 智能体文件存储方法 =====
 const AGENT_FILES_KEY = 'flow-editor-agent-files'
 
-// 解析 sub-agent frontmatter（支持 Claude Code 和 Pi 两种格式）
+// 解析 sub-agent frontmatter（支持 pi / claude / codex 三种来源侧格式）
 const parseSubAgentFrontmatter = (content: string): { metadata: Record<string, any>; body: string } => {
   const frontmatterRegex = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/
   const match = content.match(frontmatterRegex)

@@ -64,7 +64,7 @@ flowchart TB
     agent["Agent"]
     gui["Electron desktop / local web"]
     cli["ocean CLI<br/>--json on every command"]
-    assets[("One shared set of Markdown assets<br/>.claude/ or .pi/ · .knowledges/ · .nodes/<br/>.resources/ · .workflows/ · .tasks/")]
+    assets[("One shared set of Markdown assets<br/>.ocean/agents · .ocean/skills · .ocean/knowledges<br/>.ocean/nodes · .ocean/resources · .ocean/workflows · .ocean/tasks")]
     human --> gui
     agent --> cli
     gui --> assets
@@ -316,7 +316,7 @@ All data is stored as plain Markdown files (with optional YAML Frontmatter) insi
 
 ```
 your-project/
-├── .ocean/                      # All assets (reviewed and versioned via .ocean/.git)
+├── .ocean/                      # Asset root (six review-managed kinds use .ocean/.git)
 │   ├── agents/                  # Agent definitions (*.md; pi/claude/codex YAML blocks)
 │   ├── skills/                  # Skill packages (directory per skill)
 │   ├── knowledges/              # Knowledge entries (*.md)
@@ -341,6 +341,8 @@ your-project/
 │   ├── tasks/                   # Task library
 │   └── asset-root.json          # Source selection: claude | pi | codex
 ```
+
+The six review-managed kinds are `agents`, `skills`, `knowledges`, `nodes`, `resources`, and `workflows`. `tasks/` and `codebases/` are runtime directories, and `asset-root.json` is project configuration; they are not part of the review-managed set.
 
 Each asset is a standard Markdown file with optional YAML Frontmatter metadata: version it with Git, edit it with any text editor.
 

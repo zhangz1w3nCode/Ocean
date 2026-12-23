@@ -188,7 +188,7 @@ export interface ReferenceItem {
   id: string
   name: string
   category: ReferenceCategory
-  path: string  // 相对路径，如 ".claude/agents/智能体名.md"、".pi/agents/智能体名.md" 或 "agents/"
+  path: string  // 相对路径，如 "agents/智能体名.md" 或 "nodes/节点名.md"
   description?: string
   isLibrary?: boolean  // 是否引用整个库
 }

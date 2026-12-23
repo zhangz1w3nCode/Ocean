@@ -190,6 +190,7 @@ describe('update', () => {
     '  fallbackModels:',
     '    - gpt-5.0-codex',
     '  inheritSkills: true',
+    '  color: purple',
     '---',
     '',
     'old body',
@@ -235,6 +236,7 @@ describe('update', () => {
     expect(fm.codex.model).toBe('gpt-5.2-codex')
     expect(fm.codex.fallbackModels).toEqual(['gpt-5.0-codex'])
     expect(fm.codex.inheritSkills).toBe(true)
+    expect(fm.codex.color).toBe('purple')
     expect(fm.pi.model).toBe('Alibaba/old')
     expect(fm.claude.model).toBe('sonnet')
     expect(readAgent(root, 'demo')).toContain('body codex')

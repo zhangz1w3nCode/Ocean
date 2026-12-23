@@ -193,4 +193,52 @@ describe('codex 侧智能体：直接模型名、无默认 model/color', () => {
     const all = await loadAgentFilesFromLocal()
     expect(all[0].model).toBe('gpt-5.2-codex')
   })
+
+  it('codex 存量 color 不被 GUI 保存改写', async () => {
+    installApi('codex')
+    files.set('no-model-agent', [
+      '---',
+      'name: no-model-agent',
+      'description: d',
+      'codex:',
+      '  model: gpt-5.1-codex',
+      '  color: green',
+      '---',
+      '',
+      '正文',
+      '',
+    ].join('\n'))
+
+    const loaded = await loadSingleAgentFileFromLocal('no-model-agent')
+    await saveSingleAgentFileToLocal({ ...loaded, model: 'gpt-5.2-codex', color: 'red' })
+
+    const fm = fmOf('no-model-agent')
+    expect(fm.codex.model).toBe('gpt-5.2-codex')
+    expect(fm.codex.color).toBe('green')
+  })
+
+  it('混合顶层 color 且无 codex 块时，GUI 保存不生成 codex.color', async () => {
+    installApi('codex')
+    files.set('no-model-agent', [
+      '---',
+      'name: no-model-agent',
+      'description: d',
+      'color: purple',
+      'pi:',
+      '  model: Alibaba/old',
+      'claude:',
+      '  model: sonnet',
+      '---',
+      '',
+      '正文',
+      '',
+    ].join('\n'))
+
+    const loaded = await loadSingleAgentFileFromLocal('no-model-agent')
+    await saveSingleAgentFileToLocal({ ...loaded, model: 'gpt-5.2-codex', color: 'red' })
+
+    const fm = fmOf('no-model-agent')
+    expect(fm.codex).toEqual({ model: 'gpt-5.2-codex' })
+    expect(fm.color).toBe('purple')
+  })
 })

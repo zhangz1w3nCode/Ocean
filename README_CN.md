@@ -64,7 +64,7 @@ flowchart TB
     agent["Agent"]
     gui["Electron 桌面端 / 本机网页端"]
     cli["ocean CLI<br/>全命令支持 --json"]
-    assets[("同一套 Markdown 资产<br/>.claude/ 或 .pi/ · .knowledges/ · .nodes/<br/>.resources/ · .workflows/ · .tasks/")]
+    assets[("同一套 Markdown 资产<br/>.ocean/agents · .ocean/skills · .ocean/knowledges<br/>.ocean/nodes · .ocean/resources · .ocean/workflows · .ocean/tasks")]
     human --> gui
     agent --> cli
     gui --> assets
@@ -316,7 +316,7 @@ Ocean/
 
 ```
 your-project/
-├── .ocean/                      # 全部资产（通过 .ocean/.git 审核与版本化）
+├── .ocean/                      # 资产根（六类受审核资产使用 .ocean/.git）
 │   ├── agents/                  # 智能体定义 (*.md；含 pi/claude/codex YAML 分块)
 │   ├── skills/                  # 技能包（每个技能一个目录）
 │   ├── knowledges/              # 知识条目 (*.md)
@@ -341,6 +341,8 @@ your-project/
 │   ├── tasks/                   # 任务库
 │   └── asset-root.json          # 来源选择：claude | pi | codex
 ```
+
+受 `.ocean/.git` 审核托管的六类是 `agents`、`skills`、`knowledges`、`nodes`、`resources`、`workflows`。`tasks/`、`codebases/` 属于运行期目录，`asset-root.json` 属于项目配置，不在审核托管集合内。
 
 每个资产都是标准的 Markdown 文件，支持可选的 YAML Frontmatter 元数据。这意味着你可以用 Git 对资产进行版本控制，也可以用任何文本编辑器直接编辑。
 

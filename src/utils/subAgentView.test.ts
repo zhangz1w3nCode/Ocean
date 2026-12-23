@@ -318,9 +318,35 @@ describe('generateSubAgentMarkdown', () => {
     const fm = parseFm(generateSubAgentMarkdown({ ...edited, model: 'gpt-5.2-codex' }, flat, '正文', 'codex'))
 
     expect(fm.model).toBe('gpt-5.2-codex')
-    expect(fm.color).toBe('red')
+    expect(fm.color).toBe('blue')
     expect(fm.pi).toBeUndefined()
     expect(fm.claude).toBeUndefined()
     expect(fm.codex).toBeUndefined()
+  })
+
+  it('嵌套 codex 存量颜色不被 GUI 覆盖', () => {
+    const raw = {
+      name: 'demo',
+      description: '描述',
+      codex: { model: 'gpt-5.1-codex', color: 'green' },
+    }
+    const fm = parseFm(generateSubAgentMarkdown({ ...edited, model: 'gpt-5.2-codex', color: 'red' }, raw, '正文', 'codex'))
+
+    expect(fm.codex.model).toBe('gpt-5.2-codex')
+    expect(fm.codex.color).toBe('green')
+  })
+
+  it('混合顶层 color 且无 codex 块时，不生成 codex.color', () => {
+    const raw = {
+      name: 'demo',
+      description: '描述',
+      color: 'purple',
+      pi: { model: 'Alibaba/old' },
+      claude: { model: 'sonnet' },
+    }
+    const fm = parseFm(generateSubAgentMarkdown({ ...edited, model: 'gpt-5.2-codex', color: 'red' }, raw, '正文', 'codex'))
+
+    expect(fm.codex).toEqual({ model: 'gpt-5.2-codex' })
+    expect(fm.color).toBe('purple')
   })
 })

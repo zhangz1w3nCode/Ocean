@@ -118,16 +118,18 @@ export function generateSubAgentMarkdown(
   const own: Record<string, unknown> = {}
   if (model) own.model = model
 
-  if (isPiLikeSide(side)) {
-    // pi/codex 不主动添加 color，仅在基座已有 color 时跟随编辑（扁平顶层或对应嵌套块皆可）
+  if (side === 'pi') {
+    // pi 不主动添加 color，仅在基座已有 color 时跟随编辑（扁平顶层或嵌套 pi 块皆可）
     const sideBlock = rawFrontmatter?.[side]
     const hasSideColor =
       (sideBlock && typeof sideBlock === 'object' && !Array.isArray(sideBlock) && 'color' in sideBlock) ||
       (rawFrontmatter != null && 'color' in rawFrontmatter)
     if (hasSideColor) own.color = edited.color
-  } else {
+  } else if (side === 'claude') {
     own.color = edited.color || 'blue'
   }
+  // codex：color 不是 Codex agent role 字段。既不新增，也不改写；
+  // 既有的 color 由 buildSubAgentMarkdown 原样保留（未知字段保留策略）。
 
   // 新建 agent（无原始 frontmatter）时预置嵌套基座：空基座会被 isNestedDoc 判为扁平，
   // 而扁平分支只在 pi-like 侧写专有字段，导致 claude 侧新建时 model/color 丢失。

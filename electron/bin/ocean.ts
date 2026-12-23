@@ -622,6 +622,7 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
 说明：同一份 md 文件同时承载 pi / claude / codex 三侧配置，展示哪些字段取决于当前资产来源
       （ocean config asset-root）。pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块；
       扁平存量文件在 pi/codex 侧展示专有字段，claude 侧不展示——写入与读取保持对称。
+      codex 侧支持 --description、--model 与正文；--color/--tools/--system-prompt-mode 等仅适用于 pi/claude。
 
 常用 flag:
   --description <text>         智能体描述
@@ -1809,7 +1810,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     if (unsupported.length > 0) {
       throw new Error(
         `codex 来源不支持 ${unsupported.map((key) => `--${key}`).join(', ')}；` +
-          'codex agent 仅支持 --model 与正文（正文对应 developer_instructions）',
+          'codex agent 支持 --description、--model 与正文（正文对应 developer_instructions）',
       )
     }
   }
