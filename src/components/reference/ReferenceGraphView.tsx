@@ -258,7 +258,7 @@ export const ReferenceGraphView: FC = () => {
                 className="w-12 border-0 bg-transparent text-center text-sm text-macos-text outline-none"
               />
             </label>
-            <Button size="sm" onClick={applyCentered} disabled={!centerValue || loading}>查看</Button>
+            <Button variant="outline" size="sm" onClick={applyCentered} disabled={!centerValue || loading}>查看</Button>
           </div>
         )}
 
