@@ -8,6 +8,7 @@ import { useProjectStore } from './stores/projectStore'
 import { useAppStore } from './stores/appStore'
 import { useSettingsStore } from './stores/settingsStore'
 import { ensurePageAssets, resetAssetPrefetch, scheduleStartupAssets } from './utils/assetPrefetch'
+import { createAssetPrefetchLifecycle } from './utils/assetPrefetchLifecycle'
 import { motion } from 'framer-motion'
 
 const App: FC = () => {
@@ -20,7 +21,10 @@ const App: FC = () => {
   // 真正的 assetRoot 到达后又整批重载一次。
   const assetRootReadyRef = useRef(false)
   const [assetRootVersion, setAssetRootVersion] = useState(0)
-  const scheduledKeyRef = useRef('')
+  const [assetLifecycle] = useState(() => createAssetPrefetchLifecycle({
+    reset: resetAssetPrefetch,
+    schedule: scheduleStartupAssets,
+  }))
 
   // 应用启动时加载应用配置
   useEffect(() => {
@@ -31,7 +35,9 @@ const App: FC = () => {
   useEffect(() => {
     if (!isProjectLoaded || !currentProject) {
       assetRootReadyRef.current = false
-      scheduledKeyRef.current = ''
+      // 项目切换先经过 null：在离开上一项目的瞬间作废旧调度、旧 in-flight
+      // 请求并清空旧数据；冷启动的首次 null 不会误清当前页刚完成的加载。
+      assetLifecycle.deactivate()
       return
     }
     let cancelled = false
@@ -46,7 +52,7 @@ const App: FC = () => {
     return () => {
       cancelled = true
     }
-  }, [isProjectLoaded, currentProject, loadAssetRoot, finishSwitchingProject])
+  }, [isProjectLoaded, currentProject, loadAssetRoot, finishSwitchingProject, assetLifecycle])
 
   // 启动 / 切换项目 / 切换资产来源时的资产加载计划：
   // - 当前页面的数据立即加载
@@ -54,15 +60,14 @@ const App: FC = () => {
   // - 其余资产在空闲时逐项预热（@/% 引用弹窗的数据来源仍保持完整）
   useEffect(() => {
     if (!isProjectLoaded || !currentProject || !assetRootReadyRef.current) return
-    const key = `${currentProject.path}|${assetRoot}`
-    if (scheduledKeyRef.current === key) return
-    // 首次计划不清空已完成结果：当前页可能已在 mount 时加载完，
-    // 清空会强制再读一遍（P1-2：8 个 agent 实测 loadAllAgentFiles=3）。
-    const isFirstPlan = scheduledKeyRef.current === ''
-    scheduledKeyRef.current = key
-    if (!isFirstPlan) resetAssetPrefetch()
-    scheduleStartupAssets(useAppStore.getState().currentPage)
-  }, [isProjectLoaded, currentProject, assetRoot, assetRootVersion])
+    // 首次计划不清空已完成结果（P1-2：8 个 agent 实测 loadAllAgentFiles=3）；
+    // 项目或 assetRoot 变化时由生命周期先 reset，再排新一代计划。
+    assetLifecycle.activate(
+      currentProject.path,
+      assetRoot,
+      useAppStore.getState().currentPage,
+    )
+  }, [isProjectLoaded, currentProject, assetRoot, assetRootVersion, assetLifecycle])
 
   // 切换页面：只补当前页面需要的数据（页面自身 effect 也会加载，single-flight 保证不重复请求）。
   // 必须等 assetRoot 就绪：否则会先用默认值加载一遍，assetRoot 到位后又被 reset 重排（P1-2）。

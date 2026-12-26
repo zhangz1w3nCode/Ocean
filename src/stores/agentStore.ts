@@ -109,6 +109,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   invalidate: () => {
     loadAgentFilesSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    // 项目/资产来源已经变化：旧数据不得在新项目页面继续可见；isLoaded=false
+    // 让页面自己的 mount effect 重新发起加载。
+    set({ agentFiles: [], isLoaded: false, loadedAt: 0 })
   },
 }))

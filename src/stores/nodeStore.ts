@@ -109,6 +109,6 @@ export const useNodeStore = create<NodeState>((set, get) => ({
 
   invalidate: () => {
     loadNodeDefinitionsSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    set({ nodeDefinitions: [], isLoaded: false, loadedAt: 0 })
   },
 }))

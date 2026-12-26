@@ -106,6 +106,6 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
 
   invalidate: () => {
     loadKnowledgeFilesSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    set({ knowledgeFiles: [], isLoaded: false, loadedAt: 0 })
   },
 }))

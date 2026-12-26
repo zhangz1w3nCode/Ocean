@@ -139,7 +139,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   invalidate: () => {
     loadWorkflowsSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    // WorkflowsPage 以 isLoaded 作为加载门禁；必须一起复位，否则项目切换后
+    // 页面不会重新 load，scheduler 的旧 done 又已清空时也只能看到旧数据。
+    set({ workflows: [], isLoaded: false, loadedAt: 0 })
   },
 
   renameWorkflow: async (id, newName) => {

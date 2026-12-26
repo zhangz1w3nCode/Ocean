@@ -61,7 +61,7 @@ export const useSkillStore = create<SkillState>((set, get) => ({
 
   invalidate: () => {
     loadSkillFilesSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    set({ skillFiles: [], isLoaded: false, loadedAt: 0 })
   },
 
   createSkill: async (input) => {

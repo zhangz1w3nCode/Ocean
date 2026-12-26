@@ -106,7 +106,9 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
     const r = await m.listCodebases(projectRoot())
     if (!isCurrent()) return false
     if (!r.success) {
-      set({ codebases: [], isLoaded: true, loadedAt: Date.now() })
+      // 失败不是“已加载”：不能写 loadedAt，否则启动计划会把它当作
+      // 1.5s 内成功加载而跳过重试。
+      set({ codebases: [], isLoaded: false, loadedAt: 0 })
       return false
     }
     set({ codebases: r.codebases, isLoaded: true, loadedAt: Date.now() })
@@ -115,7 +117,7 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
 
   invalidate: () => {
     loadCodebasesSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    set({ codebases: [], isLoaded: false, loadedAt: 0 })
   },
 
   createCodebase: async (name, payload) => {

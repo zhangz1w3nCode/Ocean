@@ -109,6 +109,6 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
 
   invalidate: () => {
     loadResourceFilesSingleFlight.invalidate()
-    set({ loadedAt: 0 })
+    set({ resourceFiles: [], isLoaded: false, loadedAt: 0 })
   },
 }))

@@ -82,8 +82,16 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
     loadStatusSingleFlight.invalidate()
     loadListsSingleFlight.invalidate()
     loadSingleFlight.invalidate()
-    // 作废 lists 请求后不会再有 finally 把 loading 复位：这里同步复位，避免旋转图标一直转
-    set({ loading: false })
+    // 作废 lists 请求后不会再有 finally 把 loading 复位；同时清空旧项目
+    // 的托管状态与列表，避免切换瞬间仍渲染上一项目内容。
+    set({
+      status: EMPTY_REVIEW_STATUS,
+      pending: [],
+      rejected: [],
+      approved: [],
+      loading: false,
+      loaded: false,
+    })
   },
 
   approve: async (entry, message) => {
