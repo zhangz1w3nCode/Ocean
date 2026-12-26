@@ -7,7 +7,7 @@ import { useResourceStore } from '../stores/resourceStore'
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useSkillStore } from '../stores/skillStore'
 import { useCodebaseStore } from '../stores/codebaseStore'
-import { buildReferencePath } from '../utils/referencePath'
+import { buildAssetDirRef, buildReferencePath } from '../utils/referencePath'
 
 interface UseReferenceItemsOptions {
   excludePath?: string  // 排除特定路径（如 "agents/xxx.md"）
@@ -101,8 +101,8 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
       })
     }
     workflows.forEach((workflow) => {
-      // 工作流引用只拼接 workflow 名称，不拼接相对路径（CLI/主进程按名称寻址 workflows/{name}/）
-      const path = workflow.name
+      // 正文引用带 kind 前缀，解析时可直接从文本判定资产类型
+      const path = buildAssetDirRef('workflows', workflow.name)
       if (path !== excludePath) {
         items.push({
           id: workflow.id,
@@ -140,7 +140,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     })
 
     // 技能 - 先添加库引用，再添加具体文件
-    // 技能引用只拼接 skill 名称，不拼接相对路径
+    // 具体技能引用带 kind 前缀，解析时可直接从文本判定资产类型
     const skillLibrary = libraryConfig.find(c => c.category === 'skills')!
     const skillLibraryPath = buildReferencePath('skills', '', true)
     if (skillLibraryPath !== excludePath) {
@@ -153,7 +153,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
       })
     }
     skillFiles.forEach((skill) => {
-      const path = skill.name
+      const path = buildAssetDirRef('skills', skill.name)
       if (path !== excludePath) {
         items.push({
           id: skill.id,

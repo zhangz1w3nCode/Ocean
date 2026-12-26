@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReferencePath } from './referencePath'
+import { buildAssetDirRef, buildReferencePath } from './referencePath'
 
 describe('buildReferencePath', () => {
   it('库引用为去点目录形式', () => {
@@ -33,5 +33,15 @@ describe('buildReferencePath', () => {
       expect(buildReferencePath(kind, 'x', true)).toBe(`${kind}/`)
       expect(buildReferencePath(kind, 'x', false).startsWith(`${kind}/`)).toBe(true)
     }
+  })
+})
+
+describe('buildAssetDirRef', () => {
+  it('技能目录引用带 kind 前缀', () => {
+    expect(buildAssetDirRef('skills', 'ocean-cli')).toBe('skills/ocean-cli')
+  })
+
+  it('工作流目录引用带 kind 前缀', () => {
+    expect(buildAssetDirRef('workflows', 'standard-task-pipeline')).toBe('workflows/standard-task-pipeline')
   })
 })

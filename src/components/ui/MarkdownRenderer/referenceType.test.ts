@@ -58,4 +58,11 @@ describe('getReferenceType 去点形式引用', () => {
     expect(getReferenceType('`workflows/example/WORKFLOW.md')).toEqual(WORKFLOW)
     expect(getReferenceType('`skills/example/SKILL.md`')).toEqual(SKILL)
   })
+
+  it('带 kind 前缀的技能和工作流目录引用按文本判定类型', () => {
+    expect(getReferenceType('skills/ocean-cli')).toEqual(SKILL)
+    expect(getReferenceType('workflows/standard-task-pipeline')).toEqual(WORKFLOW)
+    expect(getReferenceType('`skills/ocean-cli')).toEqual(SKILL)
+    expect(getReferenceType('`workflows/standard-task-pipeline')).toEqual(WORKFLOW)
+  })
 })

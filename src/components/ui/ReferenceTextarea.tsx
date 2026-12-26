@@ -72,6 +72,11 @@ export const ReferenceTextarea: FC<ReferenceTextareaProps> = ({
   // 处理点击引用块 - 重新打开选择弹窗
   const handleReferenceClick = useCallback((path: string) => {
     const item = referenceItems.find(item => item.path === path)
+      ?? (!path.includes('/') && !/\.md$/i.test(path)
+        ? referenceItems.find(item =>
+            item.name === path && (item.category === 'skills' || item.category === 'workflows')
+          )
+        : undefined)
     if (item) {
       setEditingReference(path)
     }
