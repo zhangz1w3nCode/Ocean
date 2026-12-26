@@ -89,9 +89,10 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
     return success
   },
 
-  loadResourceFiles: (options) => loadResourceFilesSingleFlight(async () => {
+  loadResourceFiles: (options) => loadResourceFilesSingleFlight(async ({ isCurrent }) => {
     // 从本地加载
     const loadedResources = await loadResourceFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedResources && loadedResources.length > 0) {
       set({ resourceFiles: loadedResources, isLoaded: true })

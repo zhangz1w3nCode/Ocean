@@ -89,9 +89,10 @@ export const useNodeStore = create<NodeState>((set, get) => ({
     return success
   },
 
-  loadNodeDefinitions: (options) => loadNodeDefinitionsSingleFlight(async () => {
+  loadNodeDefinitions: (options) => loadNodeDefinitionsSingleFlight(async ({ isCurrent }) => {
     // 从本地加载（Markdown 格式）
     const loadedDefinitions = await loadNodeFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedDefinitions && loadedDefinitions.length > 0) {
       set({ nodeDefinitions: loadedDefinitions, isLoaded: true })

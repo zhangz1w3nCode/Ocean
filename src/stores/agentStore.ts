@@ -89,9 +89,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     return success
   },
 
-  loadAgentFiles: (options) => loadAgentFilesSingleFlight(async () => {
+  loadAgentFiles: (options) => loadAgentFilesSingleFlight(async ({ isCurrent }) => {
     // 从本地加载
     const loadedAgents = await loadAgentFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedAgents && loadedAgents.length > 0) {
       set({ agentFiles: loadedAgents, isLoaded: true })

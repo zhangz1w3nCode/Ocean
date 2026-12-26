@@ -4,7 +4,6 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeRaw from 'rehype-raw'
-import 'highlight.js/styles/github.css'
 // mermaid（含 cytoscape/d3/dagre 等）是最大的一块依赖，只在正文真的出现 ```mermaid 时才加载。
 // 加载期间先用等宽代码块占位，避免整页 Suspense 掉到路由级 fallback。
 const MermaidBlock = lazy(() => import('./MermaidBlock').then((m) => ({ default: m.MermaidBlock })))

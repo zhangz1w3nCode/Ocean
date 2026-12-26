@@ -41,9 +41,10 @@ export const useSkillStore = create<SkillState>((set, get) => ({
     return success
   },
 
-  loadSkillFiles: (options) => loadSkillFilesSingleFlight(async () => {
+  loadSkillFiles: (options) => loadSkillFilesSingleFlight(async ({ isCurrent }) => {
     // 从本地加载
     const loadedSkills = await loadSkillFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedSkills && loadedSkills.length > 0) {
       set({ skillFiles: loadedSkills, isLoaded: true })

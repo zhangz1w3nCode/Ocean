@@ -125,9 +125,10 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     }
   },
 
-  loadWorkflows: (options) => loadWorkflowsSingleFlight(async () => {
+  loadWorkflows: (options) => loadWorkflowsSingleFlight(async ({ isCurrent }) => {
     // 工作流统一按文件夹结构加载（.ocean/workflows/<name>/，单文件 .md 旧路径已下线）
     const folderWorkflows = await loadAllWorkflowFolders()
+    if (!isCurrent()) return
     set({ workflows: folderWorkflows || [], isLoaded: true })
   }, options),
 

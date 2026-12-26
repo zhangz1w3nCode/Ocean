@@ -92,13 +92,14 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
   isLoaded: false,
   isBusy: false,
 
-  loadCodebases: (options) => loadCodebasesSingleFlight(async () => {
+  loadCodebases: (options) => loadCodebasesSingleFlight(async ({ isCurrent }) => {
     const m = loadDesktopModule()
     if (!m) {
       set({ codebases: [], isLoaded: true })
       return false
     }
     const r = await m.listCodebases(projectRoot())
+    if (!isCurrent()) return false
     if (!r.success) {
       set({ codebases: [], isLoaded: true })
       return false

@@ -46,15 +46,18 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   loading: false,
   loaded: false,
 
-  loadStatus: (options) => loadStatusSingleFlight(async () => {
+  loadStatus: (options) => loadStatusSingleFlight(async ({ isCurrent }) => {
     const status = await loadReviewGitStatus()
+    // 被更新的一代（approve 后的 force reload）取代：丢弃旧结果，避免把旧托管状态写回
+    if (!isCurrent()) return
     set({ status })
   }, options),
 
-  loadLists: (options) => loadListsSingleFlight(async () => {
+  loadLists: (options) => loadListsSingleFlight(async ({ isCurrent }) => {
     set({ loading: true })
     try {
       const lists = await loadReviewList()
+      if (!isCurrent()) return
       set({
         pending: lists.pending,
         rejected: lists.rejected,
@@ -62,7 +65,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         loaded: true,
       })
     } finally {
-      set({ loading: false })
+      if (isCurrent()) set({ loading: false })
     }
   }, options),
 

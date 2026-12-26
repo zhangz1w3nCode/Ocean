@@ -86,9 +86,10 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
     return success
   },
 
-  loadKnowledgeFiles: (options) => loadKnowledgeFilesSingleFlight(async () => {
+  loadKnowledgeFiles: (options) => loadKnowledgeFilesSingleFlight(async ({ isCurrent }) => {
     // 从本地加载
     const loadedKnowledges = await loadKnowledgeFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedKnowledges && loadedKnowledges.length > 0) {
       set({ knowledgeFiles: loadedKnowledges, isLoaded: true })

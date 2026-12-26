@@ -1,8 +1,11 @@
 // 启动资产加载计划（渲染层）：
-// - 当前页面需要的数据立即加载（页面组件自己也会 load，store 内的 single-flight 保证不重复请求）
-// - 审核托管状态紧跟其后加载（保存提示文案 / 待审状态依赖它）
-// - 其余页面资产在浏览器空闲时逐项预热，既保证 @/% 引用弹窗数据完整，
-//   又不在启动瞬间把主进程塞满同步 fs（旧实现一次触发 8 类资产、约 1000 次 IPC）
+// 1) 当前页面需要的数据立即加载（页面组件自己也会 load，store 内的 single-flight 合并并发重复请求）
+// 2) 当前页完成后才加载审核托管状态（保存提示文案 / 待审状态依赖它，且它的 git 子进程会阻塞主进程）
+// 3) 其余页面资产在浏览器空闲时逐项预热，保证 @/% 引用弹窗数据完整，又不把主进程一次性塞满
+//
+// 顺序是严格串行的：立即加载、审核状态、空闲预热共用同一条 promise 链，
+// 避免「当前页还没读完就开始预热」与「审核 git 状态与页面数据抢主进程」。
+// 失败不会记为已完成：下一次 ensure/prefetch 会重试。
 import type { PageType } from '../stores/appStore'
 
 export type AssetKind = 'nodes' | 'workflows' | 'resources' | 'agents' | 'knowledges' | 'skills' | 'codebases'
@@ -10,7 +13,7 @@ export type AssetKind = 'nodes' | 'workflows' | 'resources' | 'agents' | 'knowle
 const ALL_KINDS: AssetKind[] = ['agents', 'nodes', 'workflows', 'knowledges', 'resources', 'skills', 'codebases']
 
 // 当前页面必需的数据：与页面自身 effect 的加载需求保持一致
-const PAGE_ASSETS: Record<PageType, AssetKind[]> = {
+export const PAGE_ASSETS: Record<PageType, AssetKind[]> = {
   project: [],
   agents: ['agents'],
   nodes: ['nodes'],
@@ -24,7 +27,7 @@ const PAGE_ASSETS: Record<PageType, AssetKind[]> = {
   settings: [],
 }
 
-const loaders: Record<AssetKind, () => Promise<unknown>> = {
+const defaultLoaders: Record<AssetKind, () => Promise<unknown>> = {
   nodes: async () => (await import('../stores/nodeStore')).useNodeStore.getState().loadNodeDefinitions(),
   workflows: async () => (await import('../stores/workflowStore')).useWorkflowStore.getState().loadWorkflows(),
   resources: async () => (await import('../stores/resourceStore')).useResourceStore.getState().loadResourceFiles(),
@@ -39,93 +42,170 @@ type IdleWindow = Window & {
   cancelIdleCallback?: (handle: number) => void
 }
 
-const scheduleIdle = (cb: () => void): number => {
+const scheduleIdleDefault = (cb: () => void): number => {
+  if (typeof window === 'undefined') return setTimeout(cb, 0) as unknown as number
   const w = window as IdleWindow
   if (typeof w.requestIdleCallback === 'function') return w.requestIdleCallback(cb, { timeout: 1500 })
   return window.setTimeout(cb, 48)
 }
 
-const cancelIdle = (handle: number): void => {
+const cancelIdleDefault = (handle: number): void => {
+  if (typeof window === 'undefined') {
+    clearTimeout(handle as unknown as ReturnType<typeof setTimeout>)
+    return
+  }
   const w = window as IdleWindow
   if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(handle)
   else window.clearTimeout(handle)
 }
 
-let done = new Set<AssetKind>()
-let queue: AssetKind[] = []
-let running: AssetKind | null = null
-let idleHandle: number | null = null
-let generation = 0
+export interface AssetSchedulerDeps {
+  loaders: Record<AssetKind, () => Promise<unknown>>
+  loadReviewState: () => Promise<unknown>
+  scheduleIdle?: (cb: () => void) => number
+  cancelIdle?: (handle: number) => void
+}
 
-const runLoader = (kind: AssetKind, gen: number): Promise<void> =>
-  Promise.resolve()
-    .then(() => loaders[kind]())
-    .then(() => undefined)
-    .catch((error) => {
-      // 与旧实现一致：单个资产加载失败不阻断其它资产（store 内部已记录空列表/错误）
-      console.error(`加载资产列表失败（${kind}）:`, error)
-    })
-    .finally(() => {
+export interface AssetScheduler {
+  loadAssetNow: (kind: AssetKind) => Promise<void>
+  prefetchAssets: (kinds: AssetKind[]) => void
+  ensurePageAssets: (page: PageType) => void
+  scheduleStartupAssets: (page: PageType) => void
+  reset: () => void
+  snapshot: () => { done: AssetKind[]; queue: AssetKind[]; pending: AssetKind[]; generation: number }
+}
+
+export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
+  const scheduleIdle = deps.scheduleIdle || scheduleIdleDefault
+  const cancelIdle = deps.cancelIdle || cancelIdleDefault
+
+  let done = new Set<AssetKind>()
+  let queue: AssetKind[] = []
+  let pending = new Set<AssetKind>()
+  let idleHandle: number | null = null
+  let generation = 0
+  // 串行链：所有真实加载都挂在这条链上，保证 strict 顺序
+  let chain: Promise<void> = Promise.resolve()
+
+  const execute = async (kind: AssetKind, gen: number): Promise<boolean> => {
+    try {
+      await deps.loaders[kind]()
+      // 项目 / 资产来源已切换：旧一代结果不记为完成（新一代会重新加载）
       if (gen === generation) done.add(kind)
+      return true
+    } catch (error) {
+      // 不标记 done：瞬时失败允许下一次 ensure/prefetch 重试
+      console.error(`加载资产列表失败（${kind}）:`, error)
+      return false
+    }
+  }
+
+  const enqueue = (kind: AssetKind, gen: number): Promise<boolean> => {
+    const task = chain.then(() => {
+      pending.delete(kind)
+      return execute(kind, gen)
     })
-
-const pump = (): void => {
-  idleHandle = null
-  if (running || queue.length === 0) return
-  const kind = queue.shift() as AssetKind
-  running = kind
-  const gen = generation
-  void runLoader(kind, gen).finally(() => {
-    if (gen !== generation) return
-    running = null
-    if (queue.length > 0) idleHandle = scheduleIdle(pump)
-  })
-}
-
-// 立即加载（当前页 / 审核状态前置）
-export const loadAssetNow = (kind: AssetKind): Promise<void> => {
-  if (queue.includes(kind)) queue = queue.filter((item) => item !== kind)
-  return runLoader(kind, generation)
-}
-
-// 空闲预热：按顺序一项一项加载，任意两次之间都会让出主线程
-export const prefetchAssets = (kinds: AssetKind[]): void => {
-  for (const kind of kinds) {
-    if (done.has(kind) || running === kind || queue.includes(kind)) continue
-    queue.push(kind)
+    chain = task.then(() => undefined, () => undefined)
+    pending.add(kind)
+    return task
   }
-  if (queue.length > 0 && idleHandle === null && !running) idleHandle = scheduleIdle(pump)
-}
 
-// 项目 / 资产来源切换：清空已完成标记，允许按新来源重新预热
-export const resetAssetPrefetch = (): void => {
-  generation += 1
-  done = new Set()
-  queue = []
-  running = null
-  if (idleHandle !== null) {
-    cancelIdle(idleHandle)
-    idleHandle = null
+  const schedulePump = (): void => {
+    if (idleHandle !== null || queue.length === 0) return
+    idleHandle = scheduleIdle(() => {
+      idleHandle = null
+      pumpOne()
+    })
+  }
+
+  const pumpOne = (): void => {
+    if (queue.length === 0) return
+    const kind = queue.shift() as AssetKind
+    const gen = generation
+    void enqueue(kind, gen).finally(() => {
+      if (gen !== generation) return
+      schedulePump()
+    })
+  }
+
+  const loadAssetNow = (kind: AssetKind): Promise<void> => {
+    // 立即加载优先：从空闲队列里摘掉，并按调用顺序排进串行链
+    queue = queue.filter((item) => item !== kind)
+    return enqueue(kind, generation).then(() => undefined)
+  }
+
+  const prefetchAssets = (kinds: AssetKind[]): void => {
+    for (const kind of kinds) {
+      if (done.has(kind) || pending.has(kind) || queue.includes(kind)) continue
+      queue.push(kind)
+    }
+    schedulePump()
+  }
+
+  const ensurePageAssets = (page: PageType): void => {
+    for (const kind of PAGE_ASSETS[page] || []) {
+      if (done.has(kind) || pending.has(kind) || queue.includes(kind)) continue
+      void loadAssetNow(kind)
+    }
+  }
+
+  const scheduleStartupAssets = (page: PageType): void => {
+    const immediate = PAGE_ASSETS[page] || []
+    const gen = generation
+    const run = async () => {
+      for (const kind of immediate) {
+        if (gen !== generation) return
+        if (done.has(kind)) continue
+        await loadAssetNow(kind)
+      }
+      if (gen !== generation) return
+      // 审核状态：保存提示（已入队/已保存）与托管状态依赖它。
+      // 它的 git 子进程会阻塞主进程，必须等当前页数据落库后再跑。
+      try {
+        await deps.loadReviewState()
+      } catch (error) {
+        console.error('加载审核状态失败:', error)
+      }
+      if (gen !== generation) return
+      prefetchAssets(ALL_KINDS.filter((kind) => !immediate.includes(kind)))
+    }
+    void run()
+  }
+
+  const reset = (): void => {
+    generation += 1
+    done = new Set()
+    queue = []
+    pending = new Set()
+    if (idleHandle !== null) {
+      cancelIdle(idleHandle)
+      idleHandle = null
+    }
+  }
+
+  return {
+    loadAssetNow,
+    prefetchAssets,
+    ensurePageAssets,
+    scheduleStartupAssets,
+    reset,
+    snapshot: () => ({ done: [...done], queue: [...queue], pending: [...pending], generation }),
   }
 }
 
-// 页面需要的数据：已经加载/正在加载/已排队时不再触发，
-// 页面自身的 mount effect 仍会重新读盘（保持「切回页面刷新」的既有语义），
-// 这里只负责补上「页面自己不加载、但全局 UI 需要」的那部分，避免多打一遍 IPC。
-export const ensurePageAssets = (page: PageType): void => {
-  for (const kind of PAGE_ASSETS[page] || []) {
-    if (done.has(kind) || running === kind || queue.includes(kind)) continue
-    void loadAssetNow(kind)
-  }
+const loadReviewStateDefault = async (): Promise<unknown> => {
+  const module = await import('../stores/reviewStore')
+  return module.useReviewStore.getState().load()
 }
 
-// 启动计划：当前页立即加载 → 审核状态 → 其余资产空闲预热
-export const scheduleStartupAssets = (page: PageType): void => {
-  const immediate = PAGE_ASSETS[page] || []
-  ensurePageAssets(page)
-  // 审核状态：保存提示（已入队/已保存）与托管状态依赖它，必须在用户可能保存之前就绪
-  void import('../stores/reviewStore')
-    .then((m) => m.useReviewStore.getState().load())
-    .catch((error) => { console.error('加载审核状态失败:', error) })
-  prefetchAssets(ALL_KINDS.filter((kind) => !immediate.includes(kind)))
-}
+const defaultScheduler = createAssetScheduler({
+  loaders: defaultLoaders,
+  loadReviewState: loadReviewStateDefault,
+})
+
+export const loadAssetNow = defaultScheduler.loadAssetNow
+export const prefetchAssets = defaultScheduler.prefetchAssets
+export const ensurePageAssets = defaultScheduler.ensurePageAssets
+export const scheduleStartupAssets = defaultScheduler.scheduleStartupAssets
+// 兼容既有调用名（App.tsx）
+export const resetAssetPrefetch = defaultScheduler.reset
