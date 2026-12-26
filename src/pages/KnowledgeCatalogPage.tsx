@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { MarkdownEditor, MarkdownRenderer } from '../components/ui'
-import { mermaidBlocks } from '../components/ui/MarkdownRenderer'
+import { mermaidBlocks } from '../components/ui/MarkdownRenderer/mermaidEditorExtension'
 import { AtomicCodeMirrorEditor, wikiLinks } from '@atomic-editor/editor'
 import { languages as codeLanguages } from '@codemirror/language-data'
 import '@atomic-editor/editor/styles.css'

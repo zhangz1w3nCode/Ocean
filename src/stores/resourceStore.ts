@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AssetSaveOutcome, ResourceFile } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -12,16 +13,23 @@ import {
 interface ResourceState {
   resourceFiles: ResourceFile[]
   isLoaded: boolean
+  /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
+  loadedAt: number
   setResourceFiles: (resources: ResourceFile[]) => void
   addResourceFile: (resource: ResourceFile) => Promise<AssetSaveOutcome>
   updateResourceFile: (id: string, updates: Partial<ResourceFile>) => Promise<AssetSaveOutcome>
   deleteResourceFile: (id: string) => Promise<boolean>
-  loadResourceFiles: () => Promise<void>
+  loadResourceFiles: (options?: LoadOptions) => Promise<void>
+  /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
+  invalidate: () => void
 }
+
+const loadResourceFilesSingleFlight = createSingleFlight<void>()
 
 export const useResourceStore = create<ResourceState>((set, get) => ({
   resourceFiles: [],
   isLoaded: false,
+  loadedAt: 0,
 
   setResourceFiles: (resourceFiles) => {
     set({ resourceFiles })
@@ -86,15 +94,21 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
     return success
   },
 
-  loadResourceFiles: async () => {
+  loadResourceFiles: (options) => loadResourceFilesSingleFlight(async ({ isCurrent }) => {
     // 从本地加载
     const loadedResources = await loadResourceFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedResources && loadedResources.length > 0) {
-      set({ resourceFiles: loadedResources, isLoaded: true })
+      set({ resourceFiles: loadedResources, isLoaded: true, loadedAt: Date.now() })
     } else {
       // 没有本地数据，使用空数组
-      set({ resourceFiles: [], isLoaded: true })
+      set({ resourceFiles: [], isLoaded: true, loadedAt: Date.now() })
     }
+  }, options),
+
+  invalidate: () => {
+    loadResourceFilesSingleFlight.invalidate()
+    set({ resourceFiles: [], isLoaded: false, loadedAt: 0 })
   },
 }))

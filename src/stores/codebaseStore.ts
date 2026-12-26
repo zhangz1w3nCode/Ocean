@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { CodebaseInfo, CreateCodebasePayload } from '../types'
 import { useProjectStore } from './projectStore'
 
@@ -75,8 +76,12 @@ function projectRoot(): string {
 interface CodebaseState {
   codebases: CodebaseInfo[]
   isLoaded: boolean
+  /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
+  loadedAt: number
   isBusy: boolean
-  loadCodebases: () => Promise<boolean>
+  loadCodebases: (options?: LoadOptions) => Promise<boolean>
+  /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
+  invalidate: () => void
   createCodebase: (name: string, payload: CreateCodebasePayload) => Promise<{ success: boolean; error?: string }>
   updateCodebaseReadme: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
   deleteCodebase: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -84,24 +89,35 @@ interface CodebaseState {
   searchCodebases: (keyword: string) => Promise<Array<{ name: string; matches: Array<{ line: number; text: string; before: string[]; after: string[] }> }> | null>
 }
 
+const loadCodebasesSingleFlight = createSingleFlight<boolean>()
+
 export const useCodebaseStore = create<CodebaseState>((set, get) => ({
   codebases: [],
   isLoaded: false,
+  loadedAt: 0,
   isBusy: false,
 
-  loadCodebases: async () => {
+  loadCodebases: (options) => loadCodebasesSingleFlight(async ({ isCurrent }) => {
     const m = loadDesktopModule()
     if (!m) {
-      set({ codebases: [], isLoaded: true })
+      set({ codebases: [], isLoaded: true, loadedAt: Date.now() })
       return false
     }
     const r = await m.listCodebases(projectRoot())
+    if (!isCurrent()) return false
     if (!r.success) {
-      set({ codebases: [], isLoaded: true })
+      // 失败不是“已加载”：不能写 loadedAt，否则启动计划会把它当作
+      // 1.5s 内成功加载而跳过重试。
+      set({ codebases: [], isLoaded: false, loadedAt: 0 })
       return false
     }
-    set({ codebases: r.codebases, isLoaded: true })
+    set({ codebases: r.codebases, isLoaded: true, loadedAt: Date.now() })
     return true
+  }, options),
+
+  invalidate: () => {
+    loadCodebasesSingleFlight.invalidate()
+    set({ codebases: [], isLoaded: false, loadedAt: 0 })
   },
 
   createCodebase: async (name, payload) => {

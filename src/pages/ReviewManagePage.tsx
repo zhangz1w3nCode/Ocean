@@ -188,7 +188,7 @@ export const ReviewManagePage: FC = () => {
           </div>
           <Button
             variant="outline"
-            onClick={load}
+            onClick={() => { void load({ force: true }) }}
             disabled={loading}
             className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg px-3 py-2"
             title="刷新"

@@ -1,13 +1,19 @@
 import type { FC } from 'react'
 import { Plus, Search, Bot } from 'lucide-react'
-import { Button, ConfirmModal } from '../components/ui'
-import { AgentCard, AgentModal, AgentDetailModal } from '../components/agent'
+import { Button } from '../components/ui/Button'
+import { ConfirmModal } from '../components/ui/ConfirmModal'
+import { AgentCard } from '../components/agent/AgentCard'
 import { useAgentStore } from '../stores/agentStore'
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
-import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
+
+// 弹窗（含 MarkdownRenderer / 编辑器 / 历史 diff）只在真正打开时加载：
+// 它们不属于首屏卡片内容，留在页面 chunk 里会把默认页内容渲染推迟 200 ms 以上。
+const AgentModal = lazy(() => import('../components/agent/AgentModal').then((m) => ({ default: m.AgentModal })))
+const AgentDetailModal = lazy(() => import('../components/agent/AgentDetailModal').then((m) => ({ default: m.AgentDetailModal })))
+const AssetHistoryModal = lazy(() => import('../components/review/AssetHistoryModal').then((m) => ({ default: m.AssetHistoryModal })))
 
 export const AgentsPage: FC = () => {
   const { agentFiles, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
@@ -208,15 +214,19 @@ export const AgentsPage: FC = () => {
         </div>
       </div>
 
-      {/* 创建/编辑智能体弹窗 */}
-      <AgentModal
-        isOpen={isModalOpen}
-        onClose={handleModalClose}
-        onConfirm={handleModalConfirm}
-        mode={modalMode}
-        initialData={editingAgent}
-        existingNames={agentFiles.map((a) => a.name)}
-      />
+      {/* 创建/编辑智能体弹窗（按需挂载 + 懒加载） */}
+      {isModalOpen && (
+        <Suspense fallback={null}>
+          <AgentModal
+            isOpen={isModalOpen}
+            onClose={handleModalClose}
+            onConfirm={handleModalConfirm}
+            mode={modalMode}
+            initialData={editingAgent}
+            existingNames={agentFiles.map((a) => a.name)}
+          />
+        </Suspense>
+      )}
 
       {/* 删除确认弹窗 */}
       <ConfirmModal
@@ -229,21 +239,29 @@ export const AgentsPage: FC = () => {
         onCancel={handleCancelDelete}
       />
 
-      {/* 智能体详情弹窗 */}
-      <AgentDetailModal
-        isOpen={isDetailOpen}
-        onClose={handleDetailClose}
-        onEdit={handleEditFromDetail}
-        agent={viewingAgent}
-      />
+      {/* 智能体详情弹窗（按需挂载 + 懒加载） */}
+      {isDetailOpen && (
+        <Suspense fallback={null}>
+          <AgentDetailModal
+            isOpen={isDetailOpen}
+            onClose={handleDetailClose}
+            onEdit={handleEditFromDetail}
+            agent={viewingAgent}
+          />
+        </Suspense>
+      )}
 
-      {/* 变更历史弹窗 */}
-      <AssetHistoryModal
-        isOpen={!!historyTarget}
-        onClose={() => setHistoryTarget(null)}
-        kind="agents"
-        name={historyTarget?.name || ''}
-      />
+      {/* 变更历史弹窗（按需挂载 + 懒加载） */}
+      {historyTarget && (
+        <Suspense fallback={null}>
+          <AssetHistoryModal
+            isOpen={!!historyTarget}
+            onClose={() => setHistoryTarget(null)}
+            kind="agents"
+            name={historyTarget.name}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

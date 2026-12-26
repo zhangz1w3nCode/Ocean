@@ -12,12 +12,13 @@ export const reloadAssetStores = async (): Promise<void> => {
     import('../stores/resourceStore'),
     import('../stores/agentStore'),
   ])
+  // force：审核通过后必须读到最新线上内容，不能被启动预热中的 single-flight 旧结果顶掉
   await Promise.all([
-    node.useNodeStore.getState().loadNodeDefinitions(),
-    knowledge.useKnowledgeStore.getState().loadKnowledgeFiles(),
-    skill.useSkillStore.getState().loadSkillFiles(),
-    workflow.useWorkflowStore.getState().loadWorkflows(),
-    resource.useResourceStore.getState().loadResourceFiles(),
-    agent.useAgentStore.getState().loadAgentFiles(),
+    node.useNodeStore.getState().loadNodeDefinitions({ force: true }),
+    knowledge.useKnowledgeStore.getState().loadKnowledgeFiles({ force: true }),
+    skill.useSkillStore.getState().loadSkillFiles({ force: true }),
+    workflow.useWorkflowStore.getState().loadWorkflows({ force: true }),
+    resource.useResourceStore.getState().loadResourceFiles({ force: true }),
+    agent.useAgentStore.getState().loadAgentFiles({ force: true }),
   ])
 }

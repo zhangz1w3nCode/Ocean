@@ -20,6 +20,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { Bot, FolderGit2, Folder, ArrowRightLeft, BookOpen, Settings, Wand2, ClipboardList, Code, ShieldCheck } from 'lucide-react'
 import { useAppStore, type PageType } from '../../stores/appStore'
 import { useProjectStore } from '../../stores/projectStore'
+import { prefetchPage } from '../../pages/lazyPages'
 
 // 导航项定义
 const navItemDefinitions: { id: PageType; label: string; icon: typeof Bot }[] = [
@@ -40,9 +41,10 @@ interface SortableNavItemProps {
   icon: typeof Bot
   isActive: boolean
   onClick: () => void
+  onPrefetch?: () => void
 }
 
-const SortableNavItem: FC<SortableNavItemProps> = ({ id, label, icon: Icon, isActive, onClick }) => {
+const SortableNavItem: FC<SortableNavItemProps> = ({ id, label, icon: Icon, isActive, onClick, onPrefetch }) => {
   const {
     attributes,
     listeners,
@@ -63,6 +65,8 @@ const SortableNavItem: FC<SortableNavItemProps> = ({ id, label, icon: Icon, isAc
     <div className="relative px-2 mb-1" ref={setNodeRef} style={style}>
       <motion.button
         onClick={onClick}
+        onMouseEnter={onPrefetch}
+        onFocus={onPrefetch}
         className={`
           relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg
           text-sm font-medium transition-colors duration-200
@@ -227,6 +231,7 @@ export const Sidebar: FC = () => {
                 icon={item.icon}
                 isActive={currentPage === item.id}
                 onClick={() => handleNavClick(item.id)}
+                onPrefetch={() => prefetchPage(item.id)}
               />
             ))}
           </SortableContext>
