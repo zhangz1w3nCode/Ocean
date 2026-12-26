@@ -9,6 +9,7 @@ import {
   isSnapshotTextFile,
   liveAssetBaseDir,
   normalizeAssetName,
+  reviewQueueEntryDir,
 } from './review-paths'
 import {
   ABSENT_ASSET_REF,
@@ -246,6 +247,19 @@ export function approveEntry(
           ...(generated.ignored.length > 0 ? { referenceIgnored: generated.ignored } : {}),
           ...(generated.unresolved.length > 0 ? { referenceUnresolved: generated.unresolved } : {}),
         }
+      }
+      const generatedPrimary = generated.files.find((file) => file.relPath === entry.primaryRelPath)
+      if (!generatedPrimary) {
+        return { success: false, error: 'reference 自动生成后找不到待审快照主 Markdown' }
+      }
+      try {
+        const queuePath = path.join(
+          reviewQueueEntryDir(root, kind, norm, ts),
+          ...generatedPrimary.relPath.split('/'),
+        )
+        fs.writeFileSync(queuePath, generatedPrimary.content, 'utf-8')
+      } catch (e: any) {
+        return { success: false, error: `写回待审快照 reference 失败: ${e?.message ?? String(e)}` }
       }
       entry.files = generated.files
     }
