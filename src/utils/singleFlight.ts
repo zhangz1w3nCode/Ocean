@@ -15,11 +15,17 @@ export interface LoadContext {
   isCurrent: () => boolean
 }
 
-export function createSingleFlight<T>() {
+export interface SingleFlight<T> {
+  (run: (context: LoadContext) => Promise<T>, options?: LoadOptions): Promise<T>
+  /** 作废所有进行中的请求（旧结果不会写入）；下一次调用会重新发起 */
+  invalidate: () => void
+}
+
+export function createSingleFlight<T>(): SingleFlight<T> {
   let inFlight: Promise<T> | null = null
   let generation = 0
 
-  return (run: (context: LoadContext) => Promise<T>, options: LoadOptions = {}): Promise<T> => {
+  const single = (run: (context: LoadContext) => Promise<T>, options: LoadOptions = {}): Promise<T> => {
     if (inFlight && !options.force) return inFlight
     const myGeneration = ++generation
     let started: Promise<T>
@@ -35,4 +41,12 @@ export function createSingleFlight<T>() {
     inFlight = promise
     return promise
   }
+
+  return Object.assign(single, {
+    invalidate: () => {
+      // 只递增代际：正在飞的请求继续跑完，但 isCurrent() 会变为 false，结果被丢弃
+      generation += 1
+      inFlight = null
+    },
+  })
 }

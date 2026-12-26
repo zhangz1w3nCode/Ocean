@@ -36,7 +36,8 @@ const App: FC = () => {
     }
     let cancelled = false
     assetRootReadyRef.current = false
-    void loadAssetRoot().then(() => {
+    // force：项目切换时作废上一个项目 in-flight 的 assetRoot 读取，避免旧响应写回
+    void loadAssetRoot({ force: true }).then(() => {
       if (cancelled) return
       assetRootReadyRef.current = true
       setAssetRootVersion((version) => version + 1)

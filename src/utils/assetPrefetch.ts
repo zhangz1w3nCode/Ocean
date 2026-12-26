@@ -7,6 +7,9 @@
 // 避免「当前页还没读完就开始预热」与「审核 git 状态与页面数据抢主进程」。
 // 失败不会记为已完成：下一次 ensure/prefetch 会重试。
 import type { PageType } from '../stores/appStore'
+// 静态引入：reviewStore 已在启动 app-core chunk 里（appStore/审核提示链），不增加启动字节；
+// 静态引入还能让 reset() 同步作废 review 的 in-flight 请求（顺序确定，不依赖动态 import 的时序）。
+import { useReviewStore } from '../stores/reviewStore'
 
 export type AssetKind = 'nodes' | 'workflows' | 'resources' | 'agents' | 'knowledges' | 'skills' | 'codebases'
 
@@ -59,11 +62,18 @@ const cancelIdleDefault = (handle: number): void => {
   else window.clearTimeout(handle)
 }
 
+export interface ReviewLoadOptions {
+  /** reset（项目/资产来源切换）后必须 force：否则会复用上一个项目 in-flight 的 review load */
+  force?: boolean
+}
+
 export interface AssetSchedulerDeps {
   loaders: Record<AssetKind, () => Promise<unknown>>
-  loadReviewState: () => Promise<unknown>
+  loadReviewState: (options?: ReviewLoadOptions) => Promise<unknown>
   scheduleIdle?: (cb: () => void) => number
   cancelIdle?: (handle: number) => void
+  /** 代际切换（reset）时同步调用：用于作废正在飞、属于旧项目/旧资产来源的请求 */
+  onReset?: () => void
 }
 
 export interface AssetScheduler {
@@ -72,16 +82,23 @@ export interface AssetScheduler {
   ensurePageAssets: (page: PageType) => void
   scheduleStartupAssets: (page: PageType) => void
   reset: () => void
-  snapshot: () => { done: AssetKind[]; queue: AssetKind[]; pending: AssetKind[]; generation: number }
+  snapshot: () => { done: AssetKind[]; queue: AssetKind[]; pending: AssetKind[]; running: AssetKind[]; generation: number }
 }
 
 export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
   const scheduleIdle = deps.scheduleIdle || scheduleIdleDefault
   const cancelIdle = deps.cancelIdle || cancelIdleDefault
+  const onReset = deps.onReset || (() => useReviewStore.getState().invalidate())
 
   let done = new Set<AssetKind>()
   let queue: AssetKind[] = []
+  // 已入队、尚未开始执行
   let pending = new Set<AssetKind>()
+  // 已开始执行（含运行中）：同一个 kind 在完成前不允许再入队，调用方拿到同一个 Promise
+  let tasks = new Map<AssetKind, Promise<boolean>>()
+  let retries = new Map<AssetKind, number>()
+  // 失败后自动再排一次（每个 kind 一次），避免一次瞬时失败让 @/% 引用长期缺类
+  const MAX_AUTO_RETRIES = 1
   let idleHandle: number | null = null
   let generation = 0
   // 串行链：所有真实加载都挂在这条链上，保证 strict 顺序
@@ -94,19 +111,32 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
       if (gen === generation) done.add(kind)
       return true
     } catch (error) {
-      // 不标记 done：瞬时失败允许下一次 ensure/prefetch 重试
+      // 不标记 done：瞬时失败允许下一次 ensure/prefetch 重试；这里再自动排一次
       console.error(`加载资产列表失败（${kind}）:`, error)
+      if (gen === generation) {
+        const used = retries.get(kind) ?? 0
+        if (used < MAX_AUTO_RETRIES && !queue.includes(kind)) {
+          retries.set(kind, used + 1)
+          queue.push(kind)
+        }
+      }
       return false
     }
   }
 
   const enqueue = (kind: AssetKind, gen: number): Promise<boolean> => {
-    const task = chain.then(() => {
+    const existing = tasks.get(kind)
+    if (existing) return existing
+    const runTask = chain.then(() => {
       pending.delete(kind)
       return execute(kind, gen)
     })
-    chain = task.then(() => undefined, () => undefined)
+    const task = runTask.finally(() => {
+      if (tasks.get(kind) === task) tasks.delete(kind)
+    })
+    tasks.set(kind, task)
     pending.add(kind)
+    chain = runTask.then(() => undefined, () => undefined)
     return task
   }
 
@@ -129,6 +159,9 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
   }
 
   const loadAssetNow = (kind: AssetKind): Promise<void> => {
+    // 已经在跑：直接复用同一个 Promise，不再排第二次
+    const running = tasks.get(kind)
+    if (running) return running.then(() => undefined)
     // 立即加载优先：从空闲队列里摘掉，并按调用顺序排进串行链
     queue = queue.filter((item) => item !== kind)
     return enqueue(kind, generation).then(() => undefined)
@@ -136,7 +169,7 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
 
   const prefetchAssets = (kinds: AssetKind[]): void => {
     for (const kind of kinds) {
-      if (done.has(kind) || pending.has(kind) || queue.includes(kind)) continue
+      if (done.has(kind) || tasks.has(kind) || pending.has(kind) || queue.includes(kind)) continue
       queue.push(kind)
     }
     schedulePump()
@@ -144,7 +177,7 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
 
   const ensurePageAssets = (page: PageType): void => {
     for (const kind of PAGE_ASSETS[page] || []) {
-      if (done.has(kind) || pending.has(kind) || queue.includes(kind)) continue
+      if (done.has(kind) || tasks.has(kind) || pending.has(kind) || queue.includes(kind)) continue
       void loadAssetNow(kind)
     }
   }
@@ -161,8 +194,10 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
       if (gen !== generation) return
       // 审核状态：保存提示（已入队/已保存）与托管状态依赖它。
       // 它的 git 子进程会阻塞主进程，必须等当前页数据落库后再跑。
+      // reset 之后（项目/资产来源切换）必须 force：否则会复用上一个项目 in-flight 的 Promise，
+      // 旧项目的 status/pending 会被写回（审核复核 repro: review-reset-race）。
       try {
-        await deps.loadReviewState()
+        await deps.loadReviewState({ force: gen > 0 })
       } catch (error) {
         console.error('加载审核状态失败:', error)
       }
@@ -177,9 +212,18 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
     done = new Set()
     queue = []
     pending = new Set()
+    // 旧一代的运行中任务继续跑完，但不再被登记（其结果也不会写 done）
+    tasks = new Map()
+    retries = new Map()
     if (idleHandle !== null) {
       cancelIdle(idleHandle)
       idleHandle = null
+    }
+    // 同步作废旧项目/旧资产来源的 review 请求：即使调用方随后没有 force，也不会复用旧 Promise
+    try {
+      onReset()
+    } catch (error) {
+      console.error('作废旧审核请求失败:', error)
     }
   }
 
@@ -189,14 +233,12 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
     ensurePageAssets,
     scheduleStartupAssets,
     reset,
-    snapshot: () => ({ done: [...done], queue: [...queue], pending: [...pending], generation }),
+    snapshot: () => ({ done: [...done], queue: [...queue], pending: [...pending], running: [...tasks.keys()], generation }),
   }
 }
 
-const loadReviewStateDefault = async (): Promise<unknown> => {
-  const module = await import('../stores/reviewStore')
-  return module.useReviewStore.getState().load()
-}
+const loadReviewStateDefault = async (options?: ReviewLoadOptions): Promise<unknown> =>
+  useReviewStore.getState().load({ force: options?.force })
 
 const defaultScheduler = createAssetScheduler({
   loaders: defaultLoaders,

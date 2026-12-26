@@ -30,6 +30,8 @@ interface ReviewState {
   loadStatus: (options?: LoadOptions) => Promise<void>
   loadLists: (options?: LoadOptions) => Promise<void>
   load: (options?: LoadOptions) => Promise<void>
+  /** 项目/资产来源切换：作废进行中的 status/lists 请求（旧结果不写回） */
+  invalidate: () => void
   approve: (entry: ReviewEntry, message?: string) => Promise<{ success: boolean; hash?: string; error?: string }>
   reject: (entry: ReviewEntry, reason: string) => Promise<{ success: boolean; error?: string }>
 }
@@ -75,6 +77,12 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
       get().loadLists({ force: options?.force }),
     ])
   }, options),
+
+  invalidate: () => {
+    loadStatusSingleFlight.invalidate()
+    loadListsSingleFlight.invalidate()
+    loadSingleFlight.invalidate()
+  },
 
   approve: async (entry, message) => {
     const res = await approveReview(entry.kind, entry.name, entry.timestamp, message)

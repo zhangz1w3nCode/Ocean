@@ -17,6 +17,7 @@ import {
 } from '../utils/storage'
 
 import { updateCachedAssetRoot } from '../utils/asset-config'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 // 默认 Agentic 工具配置
 const defaultAgenticTools: { type: AgenticToolType; description: string }[] = [
   { type: 'file-read', description: '读取指定路径的文件内容，支持分段读取' },
@@ -57,11 +58,13 @@ interface SettingsState {
   // 资产加载来源
   assetRoot: AssetRoot
   setAssetRoot: (root: AssetRoot) => Promise<void>
-  loadAssetRoot: () => Promise<void>
+  loadAssetRoot: (options?: LoadOptions) => Promise<void>
 
   // 数据加载状态
   isLoaded: boolean
 }
+
+const loadAssetRootSingleFlight = createSingleFlight<void>()
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   // LLM 提供商
@@ -342,10 +345,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await saveAssetRootToProject(root)
     set({ assetRoot: root })
   },
-  loadAssetRoot: async () => {
+  loadAssetRoot: (options) => loadAssetRootSingleFlight(async ({ isCurrent }) => {
     const root = await loadAssetRootFromProject()
+    // 项目切换后旧项目的响应不允许写回（App 侧用 force 开启新一代）
+    if (!isCurrent()) return
     set({ assetRoot: root })
-  },
+  }, options),
   // 当前选中的设置分类
   currentCategory: 'llm',
   setCurrentCategory: (category) => {
