@@ -173,6 +173,12 @@ const electronAPI = {
   reviewSyncPlan: () => ipcRenderer.invoke('review-sync-plan'),
   reviewSyncApply: () => ipcRenderer.invoke('review-sync-apply'),
 
+  // 资产引用图（只读，读线上 .ocean，每次重新扫描）
+  referenceIn: (kind, name) => ipcRenderer.invoke('reference-in', kind, name),
+  referenceOut: (kind, name) => ipcRenderer.invoke('reference-out', kind, name),
+  referenceGraph: (options) => ipcRenderer.invoke('reference-graph', options),
+  referenceImpact: (kind, name) => ipcRenderer.invoke('reference-impact', kind, name),
+
 }
 
 // 通过 window 暴露

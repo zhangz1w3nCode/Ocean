@@ -556,6 +556,35 @@ export interface CodebaseSearchHit {
 // 六类托管资产
 export type AssetKind = 'nodes' | 'resources' | 'agents' | 'knowledges' | 'skills' | 'workflows'
 
+// ===== 资产引用图（与 electron/core/reference-graph.ts 的只读 IPC 返回一致）=====
+export interface ReferenceNode {
+  kind: AssetKind
+  name: string
+  // 相对 .ocean/ 的主文档路径；悬空目标使用规范路径。
+  path: string
+  missing?: true
+  // 查询直接入向/出向邻居时，对应边的 relation。
+  relation?: string
+  // impact 的传递深度（审核详情只取直接入向，通常不出现）。
+  depth?: number
+}
+
+export interface ReferenceEdge {
+  from: string
+  to: string
+  relation?: string
+}
+
+export interface ReferenceGraphData {
+  nodes: ReferenceNode[]
+  edges: ReferenceEdge[]
+}
+
+export interface ReferenceImpactData {
+  count: number
+  references: ReferenceNode[]
+}
+
 export type ReviewStatus = 'pending' | 'approved' | 'rejected'
 
 // 审核来源（只影响卡片展示：新建 = 全新增）

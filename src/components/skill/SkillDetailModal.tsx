@@ -6,6 +6,7 @@ import { Modal, Button, MarkdownRenderer } from '../ui'
 import { loadSkillResources } from '../../utils/storage'
 import { SkillResourceDetailModal } from './SkillResourceDetailModal'
 import type { SkillFile, SkillResource } from '../../types'
+import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 type TabType = 'content' | 'scripts' | 'references' | 'examples'
 
@@ -162,16 +163,16 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
         </div>
 
         {/* 内容区域 */}
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden pr-2">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-2">
           {activeTab === 'content' ? (
-            <div className="flex-1 min-h-0 flex flex-col space-y-4">
+            <div className="min-h-[220px] flex flex-col space-y-4">
               {/* 技能内容 */}
-              <div className="flex-1 min-h-0 flex flex-col">
+              <div className="flex flex-col">
                 <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
                   <FileText size={16} />
                   技能内容
                 </label>
-                <div className="bg-gray-50 rounded-lg p-4 flex-1 min-h-0 overflow-y-auto">
+                <div className="bg-gray-50 rounded-lg p-4">
                   {skill.content ? (
                     <MarkdownRenderer content={skill.content} />
                   ) : (
@@ -222,6 +223,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
               </div>
             </div>
           )}
+          <AssetReferencesPanel kind="skills" name={skill.name} />
         </div>
       </Modal>
 

@@ -11,6 +11,7 @@ import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useState, useEffect } from 'react'
 import type { Workflow } from '../types'
+import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { workflows, addWorkflow, deleteWorkflow, isLoaded, loadWorkflows } = useWorkflowStore()
@@ -112,6 +113,8 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     setViewingWorkflow(workflow)
     setIsDetailOpen(true)
   }
+
+  useRequestedAssetDetail('workflows', isLoaded, workflows, handleCardClick)
 
   // 关闭详情弹窗
   const handleDetailClose = () => {

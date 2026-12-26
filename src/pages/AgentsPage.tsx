@@ -8,9 +8,10 @@ import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
+import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const AgentsPage: FC = () => {
-  const { agentFiles, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
+  const { agentFiles, isLoaded, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
     useAgentStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -47,6 +48,8 @@ export const AgentsPage: FC = () => {
     setViewingAgent(agent)
     setIsDetailOpen(true)
   }
+
+  useRequestedAssetDetail('agents', isLoaded, agentFiles, handleCardClick)
 
   // 关闭详情弹窗
   const handleDetailClose = () => {

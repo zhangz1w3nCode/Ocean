@@ -3,6 +3,7 @@ import { Clock, FileText, GitCommitHorizontal, History, ShieldCheck } from 'luci
 import { Card } from '../ui'
 import type { AssetKind, ReviewCommitEntry, ReviewEntry } from '../../types'
 import { REVIEW_KIND_LABELS, entryFileCount, formatRelativeTime } from '../../utils/reviewFilters'
+import { ReviewReferenceImpact } from '../reference/ReviewReferenceImpact'
 
 interface ReviewCardProps {
   entry: ReviewEntry
@@ -63,6 +64,10 @@ export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
           <FileText size={12} />
           {entryFileCount(entry)} 个文件
         </span>
+      </div>
+
+      <div className="mb-3">
+        <ReviewReferenceImpact kind={entry.kind} name={entry.name} compact />
       </div>
 
       <div className="flex-1 rounded-lg bg-gray-50 p-3">

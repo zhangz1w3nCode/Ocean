@@ -9,6 +9,8 @@ import {
   impact,
   readReferenceGraphConfig,
   readReferenceGraphDepth,
+  referenceNeighbors,
+  subgraphAround,
   whatRefs,
   whoRefs,
   writeReferenceGraphDepth,
@@ -89,6 +91,32 @@ describe('buildReferenceGraph', () => {
     expect(whatRefs(graph, 'nodes', 'a')).toEqual([
       { kind: 'skills', name: 'base', path: 'skills/base/SKILL.md' },
     ])
+  })
+
+  it('referenceNeighbors 保留 direct edge 的 relation，并按 kind/name 稳定排序', () => {
+    const graph = buildReferenceGraph(scanAssets(fixture()))
+    expect(referenceNeighbors(graph, 'skills', 'base', 'in')).toEqual([
+      { kind: 'nodes', name: 'a', path: 'nodes/a.md', relation: 'uses' },
+    ])
+    expect(referenceNeighbors(graph, 'agents', 'x', 'out')).toEqual([
+      { kind: 'workflows', name: 'w', path: 'workflows/w/WORKFLOW.md' },
+    ])
+    expect(referenceNeighbors(graph, 'nodes', 'missing', 'in')).toEqual([])
+  })
+
+  it('subgraphAround 沿无向邻接扩展，中心不存在时返回空图', () => {
+    const graph = buildReferenceGraph(scanAssets(fixture()))
+    const depth1 = subgraphAround(graph, 'nodes', 'a', 1)
+    expect(depth1.nodes.map((node) => `${node.kind}/${node.name}`)).toEqual([
+      'nodes/a',
+      'skills/base',
+      'workflows/w',
+    ])
+    expect(depth1.edges).toEqual([
+      { from: 'nodes/a', to: 'skills/base', relation: 'uses' },
+      { from: 'workflows/w', to: 'nodes/a' },
+    ])
+    expect(subgraphAround(graph, 'nodes', 'missing', 1)).toEqual({ nodes: [], edges: [] })
   })
 
   it('impact 深度 1/2 可配，循环引用不会死循环', () => {

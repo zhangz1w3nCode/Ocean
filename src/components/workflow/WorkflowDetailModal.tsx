@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { GitBranch, MessageSquare, FileText, Loader2 } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { Workflow } from '../../types'
+import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface WorkflowDetailModalProps {
   isOpen: boolean
@@ -199,6 +200,8 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
             )}
           </div>
         </div>
+
+        <AssetReferencesPanel kind="workflows" name={workflow.name} />
       </div>
     </Modal>
   )

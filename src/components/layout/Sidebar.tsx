@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Bot, FolderGit2, Folder, ArrowRightLeft, BookOpen, Settings, Wand2, ClipboardList, Code, ShieldCheck } from 'lucide-react'
+import { Bot, FolderGit2, Folder, ArrowRightLeft, BookOpen, Settings, Wand2, ClipboardList, Code, ShieldCheck, Network } from 'lucide-react'
 import { useAppStore, type PageType } from '../../stores/appStore'
 import { useProjectStore } from '../../stores/projectStore'
 
@@ -26,6 +26,7 @@ const navItemDefinitions: { id: PageType; label: string; icon: typeof Bot }[] = 
   { id: 'agents', label: '智能体', icon: Bot },
   { id: 'skills', label: '技能', icon: Wand2 },
   { id: 'knowledges', label: '知识', icon: BookOpen },
+  { id: 'reference-graph', label: '引用图', icon: Network },
   { id: 'workflows', label: '工作流', icon: FolderGit2 },
   { id: 'review', label: '审核', icon: ShieldCheck },
   { id: 'tasks', label: '任务', icon: ClipboardList },
