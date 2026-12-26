@@ -7,13 +7,17 @@ import type { AssetKind, ReferenceGraphData } from '../../types'
 import { useAgentStore } from '../../stores/agentStore'
 import { useKnowledgeStore } from '../../stores/knowledgeStore'
 import { useNodeStore } from '../../stores/nodeStore'
+import { useReferenceGraphFilterStore } from '../../stores/referenceGraphFilterStore'
 import { useResourceStore } from '../../stores/resourceStore'
 import { useSkillStore } from '../../stores/skillStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { fetchReferenceGraph } from '../../utils/referenceApi'
 import { openAssetDetail } from '../../utils/assetNavigation'
+import { Dropdown } from '../ui'
 import {
+  REFERENCE_FILTER_KIND_ORDER,
   REFERENCE_KIND_ORDER,
+  filterReferenceGraph,
   getReferenceKindBadge,
   toReferenceForceGraphData,
 } from './referenceGraphModel'
@@ -95,6 +99,16 @@ export const ReferenceGraphView: FC = () => {
   const skillFiles = useSkillStore((state) => state.skillFiles)
   const workflows = useWorkflowStore((state) => state.workflows)
 
+  const {
+    visibleKinds,
+    showMissing,
+    toggleKind,
+    selectAllKinds,
+    clearKinds,
+    setShowMissing,
+    resetFilter,
+  } = useReferenceGraphFilterStore()
+
   const [viewMode, setViewMode] = useState<ViewMode>('global')
   const [centerValue, setCenterValue] = useState('')
   const [depth, setDepth] = useState(1)
@@ -129,6 +143,18 @@ export const ReferenceGraphView: FC = () => {
   }, [agentFiles, knowledgeFiles, nodeDefinitions, resourceFiles, skillFiles, workflows])
 
   const optionCount = REFERENCE_KIND_ORDER.reduce((sum, kind) => sum + assets[kind].length, 0)
+
+  // 中心资产下拉：把六类资产扁平化为自研 Dropdown 的选项，值保持 `kind/name` 语义不变，
+  // 空字符串代表全局视图，标签用「类型 · 名称」区分同名资产。
+  const centerAssetOptions = useMemo(() => {
+    const options: Array<{ value: string; label: string }> = [{ value: '', label: '全局视图' }]
+    REFERENCE_KIND_ORDER.forEach((kind) => {
+      assets[kind].forEach((asset) => {
+        options.push({ value: asset.value, label: `${getReferenceKindBadge(kind).label} · ${asset.name}` })
+      })
+    })
+    return options
+  }, [assets])
 
   const loadGraph = useCallback(async (center?: { kind: AssetKind; name: string }, requestedDepth?: number) => {
     const requestId = ++requestIdRef.current
@@ -170,11 +196,23 @@ export const ReferenceGraphView: FC = () => {
     return () => observer.disconnect()
   }, [])
 
+  // 过滤只在渲染层进行：中心资产 / 深度仍按完整图计算，这里再把不符合的节点及其相关边剔除。
+  const displayGraph = useMemo(
+    () => filterReferenceGraph(graph, visibleKinds, showMissing),
+    [graph, visibleKinds, showMissing],
+  )
+
+  // 过滤条件变化时清掉可能已被隐藏的悬浮目标，避免残留 tooltip。
+  useEffect(() => {
+    setHoveredNode(null)
+    setHoveredLink(null)
+  }, [visibleKinds, showMissing])
+
   const forceGraphData = useMemo(() => {
-    const base = toReferenceForceGraphData(graph)
+    const base = toReferenceForceGraphData(displayGraph)
     const inDegree = new Map<string, number>()
     const outDegree = new Map<string, number>()
-    graph.edges.forEach((edge) => {
+    displayGraph.edges.forEach((edge) => {
       outDegree.set(edge.from, (outDegree.get(edge.from) ?? 0) + 1)
       inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1)
     })
@@ -191,26 +229,26 @@ export const ReferenceGraphView: FC = () => {
       }) as ReferenceVisualNode[],
       links: base.links,
     }
-  }, [graph, graphSize.height, graphSize.width])
+  }, [displayGraph, graphSize.height, graphSize.width])
 
   const relatedNodeIds = useMemo(() => {
     if (!hoveredNode) return new Set<string>()
     const related = new Set<string>([hoveredNode.id])
-    graph.edges.forEach((edge) => {
+    displayGraph.edges.forEach((edge) => {
       if (edge.from === hoveredNode.id) related.add(edge.to)
       if (edge.to === hoveredNode.id) related.add(edge.from)
     })
     return related
-  }, [graph.edges, hoveredNode])
+  }, [displayGraph.edges, hoveredNode])
 
   const relatedLinkKeys = useMemo(() => {
     if (!hoveredNode) return new Set<string>()
     return new Set(
-      graph.edges
+      displayGraph.edges
         .filter((edge) => edge.from === hoveredNode.id || edge.to === hoveredNode.id)
         .map((edge) => `${edge.from}\u0000${edge.to}`),
     )
-  }, [graph.edges, hoveredNode])
+  }, [displayGraph.edges, hoveredNode])
 
   const nodeRadius = useCallback((
     node: ReferenceVisualNode,
@@ -402,7 +440,7 @@ export const ReferenceGraphView: FC = () => {
   ])
 
   useEffect(() => {
-    if (graph.nodes.length === 0 || graphSize.width === 0 || graphSize.height === 0) return
+    if (displayGraph.nodes.length === 0 || graphSize.width === 0 || graphSize.height === 0) return
     const timer = window.setTimeout(() => {
       const forceGraph = graphRef.current
       if (!forceGraph) return
@@ -421,7 +459,7 @@ export const ReferenceGraphView: FC = () => {
       window.clearTimeout(timer)
       window.clearTimeout(fitTimer)
     }
-  }, [config.linkDistance, graph, graphSize.height, graphSize.width])
+  }, [config.linkDistance, displayGraph, graphSize.height, graphSize.width])
 
   const handleCenterChange = (value: string) => {
     setCenterValue(value)
@@ -463,6 +501,7 @@ export const ReferenceGraphView: FC = () => {
 
   const resetSettings = () => {
     setConfig(DEFAULT_REFERENCE_GRAPH_CONFIG)
+    resetFilter()
     setCenterValue('')
     setDepth(1)
     setViewMode('global')
@@ -481,11 +520,11 @@ export const ReferenceGraphView: FC = () => {
 
   const hoveredNodeDetails = useMemo(() => {
     if (!hoveredNode) return null
-    const outgoing = graph.edges.filter((edge) => edge.from === hoveredNode.id)
-    const incoming = graph.edges.filter((edge) => edge.to === hoveredNode.id)
-    const nameById = new Map(graph.nodes.map((node) => [`${node.kind}/${node.name}`, node.name]))
+    const outgoing = displayGraph.edges.filter((edge) => edge.from === hoveredNode.id)
+    const incoming = displayGraph.edges.filter((edge) => edge.to === hoveredNode.id)
+    const nameById = new Map(displayGraph.nodes.map((node) => [`${node.kind}/${node.name}`, node.name]))
     return { outgoing, incoming, nameById }
-  }, [graph.edges, graph.nodes, hoveredNode])
+  }, [displayGraph.edges, displayGraph.nodes, hoveredNode])
 
   const tooltipWidth = 268
   const tooltipLeft = Math.max(12, Math.min(pointer.x + 16, Math.max(12, graphSize.width - tooltipWidth - 12)))
@@ -518,6 +557,13 @@ export const ReferenceGraphView: FC = () => {
               <p className="text-sm text-gray-400 mt-1">
                 {viewMode === 'centered' ? '该中心在已通过版本中没有引用关系' : '资产之间产生引用后会显示在这里'}
               </p>
+            </div>
+          </div>
+        ) : displayGraph.nodes.length === 0 ? (
+          <div className="h-full flex items-center justify-center">
+            <div className="text-center">
+              <Network size={48} className="text-gray-300 mx-auto mb-4" />
+              <p className="text-gray-500">当前筛选下没有节点</p>
             </div>
           </div>
         ) : (
@@ -670,10 +716,10 @@ export const ReferenceGraphView: FC = () => {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 300, opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="absolute top-4 right-4 w-72 bg-white shadow-lg border border-gray-200 z-30 overflow-hidden rounded-xl"
+            className="absolute top-4 right-4 w-64 bg-white shadow-lg border border-gray-200 z-30 overflow-hidden rounded-xl"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-              <span className="text-sm font-medium text-gray-800">图谱设置</span>
+              <span className="text-xs font-medium text-gray-500">图谱设置</span>
               <button
                 onClick={() => setShowSettings(false)}
                 className="p-1 rounded-lg hover:bg-gray-100 transition-colors"
@@ -683,32 +729,25 @@ export const ReferenceGraphView: FC = () => {
               </button>
             </div>
 
-            <div className="p-4 space-y-4">
+            <div className="p-4 space-y-3">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600">中心资产</span>
+                  <span className="text-xs text-gray-500">中心资产</span>
                   <span className="text-xs text-gray-400">{viewMode === 'centered' ? '局部' : '全局'}</span>
                 </div>
-                <select
+                <Dropdown
                   value={centerValue}
-                  onChange={(event) => handleCenterChange(event.target.value)}
+                  options={centerAssetOptions}
+                  onChange={handleCenterChange}
                   disabled={optionCount === 0 || loading}
-                  className="h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-gray-700 outline-none hover:border-gray-300 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <option value="">全局视图</option>
-                  {REFERENCE_KIND_ORDER.map((kind) => assets[kind].length > 0 && (
-                    <optgroup key={kind} label={getReferenceKindBadge(kind).label}>
-                      {assets[kind].map((asset) => (
-                        <option key={asset.value} value={asset.value}>{asset.name}</option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  placeholder="全局视图"
+                  className="w-full"
+                />
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600">深度</span>
+                  <span className="text-xs text-gray-500">深度</span>
                   <span className="text-sm font-medium text-blue-500">{depth}</span>
                 </div>
                 <input
@@ -723,21 +762,90 @@ export const ReferenceGraphView: FC = () => {
                 />
               </div>
 
-              <div className="space-y-2">
-                <span className="text-sm text-gray-600">节点大小依据</span>
-                <select
-                  value={config.nodeSizeBasis}
-                  onChange={(event) => updateConfig('nodeSizeBasis', event.target.value as NodeSizeBasis)}
-                  className="h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-gray-700 outline-none hover:border-gray-300 focus:border-blue-500"
+              <div className="border-t border-gray-100" />
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-gray-500">显示资产类型</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={selectAllKinds}
+                      className="text-xs text-blue-500 transition-colors hover:text-blue-600"
+                      title="全选资产类型"
+                    >
+                      全选
+                    </button>
+                    <button
+                      onClick={clearKinds}
+                      className="text-xs text-blue-500 transition-colors hover:text-blue-600"
+                      title="清空资产类型"
+                    >
+                      清空
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  {REFERENCE_FILTER_KIND_ORDER.map((kind) => {
+                    const enabled = visibleKinds.includes(kind)
+                    return (
+                      <div key={kind} className="flex h-7 items-center justify-between">
+                        <span className="text-sm text-gray-600">{getReferenceKindBadge(kind).label}</span>
+                        <button
+                          onClick={() => toggleKind(kind)}
+                          role="switch"
+                          aria-checked={enabled}
+                          title={`显示${getReferenceKindBadge(kind).label}`}
+                          className={`relative h-5 w-10 rounded-full transition-colors ${
+                            enabled ? 'bg-blue-500' : 'bg-gray-200'
+                          }`}
+                        >
+                          <span
+                            className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                              enabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="flex h-7 items-center justify-between">
+                <span className="text-xs text-gray-500">显示缺失目标</span>
+                <button
+                  onClick={() => setShowMissing(!showMissing)}
+                  role="switch"
+                  aria-checked={showMissing}
+                  title="显示缺失目标"
+                  className={`relative h-5 w-10 rounded-full transition-colors ${
+                    showMissing ? 'bg-blue-500' : 'bg-gray-200'
+                  }`}
                 >
-                  <option value="degree">引用度数</option>
-                  <option value="fixed">统一大小</option>
-                </select>
+                  <span
+                    className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      showMissing ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs text-gray-500">节点大小依据</span>
+                <Dropdown
+                  value={config.nodeSizeBasis}
+                  options={[
+                    { value: 'degree', label: '引用度数' },
+                    { value: 'fixed', label: '统一大小' },
+                  ]}
+                  onChange={(value) => updateConfig('nodeSizeBasis', value as NodeSizeBasis)}
+                  className="w-full"
+                />
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600">节点大小</span>
+                  <span className="text-xs text-gray-500">节点大小</span>
                   <span className="text-sm font-medium text-blue-500">{config.nodeSize}</span>
                 </div>
                 <input
@@ -751,28 +859,30 @@ export const ReferenceGraphView: FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-between py-1">
-                <span className="text-sm text-gray-600">展示关系标签</span>
+              <div className="flex h-7 items-center justify-between">
+                <span className="text-xs text-gray-500">展示关系标签</span>
                 <button
                   onClick={() => updateConfig('showRelationLabels', !config.showRelationLabels)}
-                  className={`relative w-10 h-5 rounded-full transition-colors ${
+                  role="switch"
+                  aria-checked={config.showRelationLabels}
+                  title="展示关系标签"
+                  className={`relative h-5 w-10 rounded-full transition-colors ${
                     config.showRelationLabels ? 'bg-blue-500' : 'bg-gray-200'
                   }`}
-                  title="展示关系标签"
                 >
                   <div
-                    className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                    className={`absolute top-0.5 left-0.5 h-4 w-4 bg-white rounded-full shadow transition-transform ${
                       config.showRelationLabels ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
                 </button>
               </div>
 
-              <div className="border-t border-gray-100 my-2" />
+              <div className="border-t border-gray-100" />
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600">连线长度</span>
+                  <span className="text-xs text-gray-500">连线长度</span>
                   <span className="text-sm font-medium text-blue-500">{config.linkDistance}</span>
                 </div>
                 <input
@@ -788,7 +898,7 @@ export const ReferenceGraphView: FC = () => {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-gray-600">节点标签大小</span>
+                  <span className="text-xs text-gray-500">节点标签大小</span>
                   <span className="text-sm font-medium text-blue-500">{config.labelSize}</span>
                 </div>
                 <input
@@ -802,7 +912,7 @@ export const ReferenceGraphView: FC = () => {
                 />
               </div>
 
-              <div className="pt-2 border-t border-gray-100 space-y-2">
+              <div className="pt-1 border-t border-gray-100">
                 <button
                   onClick={resetSettings}
                   className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"

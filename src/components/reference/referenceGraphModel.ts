@@ -10,6 +10,16 @@ export const REFERENCE_KIND_ORDER: AssetKind[] = [
   'workflows',
 ]
 
+/** 过滤面板展示顺序（PRD：节点 / 资源 / 智能体 / 技能 / 工作流 / 知识）。 */
+export const REFERENCE_FILTER_KIND_ORDER: AssetKind[] = [
+  'nodes',
+  'resources',
+  'agents',
+  'skills',
+  'workflows',
+  'knowledges',
+]
+
 export interface ReferenceKindBadge {
   label: string
   color: string
@@ -31,6 +41,28 @@ export interface ReferenceForceGraphData {
 }
 
 export const referenceNodeId = (kind: AssetKind, name: string): string => `${kind}/${name}`
+
+/**
+ * 渲染层过滤：先剔除不在 visibleKinds 内的节点，再剔除所有触达被隐藏节点的边；
+ * showMissing 为 false 时把「缺失目标」节点一并视为隐藏。纯函数，保留原节点/边对象引用，
+ * 全选 + 显示缺失目标时与原始图等价。
+ */
+export function filterReferenceGraph(
+  graph: ReferenceGraphData,
+  visibleKinds: Iterable<AssetKind>,
+  showMissing: boolean,
+): ReferenceGraphData {
+  const kinds = new Set(visibleKinds)
+  const visibleIds = new Set<string>()
+  const nodes = graph.nodes.filter((node) => {
+    if (!kinds.has(node.kind)) return false
+    if (!showMissing && node.missing) return false
+    visibleIds.add(referenceNodeId(node.kind, node.name))
+    return true
+  })
+  const edges = graph.edges.filter((edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to))
+  return { nodes, edges }
+}
 
 /** 用 WikiLink 同一套路径判定获取六类资产的 chip 文案与配色。 */
 export function getReferenceKindBadge(kind: AssetKind): ReferenceKindBadge {
