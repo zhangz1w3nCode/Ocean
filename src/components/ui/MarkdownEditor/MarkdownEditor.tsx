@@ -15,7 +15,7 @@ import type { ReferenceItem } from '../../../types'
 // 代价：正文里的普通行内代码也会被当作引用块（高亮/点击重编辑/退格整块删除），已与用户确认可接受
 const REFERENCE_PATTERN = /`([^`\n]+)`/g
 
-interface MarkdownEditorProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
+export interface MarkdownEditorProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
   label?: string
   error?: string
   invalid?: boolean

@@ -1191,14 +1191,14 @@ export const loadWorkflowFromFolder = async (name: string): Promise<any | null> 
   // Electron 环境：从文件夹加载
   try {
     // 1. 加载 WORKFLOW.md
-    const mdResult = await window.electronAPI!.loadWorkflowMd(name)
+    const mdResult = await withAssetReadSlot(() => window.electronAPI!.loadWorkflowMd(name))
     if (!mdResult.success || !mdResult.content) {
       console.error('加载 WORKFLOW.md 失败:', mdResult.error)
       return null
     }
 
     // 2. 加载 flow.json
-    const flowResult = await window.electronAPI!.loadWorkflowFlowJson(name)
+    const flowResult = await withAssetReadSlot(() => window.electronAPI!.loadWorkflowFlowJson(name))
     let nodes: any[] = []
     let edges: any[] = []
 
@@ -1217,7 +1217,7 @@ export const loadWorkflowFromFolder = async (name: string): Promise<any | null> 
               const nodeName = node.data.nodeDefName || node.data.nodeRefPath.split('/').pop()?.replace('.md', '')
 
               if (nodeName) {
-                const nodeFileResult = await window.electronAPI!.loadNodeFile(nodeName)
+                const nodeFileResult = await withAssetReadSlot(() => window.electronAPI!.loadNodeFile(nodeName))
 
                 if (nodeFileResult.success && nodeFileResult.content) {
                   // 解析节点文件内容
@@ -1335,15 +1335,8 @@ export const loadAllWorkflowFolders = async (): Promise<any[]> => {
       return []
     }
 
-    const workflows: any[] = []
-    for (const folderName of result.folders) {
-      const workflow = await loadWorkflowFromFolder(folderName)
-      if (workflow) {
-        workflows.push(workflow)
-      }
-    }
-
-    return workflows
+    const loaded = await mapAssetFiles(result.folders, (folderName: string) => loadWorkflowFromFolder(folderName))
+    return loaded.filter((workflow): workflow is any => !!workflow)
   } catch (error) {
     console.error('加载工作流文件夹列表失败:', error)
     return []
@@ -1527,22 +1520,21 @@ export const loadNodeFilesFromLocal = async (): Promise<any[]> => {
     const result = await window.electronAPI!.loadAllNodeFiles()
 
     if (result.success && result.files) {
-      const nodes: any[] = []
-
-      for (const fileName of result.files) {
+      const loaded = await mapAssetFiles(result.files, async (fileName: string): Promise<any | null> => {
         const nodeName = fileName.replace(/\.md$/, '')
-        const contentResult = await window.electronAPI!.loadNodeFile(nodeName)
+        const contentResult = await withAssetReadSlot(() => window.electronAPI!.loadNodeFile(nodeName))
         if (contentResult.success && contentResult.content) {
           const node = parseNodeMarkdown(contentResult.content, fileName)
-          nodes.push({
+          return {
             ...node,
             createdAt: contentResult.mtime || new Date().toISOString(),
             updatedAt: contentResult.mtime || new Date().toISOString(),
-          })
+          }
         }
-      }
+        return null
+      })
 
-      return nodes
+      return loaded.filter((node): node is any => node !== null)
     }
     return []
   } catch (error) {
@@ -1710,16 +1702,14 @@ export const loadResourceFilesFromLocal = async (): Promise<any[]> => {
     const result = await window.electronAPI!.loadAllResourceFiles()
 
     if (result.success && result.files) {
-      const resources: any[] = []
-
-      for (const fileName of result.files) {
+      const loaded = await mapAssetFiles(result.files, async (fileName: string): Promise<any | null> => {
         // fileName 格式为 "rule.md"，需要去掉 .md 后缀作为资源名称
         const resourceName = fileName.replace(/\.md$/, '')
-        const contentResult = await window.electronAPI!.loadResourceFile(resourceName)
+        const contentResult = await withAssetReadSlot(() => window.electronAPI!.loadResourceFile(resourceName))
         if (contentResult.success && contentResult.content) {
           const { metadata, body } = parseFrontmatter(contentResult.content)
 
-          resources.push({
+          return {
             id: metadata.id || `resource-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             name: resourceName,
             type: metadata.type || 'rule',
@@ -1727,17 +1717,87 @@ export const loadResourceFilesFromLocal = async (): Promise<any[]> => {
             content: body,
             createdAt: contentResult.mtime || new Date().toISOString(),
             updatedAt: contentResult.mtime || new Date().toISOString(),
-          })
+          }
         }
-      }
+        return null
+      })
 
-      return resources
+      return loaded.filter((resource): resource is any => resource !== null)
     }
     return []
   } catch (error) {
     console.error('加载资源文件失败:', error)
     return []
   }
+}
+
+
+// ===== 资产列表并发读取 =====
+// 现状是「先列目录，再逐个文件 IPC 读取」，N 个文件就是 N+1 次串行往返。
+// 这里用有上限的并发把往返延迟叠起来（顺序保持不变），同时避免一次塞入上千条 IPC，
+// 把主进程后面排队的关键 IPC（如审核托管状态）长时间推迟。
+const ASSET_READ_CONCURRENCY = 16
+
+// 全局并发预算：所有批量资产文件读 IPC（6 个 store 并行 reload、工作流内层节点、
+// 技能目录内层资源列表）共用同一个严格 16 lane 上限，而不是每个调用各自 16
+// （否则 6 个 store 可叠加到 96、技能目录可再叠加到 64）。
+// 不在渲染端用 Promise.race 做读超时：当前 IPC 没有取消契约，提前释放槽会让仍在
+// 主进程执行的读与新一代读叠加，反而破坏“实际 IPC 也不超过 16”的保证；若要超时，
+// 应由 main 侧提供 abort/cancel 并等底层读真正结束后再释放槽。
+let activeAssetReads = 0
+const assetReadWaiters: Array<() => void> = []
+
+const acquireAssetReadSlot = async (): Promise<void> => {
+  if (activeAssetReads < ASSET_READ_CONCURRENCY) {
+    activeAssetReads += 1
+    return
+  }
+  // release 会把当前许可直接移交给 waiter，activeAssetReads 保持不变；
+  // waiter 被唤醒后不能再自增，否则上限会从 16 缓慢漂高并最终死锁。
+  await new Promise<void>((resolve) => assetReadWaiters.push(resolve))
+}
+
+const releaseAssetReadSlot = (): void => {
+  const next = assetReadWaiters.shift()
+  if (next) {
+    // 直接把当前槽交给 waiter，不能先减再让它稍后加：release 后同一异步
+    // 调用链会立刻尝试 acquire，中间窗口会把峰值顶到 17。
+    next()
+    return
+  }
+  activeAssetReads -= 1
+}
+
+const withAssetReadSlot = async <T>(read: () => Promise<T>): Promise<T> => {
+  await acquireAssetReadSlot()
+  try {
+    return await read()
+  } finally {
+    releaseAssetReadSlot()
+  }
+}
+
+async function mapAssetFiles<T, R>(
+  items: T[],
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const runners: Promise<void>[] = []
+  const lanes = Math.min(ASSET_READ_CONCURRENCY, items.length)
+  for (let lane = 0; lane < lanes; lane++) {
+    runners.push((async () => {
+      while (true) {
+        const index = next++
+        if (index >= items.length) return
+        // worker 内每次真实 IPC 都经 withAssetReadSlot 取号；这里不能再持槽，
+        // 否则技能 worker 的内层 listSkillResources 会在 16 个槽全被外层占住时死锁。
+        results[index] = await worker(items[index])
+      }
+    })())
+  }
+  await Promise.all(runners)
+  return results
 }
 
 // ===== 智能体文件存储方法 =====
@@ -1840,18 +1900,17 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
     const result = await window.electronAPI!.loadAllAgentFiles()
 
     if (result.success && result.files) {
-      const agents: any[] = []
       const freshRoot = await window.electronAPI!.loadAssetRoot()
       const side: Side = assetRootToSide(freshRoot.success ? freshRoot.assetRoot : 'claude')
 
-      for (const fileName of result.files) {
+      const loaded = await mapAssetFiles(result.files, async (fileName: string): Promise<any | null> => {
         const agentName = fileName.replace(/\.md$/, '')
-        const contentResult = await window.electronAPI!.loadAgentFile(agentName)
+        const contentResult = await withAssetReadSlot(() => window.electronAPI!.loadAgentFile(agentName))
         if (contentResult.success && contentResult.content) {
           const { metadata, body } = parseSubAgentFrontmatter(contentResult.content)
 
           const view = composeAgentView(metadata, side)
-          agents.push({
+          return {
             id: `agent-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             name: (view.shared.name as string) || agentName,
             type: 'sub-agent',
@@ -1863,11 +1922,12 @@ export const loadAgentFilesFromLocal = async (): Promise<any[]> => {
             content: body,
             createdAt: contentResult.mtime || new Date().toISOString(),
             updatedAt: contentResult.mtime || new Date().toISOString(),
-          })
+          }
         }
-      }
+        return null
+      })
 
-      return agents
+      return loaded.filter((agent): agent is any => agent !== null)
     }
     return []
   } catch (error) {
@@ -2082,15 +2142,13 @@ export const loadKnowledgeFilesFromLocal = async (): Promise<any[]> => {
     const result = await window.electronAPI!.loadAllKnowledgeFiles()
 
     if (result.success && result.files) {
-      const knowledges: any[] = []
+      // 跳过 INDEX.md 文件（全局索引，不在知识列表中展示）
+      const files = result.files.filter((fileName: string) => fileName.toLowerCase() !== 'index.md')
 
-      for (const fileName of result.files) {
-        // 跳过 INDEX.md 文件（全局索引，不在知识列表中展示）
-        if (fileName.toLowerCase() === 'index.md') continue
-
+      const loaded = await mapAssetFiles(files, async (fileName: string): Promise<any | null> => {
         // 文件路径不含 .md 后缀（如 "backend/api" 或 "root-doc"）
         const knowledgePath = fileName.replace(/\.md$/, '')
-        const contentResult = await window.electronAPI!.loadKnowledgeFile(knowledgePath)
+        const contentResult = await withAssetReadSlot(() => window.electronAPI!.loadKnowledgeFile(knowledgePath))
         if (contentResult.success && contentResult.content) {
           const { metadata, body } = parseKnowledgeFrontmatter(contentResult.content)
 
@@ -2100,7 +2158,7 @@ export const loadKnowledgeFilesFromLocal = async (): Promise<any[]> => {
           const lastSlashIndex = knowledgePath.lastIndexOf('/')
           const category = lastSlashIndex > 0 ? knowledgePath.substring(0, lastSlashIndex) : ''
 
-          knowledges.push({
+          return {
             id: `knowledge-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             name: metadata.name || knowledgePath.substring(lastSlashIndex + 1),
             type: 'knowledge',
@@ -2113,11 +2171,12 @@ export const loadKnowledgeFilesFromLocal = async (): Promise<any[]> => {
             rawFrontmatter: metadata,
             createdAt: contentResult.mtime || new Date().toISOString(),
             updatedAt: contentResult.mtime || new Date().toISOString(),
-          })
+          }
         }
-      }
+        return null
+      })
 
-      return knowledges
+      return loaded.filter((knowledge): knowledge is any => knowledge !== null)
     }
     return []
   } catch (error) {
@@ -3819,20 +3878,20 @@ export const loadSkillFilesFromLocal = async (): Promise<any[]> => {
     const result = await window.electronAPI!.loadAllSkillDirectories()
 
     if (result.success && result.directories) {
-      const skills: any[] = []
-
-      for (const dirName of result.directories) {
+      const loaded = await mapAssetFiles(result.directories, async (dirName: string): Promise<any | null> => {
         // 加载 SKILL.md
-        const contentResult = await window.electronAPI!.loadSkillFile(dirName)
+        const contentResult = await withAssetReadSlot(() => window.electronAPI!.loadSkillFile(dirName))
         if (contentResult.success && contentResult.content) {
           const { metadata, body } = parseSkillFrontmatter(contentResult.content)
 
-          // 加载资源文件列表
-          const scripts = await loadResourceList(dirName, 'scripts')
-          const references = await loadResourceList(dirName, 'references')
-          const examples = await loadResourceList(dirName, 'examples')
+          // 加载资源文件列表（三个目录并行）
+          const [scripts, references, examples] = await Promise.all([
+            loadResourceList(dirName, 'scripts'),
+            loadResourceList(dirName, 'references'),
+            loadResourceList(dirName, 'examples'),
+          ])
 
-          skills.push({
+          return {
             id: `skill-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             name: metadata.name || dirName,
             type: 'skill',
@@ -3843,11 +3902,12 @@ export const loadSkillFilesFromLocal = async (): Promise<any[]> => {
             examples,
             createdAt: contentResult.mtime || new Date().toISOString(),
             updatedAt: contentResult.mtime || new Date().toISOString(),
-          })
+          }
         }
-      }
+        return null
+      })
 
-      return skills
+      return loaded.filter((skill): skill is any => skill !== null)
     }
     return []
   } catch (error) {
@@ -3859,7 +3919,7 @@ export const loadSkillFilesFromLocal = async (): Promise<any[]> => {
 // 辅助函数：加载资源文件列表
 const loadResourceList = async (skillName: string, resourceType: string): Promise<string[]> => {
   try {
-    const result = await window.electronAPI!.listSkillResources(skillName, resourceType)
+    const result = await withAssetReadSlot(() => window.electronAPI!.listSkillResources(skillName, resourceType))
     return result.success ? result.files || [] : []
   } catch {
     return []
@@ -3910,7 +3970,7 @@ export const loadSkillResourcesDetailed = async (
 
   // Electron 环境
   try {
-    const listResult = await window.electronAPI!.listSkillResources(skillName, resourceType)
+    const listResult = await withAssetReadSlot(() => window.electronAPI!.listSkillResources(skillName, resourceType))
     if (!listResult.success || !listResult.files) return { files: [], skipped: [] }
 
     // 文本判定只能由主进程给（isSnapshotTextFile 要看磁盘内容）。
@@ -3927,7 +3987,7 @@ export const loadSkillResourcesDetailed = async (
     const resources: any[] = []
     const skipped: string[] = []
     for (const fileName of textFiles) {
-      const contentResult = await window.electronAPI!.loadSkillResource(skillName, resourceType, fileName)
+      const contentResult = await withAssetReadSlot(() => window.electronAPI!.loadSkillResource(skillName, resourceType, fileName))
       if (contentResult.success && typeof contentResult.content === 'string') {
         resources.push({
           name: fileName,

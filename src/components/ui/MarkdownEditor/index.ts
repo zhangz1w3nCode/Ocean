@@ -1,2 +1,2 @@
-export { MarkdownEditor } from './MarkdownEditor'
-export { referenceHighlightExtension, referenceMark, backtickMark } from './referenceHighlight'
+export { MarkdownEditor } from './LazyMarkdownEditor'
+export type { MarkdownEditorProps } from './MarkdownEditor'

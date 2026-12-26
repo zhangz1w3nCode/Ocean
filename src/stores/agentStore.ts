@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AgentFile, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -12,16 +13,23 @@ import {
 interface AgentState {
   agentFiles: AgentFile[]
   isLoaded: boolean
+  /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
+  loadedAt: number
   setAgentFiles: (agents: AgentFile[]) => void
   addAgentFile: (agent: AgentFile) => Promise<AssetSaveOutcome>
   updateAgentFile: (id: string, updates: Partial<AgentFile>) => Promise<AssetSaveOutcome>
   deleteAgentFile: (id: string) => Promise<boolean>
-  loadAgentFiles: () => Promise<void>
+  loadAgentFiles: (options?: LoadOptions) => Promise<void>
+  /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
+  invalidate: () => void
 }
+
+const loadAgentFilesSingleFlight = createSingleFlight<void>()
 
 export const useAgentStore = create<AgentState>((set, get) => ({
   agentFiles: [],
   isLoaded: false,
+  loadedAt: 0,
 
   setAgentFiles: (agentFiles) => {
     set({ agentFiles })
@@ -86,15 +94,23 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     return success
   },
 
-  loadAgentFiles: async () => {
+  loadAgentFiles: (options) => loadAgentFilesSingleFlight(async ({ isCurrent }) => {
     // 从本地加载
     const loadedAgents = await loadAgentFilesFromLocal()
+    if (!isCurrent()) return
 
     if (loadedAgents && loadedAgents.length > 0) {
-      set({ agentFiles: loadedAgents, isLoaded: true })
+      set({ agentFiles: loadedAgents, isLoaded: true, loadedAt: Date.now() })
     } else {
       // 没有本地数据，使用空数组
-      set({ agentFiles: [], isLoaded: true })
+      set({ agentFiles: [], isLoaded: true, loadedAt: Date.now() })
     }
+  }, options),
+
+  invalidate: () => {
+    loadAgentFilesSingleFlight.invalidate()
+    // 项目/资产来源已经变化：旧数据不得在新项目页面继续可见；isLoaded=false
+    // 让页面自己的 mount effect 重新发起加载。
+    set({ agentFiles: [], isLoaded: false, loadedAt: 0 })
   },
 }))
