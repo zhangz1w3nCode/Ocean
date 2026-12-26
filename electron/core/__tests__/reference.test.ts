@@ -236,6 +236,21 @@ describe('reference parser', () => {
       { raw: 'resources/r.md', reason: 'non-asset' },
     ])
   })
+
+  it('只有 WORKFLOW.md 节点表、没有 flow.json 全局节点时不产生工作流引用', () => {
+    const content = [
+      '## 节点',
+      '',
+      '| 节点名称 | 执行内容 |',
+      '|----------|----------|',
+      '| 表格节点 | `nodes/table-only.md` |',
+      '| 表格资源 | `resources/table-only.md` |',
+    ].join('\n')
+    expect(parseAssetReferences('workflows', content, {
+      name: 'w',
+      flowJson: '{"nodes":[]}',
+    })).toEqual([])
+  })
 })
 
 describe('reference frontmatter and validation', () => {
