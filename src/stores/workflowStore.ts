@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AssetSaveOutcome, Workflow } from '../types'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
@@ -26,11 +27,13 @@ interface WorkflowState {
     edges: ReactFlowEdge[],
     newWorkflow?: { name: string; description?: string },
   ) => Promise<AssetSaveOutcome>
-  loadWorkflows: () => Promise<void>
+  loadWorkflows: (options?: LoadOptions) => Promise<void>
   // 新增文件夹操作方法
   setUseFolderStructure: (use: boolean) => void
   renameWorkflow: (id: string, newName: string) => Promise<boolean>
 }
+
+const loadWorkflowsSingleFlight = createSingleFlight<void>()
 
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   workflows: [],
@@ -122,11 +125,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     }
   },
 
-  loadWorkflows: async () => {
+  loadWorkflows: (options) => loadWorkflowsSingleFlight(async () => {
     // 工作流统一按文件夹结构加载（.ocean/workflows/<name>/，单文件 .md 旧路径已下线）
     const folderWorkflows = await loadAllWorkflowFolders()
     set({ workflows: folderWorkflows || [], isLoaded: true })
-  },
+  }, options),
 
   renameWorkflow: async (id, newName) => {
     try {

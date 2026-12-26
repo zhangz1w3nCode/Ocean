@@ -1,38 +1,34 @@
 import type { FC } from 'react'
-import { useRef } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAppStore, type PageType } from '../../stores/appStore'
-import { NodesPage } from '../../pages/NodesPage'
-import { AgentsPage } from '../../pages/AgentsPage'
-import { ResourcesPage } from '../../pages/ResourcesPage'
-import { KnowledgeLayout } from '../knowledge'
-import { SkillsPage } from '../../pages/SkillsPage'
-import { SettingsPage } from '../../pages/SettingsPage'
-import { ReviewLayout } from '../review/ReviewLayout'
-import { WorkflowEditorModal, WorkflowLayout } from '../workflow'
-import { TaskLayout } from '../tasks'
-import { CodebasesLayout } from '../codebases'
+import { pageComponents } from '../../pages/lazyPages'
 
 // 空白页面组件（用于 project 类型，实际项目选择页面在 App.tsx 中处理）
 const EmptyPage: FC = () => null
 
-const pageComponents: Record<PageType, FC> = {
-  project: EmptyPage,
-  workflows: WorkflowLayout,
-  nodes: NodesPage,
-  agents: AgentsPage,
-  resources: ResourcesPage,
-  knowledges: KnowledgeLayout,
-  skills: SkillsPage,
-  review: ReviewLayout,
-  settings: SettingsPage,
-  tasks: TaskLayout,
-  codebases: CodebasesLayout,
+// 工作流编辑器也按需加载：它连同 @xyflow / 流程画布一起只应在真正进入编辑时下载，
+// 否则「路由懒加载」会被这个常驻弹窗重新拉回启动路径。
+const WorkflowEditorModal = lazy(() =>
+  import('../workflow').then((m) => ({ default: m.WorkflowEditorModal })),
+)
+
+// Suspense 占位：保持与内容区一致的背景，避免切页时白闪。
+// 路由 chunk 走本地 file://（打包后从 asar 读取），通常 1-2 帧内完成，占位基本不可见。
+const PageFallback: FC = () => <div className="flex-1 h-full bg-macos-bg" aria-busy="true" />
+
+const LazyPage: FC<{ page: PageType }> = ({ page }) => {
+  if (page === 'project') return <EmptyPage />
+  const CurrentPageComponent = pageComponents[page]
+  return (
+    <Suspense fallback={<PageFallback />}>
+      <CurrentPageComponent />
+    </Suspense>
+  )
 }
 
 export const MainContent: FC = () => {
   const { currentPage, isEditing, editingWorkflowId, editingNewWorkflow, editorSessionKey, stopEditing, isSidebarCollapsed, toggleSidebar } = useAppStore()
-  const CurrentPageComponent = pageComponents[currentPage]
   const dragStartXRef = useRef(0)
 
   const handleEdgeMouseDown = (e: React.MouseEvent) => {
@@ -70,20 +66,24 @@ export const MainContent: FC = () => {
           transition={{ duration: 0.2 }}
           className="flex-1 overflow-hidden"
         >
-          <CurrentPageComponent />
+          <LazyPage page={currentPage} />
         </motion.div>
       </AnimatePresence>
 
-      {/* 工作流编辑器弹窗
+      {/* 工作流编辑器弹窗只在编辑会话存在时挂载/加载：
           key = 编辑会话标识：请求编辑另一条工作流时整体重挂载，
           连带清掉 initialSnapshot/弹窗局部状态，不靠「只换 prop + effect 重初始化」 */}
-      <WorkflowEditorModal
-        key={editorSessionKey}
-        isOpen={isEditing}
-        workflowId={editingWorkflowId}
-        newWorkflow={editingNewWorkflow}
-        onClose={stopEditing}
-      />
+      {isEditing && (
+        <Suspense fallback={null}>
+          <WorkflowEditorModal
+            key={editorSessionKey}
+            isOpen={isEditing}
+            workflowId={editingWorkflowId}
+            newWorkflow={editingNewWorkflow}
+            onClose={stopEditing}
+          />
+        </Suspense>
+      )}
     </main>
   )
 }

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AssetSaveOutcome, ResourceFile } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -16,8 +17,10 @@ interface ResourceState {
   addResourceFile: (resource: ResourceFile) => Promise<AssetSaveOutcome>
   updateResourceFile: (id: string, updates: Partial<ResourceFile>) => Promise<AssetSaveOutcome>
   deleteResourceFile: (id: string) => Promise<boolean>
-  loadResourceFiles: () => Promise<void>
+  loadResourceFiles: (options?: LoadOptions) => Promise<void>
 }
+
+const loadResourceFilesSingleFlight = createSingleFlight<void>()
 
 export const useResourceStore = create<ResourceState>((set, get) => ({
   resourceFiles: [],
@@ -86,7 +89,7 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
     return success
   },
 
-  loadResourceFiles: async () => {
+  loadResourceFiles: (options) => loadResourceFilesSingleFlight(async () => {
     // 从本地加载
     const loadedResources = await loadResourceFilesFromLocal()
 
@@ -96,5 +99,5 @@ export const useResourceStore = create<ResourceState>((set, get) => ({
       // 没有本地数据，使用空数组
       set({ resourceFiles: [], isLoaded: true })
     }
-  },
+  }, options),
 }))

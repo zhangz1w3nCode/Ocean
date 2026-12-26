@@ -1,34 +1,26 @@
 import type { FC } from 'react'
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Sidebar } from './components/layout/Sidebar'
 import { MainContent } from './components/layout/MainContent'
-import { Toast } from './components/ui'
+import { Toast } from './components/ui/Toast'
 import { ProjectSelectionPage } from './pages/ProjectSelectionPage'
-import { useNodeStore } from './stores/nodeStore'
-import { useWorkflowStore } from './stores/workflowStore'
 import { useProjectStore } from './stores/projectStore'
 import { useAppStore } from './stores/appStore'
-import { useResourceStore } from './stores/resourceStore'
-import { useAgentStore } from './stores/agentStore'
-import { useKnowledgeStore } from './stores/knowledgeStore'
-import { useCodebaseStore } from './stores/codebaseStore'
-import { useSkillStore } from './stores/skillStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { useReviewStore } from './stores/reviewStore'
+import { ensurePageAssets, resetAssetPrefetch, scheduleStartupAssets } from './utils/assetPrefetch'
 import { motion } from 'framer-motion'
 
 const App: FC = () => {
-  const { loadNodeDefinitions } = useNodeStore()
-  const { loadWorkflows } = useWorkflowStore()
-  const { loadResourceFiles } = useResourceStore()
-  const { loadAgentFiles } = useAgentStore()
-  const { loadKnowledgeFiles } = useKnowledgeStore()
-  const { loadSkillFiles } = useSkillStore()
-  const { loadCodebases } = useCodebaseStore()
   const { isProjectLoaded, loadAppConfigOnStart, currentProject, setCurrentProject } = useProjectStore()
-  const { isSwitchingProject, finishSwitchingProject, isSidebarCollapsed } = useAppStore()
-  const { loadAssetRoot, assetRoot } = useSettingsStore()
-  const loadReviewState = useReviewStore((state) => state.load)
+  const { isSwitchingProject, finishSwitchingProject, isSidebarCollapsed, currentPage } = useAppStore()
+  const loadAssetRoot = useSettingsStore((state) => state.loadAssetRoot)
+  const assetRoot = useSettingsStore((state) => state.assetRoot)
+
+  // 资产来源读盘完成前不排启动加载计划：否则会先用默认 'claude' 加载一遍，
+  // 真正的 assetRoot 到达后又整批重载一次。
+  const assetRootReadyRef = useRef(false)
+  const [assetRootVersion, setAssetRootVersion] = useState(0)
+  const scheduledKeyRef = useRef('')
 
   // 应用启动时加载应用配置
   useEffect(() => {
@@ -37,27 +29,42 @@ const App: FC = () => {
 
   // 项目加载后初始化资产来源并结束项目切换状态
   useEffect(() => {
-    if (isProjectLoaded && currentProject) {
-      loadAssetRoot()
-      finishSwitchingProject()
+    if (!isProjectLoaded || !currentProject) {
+      assetRootReadyRef.current = false
+      scheduledKeyRef.current = ''
+      return
+    }
+    let cancelled = false
+    assetRootReadyRef.current = false
+    void loadAssetRoot().then(() => {
+      if (cancelled) return
+      assetRootReadyRef.current = true
+      setAssetRootVersion((version) => version + 1)
+    })
+    finishSwitchingProject()
+    return () => {
+      cancelled = true
     }
   }, [isProjectLoaded, currentProject, loadAssetRoot, finishSwitchingProject])
 
-  // 项目加载后以及资产来源切换时（重新）加载全部资产列表，
-  // 保证资产页面与 @ / % 引用弹窗的数据来源跟随 assetRoot
+  // 启动 / 切换项目 / 切换资产来源时的资产加载计划：
+  // - 当前页面的数据立即加载
+  // - 审核托管状态紧跟其后（保存提示语义）
+  // - 其余资产在空闲时逐项预热（@/% 引用弹窗的数据来源仍保持完整）
   useEffect(() => {
-    if (isProjectLoaded && currentProject) {
-      loadNodeDefinitions()
-      loadWorkflows()
-      loadResourceFiles()
-      loadAgentFiles()
-      loadKnowledgeFiles()
-      loadSkillFiles()
-      loadCodebases()
-      // 待审角标数据（审核队列 + 托管状态）
-      loadReviewState()
-    }
-  }, [isProjectLoaded, currentProject, assetRoot, loadNodeDefinitions, loadWorkflows, loadResourceFiles, loadAgentFiles, loadKnowledgeFiles, loadSkillFiles, loadCodebases, loadReviewState])
+    if (!isProjectLoaded || !currentProject || !assetRootReadyRef.current) return
+    const key = `${currentProject.path}|${assetRoot}`
+    if (scheduledKeyRef.current === key) return
+    scheduledKeyRef.current = key
+    resetAssetPrefetch()
+    scheduleStartupAssets(useAppStore.getState().currentPage)
+  }, [isProjectLoaded, currentProject, assetRoot, assetRootVersion])
+
+  // 切换页面：只补当前页面需要的数据（页面自身 effect 也会加载，single-flight 保证不重复请求）
+  useEffect(() => {
+    if (!isProjectLoaded || !currentProject) return
+    ensurePageAssets(currentPage)
+  }, [isProjectLoaded, currentProject, currentPage])
 
   // 切换项目时的处理
   useEffect(() => {

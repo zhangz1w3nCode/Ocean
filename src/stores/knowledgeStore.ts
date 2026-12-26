@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -15,8 +16,10 @@ interface KnowledgeState {
   addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<AssetSaveOutcome>
   updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<AssetSaveOutcome>
   deleteKnowledgeFile: (id: string) => Promise<boolean>
-  loadKnowledgeFiles: () => Promise<void>
+  loadKnowledgeFiles: (options?: LoadOptions) => Promise<void>
 }
+
+const loadKnowledgeFilesSingleFlight = createSingleFlight<void>()
 
 export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   knowledgeFiles: [],
@@ -83,7 +86,7 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
     return success
   },
 
-  loadKnowledgeFiles: async () => {
+  loadKnowledgeFiles: (options) => loadKnowledgeFilesSingleFlight(async () => {
     // 从本地加载
     const loadedKnowledges = await loadKnowledgeFilesFromLocal()
 
@@ -93,5 +96,5 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
       // 没有本地数据，使用空数组
       set({ knowledgeFiles: [], isLoaded: true })
     }
-  },
+  }, options),
 }))

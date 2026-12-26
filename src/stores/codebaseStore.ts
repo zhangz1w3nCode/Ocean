@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { CodebaseInfo, CreateCodebasePayload } from '../types'
 import { useProjectStore } from './projectStore'
 
@@ -76,7 +77,7 @@ interface CodebaseState {
   codebases: CodebaseInfo[]
   isLoaded: boolean
   isBusy: boolean
-  loadCodebases: () => Promise<boolean>
+  loadCodebases: (options?: LoadOptions) => Promise<boolean>
   createCodebase: (name: string, payload: CreateCodebasePayload) => Promise<{ success: boolean; error?: string }>
   updateCodebaseReadme: (name: string, content: string) => Promise<{ success: boolean; error?: string }>
   deleteCodebase: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -84,12 +85,14 @@ interface CodebaseState {
   searchCodebases: (keyword: string) => Promise<Array<{ name: string; matches: Array<{ line: number; text: string; before: string[]; after: string[] }> }> | null>
 }
 
+const loadCodebasesSingleFlight = createSingleFlight<boolean>()
+
 export const useCodebaseStore = create<CodebaseState>((set, get) => ({
   codebases: [],
   isLoaded: false,
   isBusy: false,
 
-  loadCodebases: async () => {
+  loadCodebases: (options) => loadCodebasesSingleFlight(async () => {
     const m = loadDesktopModule()
     if (!m) {
       set({ codebases: [], isLoaded: true })
@@ -102,7 +105,7 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
     }
     set({ codebases: r.codebases, isLoaded: true })
     return true
-  },
+  }, options),
 
   createCodebase: async (name, payload) => {
     const m = loadDesktopModule()

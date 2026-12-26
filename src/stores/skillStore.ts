@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { SkillFile, CreateSkillInput, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import type { SkillDraftInput } from '../utils/skillDraft'
@@ -14,11 +15,13 @@ interface SkillState {
   isLoaded: boolean
   setSkillFiles: (skills: SkillFile[]) => void
   deleteSkillFile: (id: string) => Promise<boolean>
-  loadSkillFiles: () => Promise<void>
+  loadSkillFiles: (options?: LoadOptions) => Promise<void>
   createSkill: (input: CreateSkillInput) => Promise<SkillFile | null>
   // 编辑器草稿一次提交：SKILL.md + 全部脚本/参考/示例进同一个 saveAsset 调用
   saveSkillDraft: (input: SkillDraftInput) => Promise<AssetSaveOutcome>
 }
+
+const loadSkillFilesSingleFlight = createSingleFlight<void>()
 
 export const useSkillStore = create<SkillState>((set, get) => ({
   skillFiles: [],
@@ -38,7 +41,7 @@ export const useSkillStore = create<SkillState>((set, get) => ({
     return success
   },
 
-  loadSkillFiles: async () => {
+  loadSkillFiles: (options) => loadSkillFilesSingleFlight(async () => {
     // 从本地加载
     const loadedSkills = await loadSkillFilesFromLocal()
 
@@ -48,7 +51,7 @@ export const useSkillStore = create<SkillState>((set, get) => ({
       // 没有本地数据，使用空数组
       set({ skillFiles: [], isLoaded: true })
     }
-  },
+  }, options),
 
   createSkill: async (input) => {
     try {

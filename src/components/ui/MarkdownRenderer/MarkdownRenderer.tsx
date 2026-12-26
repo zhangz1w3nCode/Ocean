@@ -1,11 +1,13 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import type { FC, ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeRaw from 'rehype-raw'
 import 'highlight.js/styles/github.css'
-import { MermaidBlock } from './MermaidBlock'
+// mermaid（含 cytoscape/d3/dagre 等）是最大的一块依赖，只在正文真的出现 ```mermaid 时才加载。
+// 加载期间先用等宽代码块占位，避免整页 Suspense 掉到路由级 fallback。
+const MermaidBlock = lazy(() => import('./MermaidBlock').then((m) => ({ default: m.MermaidBlock })))
 import { WIKI_LINK_REGEX, extractDisplayName, getReferenceType } from './WikiLink'
 import { useWorkflowStore } from '../../../stores/workflowStore'
 import { useSkillStore } from '../../../stores/skillStore'
@@ -43,7 +45,17 @@ const CodeBlock: FC<{
 
   // 如果是mermaid代码块，使用MermaidBlock渲染
   if (!inline && language === 'mermaid' && codeContent) {
-    return <MermaidBlock code={codeContent} />
+    return (
+      <Suspense
+        fallback={
+          <pre className="overflow-x-auto rounded-lg bg-macos-code-bg p-3 text-xs text-macos-code-text">
+            <code>{codeContent}</code>
+          </pre>
+        }
+      >
+        <MermaidBlock code={codeContent} />
+      </Suspense>
+    )
   }
 
   // 其他代码块使用默认渲染（语法高亮）

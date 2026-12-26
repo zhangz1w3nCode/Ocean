@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AgentFile, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -16,8 +17,10 @@ interface AgentState {
   addAgentFile: (agent: AgentFile) => Promise<AssetSaveOutcome>
   updateAgentFile: (id: string, updates: Partial<AgentFile>) => Promise<AssetSaveOutcome>
   deleteAgentFile: (id: string) => Promise<boolean>
-  loadAgentFiles: () => Promise<void>
+  loadAgentFiles: (options?: LoadOptions) => Promise<void>
 }
+
+const loadAgentFilesSingleFlight = createSingleFlight<void>()
 
 export const useAgentStore = create<AgentState>((set, get) => ({
   agentFiles: [],
@@ -86,7 +89,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     return success
   },
 
-  loadAgentFiles: async () => {
+  loadAgentFiles: (options) => loadAgentFilesSingleFlight(async () => {
     // 从本地加载
     const loadedAgents = await loadAgentFilesFromLocal()
 
@@ -96,5 +99,5 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       // 没有本地数据，使用空数组
       set({ agentFiles: [], isLoaded: true })
     }
-  },
+  }, options),
 }))

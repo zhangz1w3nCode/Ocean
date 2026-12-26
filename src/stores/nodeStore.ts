@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { AssetSaveOutcome, NodeDefinition } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -16,8 +17,10 @@ interface NodeState {
   addNodeDefinition: (node: NodeDefinition) => Promise<AssetSaveOutcome>
   updateNodeDefinition: (id: string, updates: Partial<NodeDefinition>) => Promise<AssetSaveOutcome>
   deleteNodeDefinition: (id: string) => Promise<boolean>
-  loadNodeDefinitions: () => Promise<void>
+  loadNodeDefinitions: (options?: LoadOptions) => Promise<void>
 }
+
+const loadNodeDefinitionsSingleFlight = createSingleFlight<void>()
 
 export const useNodeStore = create<NodeState>((set, get) => ({
   nodeDefinitions: [],
@@ -86,7 +89,7 @@ export const useNodeStore = create<NodeState>((set, get) => ({
     return success
   },
 
-  loadNodeDefinitions: async () => {
+  loadNodeDefinitions: (options) => loadNodeDefinitionsSingleFlight(async () => {
     // 从本地加载（Markdown 格式）
     const loadedDefinitions = await loadNodeFilesFromLocal()
 
@@ -96,5 +99,5 @@ export const useNodeStore = create<NodeState>((set, get) => ({
       // 没有本地数据，使用空数组
       set({ nodeDefinitions: [], isLoaded: true })
     }
-  },
+  }, options),
 }))
