@@ -32,6 +32,8 @@ import {
   type IgnoredReferenceLink,
   type ReferenceDiagnostic,
   type UnresolvedReferenceLink,
+  hasDeclaredReferenceField,
+  rewriteReferenceFiles,
   validateReferenceFiles,
 } from './reference'
 
@@ -218,6 +220,36 @@ export function approveEntry(
   let referenceUnresolved: UnresolvedReferenceLink[] = []
   if (entry.primaryRelPath) {
     const names = assetNameIndex(scanAssets(root))
+
+    // 旧待审快照兼容：主 md 完全没有 reference 字段时视为“尚未生成”，先按正文生成再校验。
+    // 只有字段已存在但与正文不一致时才拒绝，避免上线前的历史条目被卡死。
+    const primary = entry.files.find((file) => file.relPath === entry.primaryRelPath)
+    if (primary && !hasDeclaredReferenceField(primary.content)) {
+      const generated = rewriteReferenceFiles({
+        kind,
+        name: norm,
+        files: entry.files,
+        knownSkills: names.skills,
+        knownWorkflows: names.workflows,
+      })
+      if (generated.error) {
+        const message = `待审快照的 reference 自动生成失败: ${generated.error}`
+        return {
+          success: false,
+          error: message,
+          referenceError: {
+            message: generated.error,
+            missing: generated.missing,
+            extra: generated.extra,
+            diagnostics: generated.diagnostics,
+          },
+          ...(generated.ignored.length > 0 ? { referenceIgnored: generated.ignored } : {}),
+          ...(generated.unresolved.length > 0 ? { referenceUnresolved: generated.unresolved } : {}),
+        }
+      }
+      entry.files = generated.files
+    }
+
     const validation = validateReferenceFiles({
       kind,
       name: norm,

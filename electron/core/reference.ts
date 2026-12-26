@@ -403,6 +403,11 @@ function declaredFieldCount(content: string): number {
   return parts.fields.split(/\r?\n/).filter((line) => /^reference\s*:/.test(line)).length
 }
 
+/** 主文档是否存在顶层 reference 字段；用于区分“旧快照未生成”与“已生成但内容不一致”。 */
+export function hasDeclaredReferenceField(content: string): boolean {
+  return declaredFieldCount(content) > 0
+}
+
 function stripReferenceFields(content: string): string {
   let next = content
   // patchFrontmatter 一次只删第一个同名字段；循环清掉历史坏数据中的重复 key。
