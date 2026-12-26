@@ -47,6 +47,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const isInitializedRef = useRef(false) // 跟踪是否已初始化
+  const pendingIndexRef = useRef<number | null>(null)
 
   // 按分类分组
   const groupedItems = useMemo(() => {
@@ -100,14 +101,17 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
         const defaultItem = items.find(item => item.path === defaultSelectedPath)
           ?? items.find(isLegacyBareMatch)
         if (defaultItem) {
-          setSelectedCategory(defaultItem.category)
-          // 设置选中索引
           const categoryItems = groupedItems[defaultItem.category]
           const itemIndex = categoryItems.findIndex(item =>
             item.path === defaultSelectedPath || isLegacyBareMatch(item)
           )
-          if (itemIndex !== -1) {
-            setTimeout(() => setSelectedIndex(itemIndex), 0)
+          if (selectedCategory === defaultItem.category) {
+            // setSelectedCategory 不会触发重置 effect，直接设置默认项
+            if (itemIndex !== -1) setSelectedIndex(itemIndex)
+          } else {
+            // 分类切换会触发重置 effect：先把默认项交给该 effect 消费
+            pendingIndexRef.current = itemIndex !== -1 ? itemIndex : null
+            setSelectedCategory(defaultItem.category)
           }
           return
         }
@@ -115,11 +119,13 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
       // 否则选择第一个分类
       setSelectedCategory(availableCategories[0])
     }
-  }, [isOpen, availableCategories, defaultSelectedPath, items, groupedItems])
+  }, [isOpen, availableCategories, defaultSelectedPath, items, groupedItems, selectedCategory])
 
   // 重置选中索引
   useEffect(() => {
-    setSelectedIndex(0)
+    const pendingIndex = pendingIndexRef.current
+    pendingIndexRef.current = null
+    setSelectedIndex(pendingIndex ?? 0)
   }, [selectedCategory, search])
 
   // 自动聚焦输入框
@@ -132,6 +138,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
       setSearch('')
       setSelectedIndex(0)
       setSelectedCategory(null)
+      pendingIndexRef.current = null
       isInitializedRef.current = false // 关闭时重置初始化标志
     }
   }, [isOpen])
