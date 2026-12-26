@@ -1,12 +1,13 @@
-import type { FC, MouseEvent as ReactMouseEvent } from 'react'
+import type { FC, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from 'react-force-graph-2d'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertCircle, Loader2, Network, RefreshCw, RotateCcw, Settings, X } from 'lucide-react'
+import { AlertCircle, Loader2, Network, RefreshCw, RotateCcw, Search, Settings, X } from 'lucide-react'
 import type { AssetKind, ReferenceGraphData } from '../../types'
 import { useAgentStore } from '../../stores/agentStore'
 import { useKnowledgeStore } from '../../stores/knowledgeStore'
 import { useNodeStore } from '../../stores/nodeStore'
+import type { ReferenceGraphCenter } from '../../stores/referenceGraphFilterStore'
 import { useReferenceGraphFilterStore } from '../../stores/referenceGraphFilterStore'
 import { useResourceStore } from '../../stores/resourceStore'
 import { useSkillStore } from '../../stores/skillStore'
@@ -17,12 +18,13 @@ import { Dropdown } from '../ui'
 import {
   REFERENCE_FILTER_KIND_ORDER,
   REFERENCE_KIND_ORDER,
+  filterCentersByName,
   filterReferenceGraph,
   getReferenceKindBadge,
+  splitByQuery,
   toReferenceForceGraphData,
 } from './referenceGraphModel'
 
-type ViewMode = 'global' | 'centered'
 type NodeSizeBasis = 'degree' | 'fixed'
 
 interface GraphAssetOption {
@@ -102,18 +104,22 @@ export const ReferenceGraphView: FC = () => {
   const {
     visibleKinds,
     showMissing,
+    center,
     toggleKind,
     selectAllKinds,
     clearKinds,
     setShowMissing,
+    setCenter,
+    clearCenter,
     resetFilter,
   } = useReferenceGraphFilterStore()
 
-  const [viewMode, setViewMode] = useState<ViewMode>('global')
-  const [centerValue, setCenterValue] = useState('')
   const [depth, setDepth] = useState(1)
   const [config, setConfig] = useState<ReferenceGraphConfig>(DEFAULT_REFERENCE_GRAPH_CONFIG)
   const [showSettings, setShowSettings] = useState(false)
+  const [showSearch, setShowSearch] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [activeCenterIndex, setActiveCenterIndex] = useState(0)
   const [graph, setGraph] = useState<ReferenceGraphData>({ nodes: [], edges: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -123,6 +129,10 @@ export const ReferenceGraphView: FC = () => {
   const [pointer, setPointer] = useState<PointerPosition>({ x: 0, y: 0 })
 
   const graphBoxRef = useRef<HTMLDivElement>(null)
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const searchPopoverRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchListRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<ForceGraphMethods<any, any> | undefined>(undefined)
   const requestIdRef = useRef(0)
   const isDraggingRef = useRef(false)
@@ -142,19 +152,30 @@ export const ReferenceGraphView: FC = () => {
     }
   }, [agentFiles, knowledgeFiles, nodeDefinitions, resourceFiles, skillFiles, workflows])
 
-  const optionCount = REFERENCE_KIND_ORDER.reduce((sum, kind) => sum + assets[kind].length, 0)
+  const centerOptions = useMemo(
+    () => REFERENCE_KIND_ORDER.flatMap((kind) => assets[kind]),
+    [assets],
+  )
 
-  // 中心资产下拉：把六类资产扁平化为自研 Dropdown 的选项，值保持 `kind/name` 语义不变，
-  // 空字符串代表全局视图，标签用「类型 · 名称」区分同名资产。
-  const centerAssetOptions = useMemo(() => {
-    const options: Array<{ value: string; label: string }> = [{ value: '', label: '全局视图' }]
-    REFERENCE_KIND_ORDER.forEach((kind) => {
-      assets[kind].forEach((asset) => {
-        options.push({ value: asset.value, label: `${getReferenceKindBadge(kind).label} · ${asset.name}` })
-      })
-    })
-    return options
-  }, [assets])
+  const hasSearchKeyword = searchQuery.trim().length > 0
+
+  const filteredCenterOptions = useMemo(
+    () => filterCentersByName(centerOptions, searchQuery),
+    [centerOptions, searchQuery],
+  )
+
+  // 按 kind 分组展示搜索结果；分组顺序沿用构图顺序，组内保持名称升序。
+  const groupedCenterOptions = useMemo(
+    () => REFERENCE_KIND_ORDER
+      .map((kind) => ({ kind, items: filteredCenterOptions.filter((option) => option.kind === kind) }))
+      .filter((group) => group.items.length > 0),
+    [filteredCenterOptions],
+  )
+
+  const centerLabel = useMemo(
+    () => (center ? `${getReferenceKindBadge(center.kind).label} · ${center.name}` : '全局'),
+    [center],
+  )
 
   const loadGraph = useCallback(async (center?: { kind: AssetKind; name: string }, requestedDepth?: number) => {
     const requestId = ++requestIdRef.current
@@ -176,9 +197,16 @@ export const ReferenceGraphView: FC = () => {
     }
   }, [])
 
+  // 中心资产变化（搜索选中 / 清除）后重新取数：null 拉全量图，否则拉该中心的子图。
+  // 深度变化由 handleDepthChange 单独触发，不在这里重复请求。
   useEffect(() => {
+    if (center) {
+      void loadGraph(center, depth)
+      return
+    }
     void loadGraph()
-  }, [loadGraph])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [center?.kind, center?.name, loadGraph])
 
   useEffect(() => {
     const element = graphBoxRef.current
@@ -461,39 +489,23 @@ export const ReferenceGraphView: FC = () => {
     }
   }, [config.linkDistance, displayGraph, graphSize.height, graphSize.width])
 
-  const handleCenterChange = (value: string) => {
-    setCenterValue(value)
-    if (!value) {
-      setViewMode('global')
-      void loadGraph()
-      return
-    }
-    const slash = value.indexOf('/')
-    if (slash <= 0) return
-    const kind = value.slice(0, slash) as AssetKind
-    const name = value.slice(slash + 1)
-    if (!REFERENCE_KIND_ORDER.includes(kind) || !name) return
-    setViewMode('centered')
-    void loadGraph({ kind, name }, depth)
-  }
+  const selectCenter = useCallback((next: ReferenceGraphCenter) => {
+    setCenter(next)
+    setShowSearch(false)
+  }, [setCenter])
 
   const handleDepthChange = (nextDepth: number) => {
     const normalized = Math.min(3, Math.max(1, nextDepth))
     setDepth(normalized)
-    if (!centerValue) return
-    const slash = centerValue.indexOf('/')
-    if (slash <= 0) return
-    const kind = centerValue.slice(0, slash) as AssetKind
-    const name = centerValue.slice(slash + 1)
-    if (!REFERENCE_KIND_ORDER.includes(kind) || !name) return
-    void loadGraph({ kind, name }, normalized)
+    if (!center) return
+    void loadGraph(center, normalized)
   }
 
   const refreshGraph = () => {
     setHoveredNode(null)
     setHoveredLink(null)
-    if (viewMode === 'centered' && centerValue) {
-      handleDepthChange(depth)
+    if (center) {
+      void loadGraph(center, depth)
       return
     }
     void loadGraph()
@@ -502,10 +514,70 @@ export const ReferenceGraphView: FC = () => {
   const resetSettings = () => {
     setConfig(DEFAULT_REFERENCE_GRAPH_CONFIG)
     resetFilter()
-    setCenterValue('')
     setDepth(1)
-    setViewMode('global')
-    void loadGraph()
+  }
+
+  // 搜索浮层：点外部关闭、打开时聚焦输入框、查询变化时回到第一条结果。
+  useEffect(() => {
+    if (!showSearch) return
+    // capture 阶段监听：画布（ForceGraph）会拦截并 stopPropagation 自己的指针事件，
+    // 冒泡阶段收不到点击，浮层就关不掉。
+    const handlePointerDown = (event: Event) => {
+      const target = event.target as Node | null
+      if (!target) return
+      if (searchPopoverRef.current?.contains(target)) return
+      if (searchButtonRef.current?.contains(target)) return
+      setShowSearch(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true)
+  }, [showSearch])
+
+  useEffect(() => {
+    if (!showSearch) {
+      setSearchQuery('')
+      setActiveCenterIndex(0)
+      return
+    }
+    const timer = window.setTimeout(() => searchInputRef.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
+  }, [showSearch])
+
+  useEffect(() => {
+    setActiveCenterIndex(0)
+  }, [searchQuery])
+
+  useEffect(() => {
+    if (!showSearch) return
+    const element = searchListRef.current?.querySelector(`[data-center-index="${activeCenterIndex}"]`)
+    element?.scrollIntoView({ block: 'nearest' })
+  }, [activeCenterIndex, showSearch])
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    // 只有存在匹配结果时才允许上下选择与回车确认。
+    if (event.key !== 'Escape' && filteredCenterOptions.length === 0) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setActiveCenterIndex((previous) => Math.min(previous + 1, Math.max(filteredCenterOptions.length - 1, 0)))
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActiveCenterIndex((previous) => Math.max(previous - 1, 0))
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      const target = filteredCenterOptions[activeCenterIndex]
+      if (!target) return
+      selectCenter({ kind: target.kind, name: target.name })
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setShowSearch(false)
+      searchButtonRef.current?.focus()
+    }
   }
 
   const updateConfig = <K extends keyof ReferenceGraphConfig>(key: K, value: ReferenceGraphConfig[K]) => {
@@ -555,7 +627,7 @@ export const ReferenceGraphView: FC = () => {
               <Network size={48} className="text-gray-300 mx-auto mb-4" />
               <p className="text-gray-500">暂无引用数据</p>
               <p className="text-sm text-gray-400 mt-1">
-                {viewMode === 'centered' ? '该中心在已通过版本中没有引用关系' : '资产之间产生引用后会显示在这里'}
+                {center ? '该中心在已通过版本中没有引用关系' : '资产之间产生引用后会显示在这里'}
               </p>
             </div>
           </div>
@@ -687,6 +759,102 @@ export const ReferenceGraphView: FC = () => {
             transition={{ duration: 0.15 }}
             className="absolute top-4 right-4 z-30 flex items-center gap-2"
           >
+            <div className="relative">
+              <button
+                ref={searchButtonRef}
+                onClick={() => {
+                  setHoveredNode(null)
+                  setHoveredLink(null)
+                  setShowSearch((previous) => !previous)
+                }}
+                title="搜索中心资产"
+                aria-label="搜索中心资产"
+                aria-expanded={showSearch}
+                className={`w-10 h-10 rounded-lg border border-gray-200 shadow-md flex items-center justify-center transition-colors ${
+                  showSearch
+                    ? 'bg-gray-100 text-gray-700'
+                    : 'bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-700'
+                }`}
+              >
+                <Search size={16} strokeWidth={2} />
+              </button>
+              <AnimatePresence>
+                {showSearch && (
+                  <motion.div
+                    ref={searchPopoverRef}
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.15, ease: 'easeOut' }}
+                    className="absolute top-full right-0 z-40 mt-2 w-72 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg"
+                  >
+                    <div className="border-b border-gray-100 p-2">
+                      <input
+                        ref={searchInputRef}
+                        value={searchQuery}
+                        onChange={(event) => setSearchQuery(event.target.value)}
+                        onKeyDown={handleSearchKeyDown}
+                        placeholder="搜索资产名称"
+                        aria-label="搜索资产名称"
+                        className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 outline-none transition-colors placeholder:text-gray-400 focus:border-blue-400"
+                      />
+                    </div>
+                    <div ref={searchListRef} className="max-h-72 overflow-y-auto p-1">
+                      {!hasSearchKeyword ? (
+                        <div className="px-2 py-6 text-center text-xs text-gray-400">输入资产名称搜索</div>
+                      ) : groupedCenterOptions.length === 0 ? (
+                        <div className="px-2 py-6 text-center text-xs text-gray-400">无匹配资产</div>
+                      ) : groupedCenterOptions.map((group) => {
+                        const groupStart = filteredCenterOptions.indexOf(group.items[0])
+                        return (
+                          <div key={group.kind}>
+                            <div className="px-2 pb-1 pt-2 text-[11px] text-gray-400">
+                              {getReferenceKindBadge(group.kind).label}
+                            </div>
+                            {group.items.map((option, index) => {
+                              const optionIndex = groupStart + index
+                              const active = optionIndex === activeCenterIndex
+                              return (
+                                <button
+                                  key={option.value}
+                                  data-center-index={optionIndex}
+                                  type="button"
+                                  onMouseEnter={() => setActiveCenterIndex(optionIndex)}
+                                  onClick={() => selectCenter({ kind: option.kind, name: option.name })}
+                                  className={`flex w-full items-center rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
+                                    active ? 'bg-gray-100 text-gray-800' : 'text-gray-600 hover:bg-gray-50'
+                                  }`}
+                                >
+                                  <span
+                                    className="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                                    style={{ backgroundColor: getReferenceKindBadge(option.kind).color }}
+                                  />
+                                  <span className="truncate">
+                                    {getReferenceKindBadge(option.kind).label} ·{' '}
+                                    {splitByQuery(option.name, searchQuery).map((segment, segmentIndex) => (
+                                      segment.match ? (
+                                        <mark
+                                          key={segmentIndex}
+                                          className="rounded-[3px] bg-[#FFF1B8] px-0.5 text-macos-text"
+                                        >
+                                          {segment.text}
+                                        </mark>
+                                      ) : (
+                                        <span key={segmentIndex}>{segment.text}</span>
+                                      )
+                                    ))}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
             <button
               onClick={refreshGraph}
               title="刷新引用图"
@@ -698,6 +866,7 @@ export const ReferenceGraphView: FC = () => {
               onClick={() => {
                 setHoveredNode(null)
                 setHoveredLink(null)
+                setShowSearch(false)
                 setShowSettings(true)
               }}
               title="图谱设置"
@@ -730,19 +899,24 @@ export const ReferenceGraphView: FC = () => {
             </div>
 
             <div className="p-4 space-y-3">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">中心资产</span>
-                  <span className="text-xs text-gray-400">{viewMode === 'centered' ? '局部' : '全局'}</span>
-                </div>
-                <Dropdown
-                  value={centerValue}
-                  options={centerAssetOptions}
-                  onChange={handleCenterChange}
-                  disabled={optionCount === 0 || loading}
-                  placeholder="全局视图"
-                  className="w-full"
-                />
+              <div className="flex items-center justify-between">
+                <span className="shrink-0 text-xs text-gray-500">中心资产</span>
+                {center ? (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="max-w-[9rem] truncate text-xs text-gray-600" title={centerLabel}>
+                      {centerLabel}
+                    </span>
+                    <button
+                      onClick={clearCenter}
+                      className="shrink-0 text-xs text-blue-500 transition-colors hover:text-blue-600"
+                      title="清除中心资产"
+                    >
+                      清除
+                    </button>
+                  </span>
+                ) : (
+                  <span className="text-xs text-gray-400">全局</span>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -756,7 +930,7 @@ export const ReferenceGraphView: FC = () => {
                   max="3"
                   step="1"
                   value={depth}
-                  disabled={!centerValue || loading}
+                  disabled={!center || loading}
                   onChange={(event) => handleDepthChange(Number(event.target.value))}
                   className="w-full h-1.5 bg-blue-100 rounded-lg appearance-none cursor-pointer accent-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
                 />

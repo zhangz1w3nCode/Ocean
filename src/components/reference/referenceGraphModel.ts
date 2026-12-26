@@ -64,6 +64,51 @@ export function filterReferenceGraph(
   return { nodes, edges }
 }
 
+export interface QueryTextSegment {
+  text: string
+  match: boolean
+}
+
+/**
+ * 按查询词切分文本，供搜索结果做关键词高亮（大小写不敏感，保留原文大小写）。
+ * 无查询词或无命中时返回单个未命中片段，保证调用方总能按片段渲染。
+ */
+export function splitByQuery(text: string, query: string): QueryTextSegment[] {
+  const keyword = query.trim()
+  if (!keyword) return [{ text, match: false }]
+  const lowerText = text.toLowerCase()
+  const lowerKeyword = keyword.toLowerCase()
+  const segments: QueryTextSegment[] = []
+  let cursor = 0
+  while (cursor < text.length) {
+    const index = lowerText.indexOf(lowerKeyword, cursor)
+    if (index === -1) {
+      segments.push({ text: text.slice(cursor), match: false })
+      break
+    }
+    if (index > cursor) segments.push({ text: text.slice(cursor, index), match: false })
+    segments.push({ text: text.slice(index, index + keyword.length), match: true })
+    cursor = index + keyword.length
+  }
+  return segments.length > 0 ? segments : [{ text, match: false }]
+}
+
+/**
+ * 中心资产搜索：按资产名与类型名（如「知识」「智能体」）匹配，大小写不敏感。
+ * 空查询（含纯空白）不返回任何候选：浮层只在用户输入后才展示结果。
+ */
+export function filterCentersByName<T extends { kind: AssetKind; name: string }>(
+  centers: readonly T[],
+  query: string,
+): T[] {
+  const keyword = query.trim().toLowerCase()
+  if (!keyword) return []
+  return centers.filter((center) => {
+    const kindLabel = getReferenceKindBadge(center.kind).label.toLowerCase()
+    return center.name.toLowerCase().includes(keyword) || kindLabel.includes(keyword)
+  })
+}
+
 /** 用 WikiLink 同一套路径判定获取六类资产的 chip 文案与配色。 */
 export function getReferenceKindBadge(kind: AssetKind): ReferenceKindBadge {
   const path = kind === 'skills'
