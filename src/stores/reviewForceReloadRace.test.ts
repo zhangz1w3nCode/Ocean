@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 const deferred = <T>(): Deferred<T> => {
@@ -42,6 +42,28 @@ const status = (managed: boolean) => ({
 })
 const lists = (name: string) => ({ pending: [{ name }], rejected: [], approved: [] })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+beforeEach(() => {
+  statusRequests.length = 0
+  listRequests.length = 0
+  useReviewStore.setState({ status: status(false) as any, pending: [], rejected: [], approved: [], loading: false, loaded: false })
+})
+
+describe('reviewStore：invalidate 作废在飞请求', () => {
+  it('invalidate 后 loading 立即复位，旧结果不写回', async () => {
+    useReviewStore.setState({ status: status(false) as any, pending: [], rejected: [], approved: [], loading: false, loaded: false })
+    const loading = useReviewStore.getState().loadLists()
+    await flush()
+    expect(useReviewStore.getState().loading).toBe(true)
+
+    useReviewStore.getState().invalidate()
+    expect(useReviewStore.getState().loading).toBe(false)
+
+    listRequests[0].resolve(lists('old'))
+    await loading
+    expect(useReviewStore.getState().pending).toEqual([])
+  })
+})
 
 describe('reviewStore：force 加载不被旧请求覆盖', () => {
   it('旧 load 后完成时丢弃 status/lists 的旧结果', async () => {

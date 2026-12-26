@@ -108,7 +108,10 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
     try {
       await deps.loaders[kind]()
       // 项目 / 资产来源已切换：旧一代结果不记为完成（新一代会重新加载）
-      if (gen === generation) done.add(kind)
+      if (gen === generation) {
+        done.add(kind)
+        retries.delete(kind)
+      }
       return true
     } catch (error) {
       // 不标记 done：瞬时失败允许下一次 ensure/prefetch 重试；这里再自动排一次
@@ -133,6 +136,9 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
     })
     const task = runTask.finally(() => {
       if (tasks.get(kind) === task) tasks.delete(kind)
+      // 立即加载失败会把 kind 重新排进 queue；这里统一兜底调度，
+      // 否则只有 idle 预热路径会重排，页面切换触发的 immediate load 永远不重试。
+      if (gen === generation && queue.length > 0) schedulePump()
     })
     tasks.set(kind, task)
     pending.add(kind)

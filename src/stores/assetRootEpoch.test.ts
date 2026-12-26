@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 const deferred = <T>(): Deferred<T> => {
@@ -33,6 +33,11 @@ import { useSettingsStore } from './settingsStore'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+beforeEach(() => {
+  rootRequests.length = 0
+  useSettingsStore.setState({ assetRoot: 'claude' })
+})
+
 describe('settingsStore.loadAssetRoot 代际', () => {
   it('项目切换后旧响应不写回 assetRoot', async () => {
     useSettingsStore.setState({ assetRoot: 'claude' })
@@ -49,6 +54,21 @@ describe('settingsStore.loadAssetRoot 代际', () => {
     // 旧项目的响应更晚返回：必须被丢弃
     rootRequests[0].resolve('claude')
     await oldLoad
+    expect(useSettingsStore.getState().assetRoot).toBe('pi')
+  })
+
+  it('用户手动 setAssetRoot 后，在飞的旧 load 不允许覆盖', async () => {
+    useSettingsStore.setState({ assetRoot: 'claude' })
+    const pendingLoad = useSettingsStore.getState().loadAssetRoot()
+    await flush()
+    expect(rootRequests).toHaveLength(1)
+
+    await useSettingsStore.getState().setAssetRoot('pi')
+    expect(useSettingsStore.getState().assetRoot).toBe('pi')
+
+    // 旧请求后完成：必须被丢弃（用户选择优先）
+    rootRequests[0].resolve('claude')
+    await pendingLoad
     expect(useSettingsStore.getState().assetRoot).toBe('pi')
   })
 })

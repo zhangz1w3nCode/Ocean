@@ -342,6 +342,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   // 资产加载来源
   assetRoot: 'claude',
   setAssetRoot: async (root) => {
+    // 用户手动切换资产来源：先作废在飞的读盘请求，
+    // 否则旧响应 isCurrent() 仍为 true，会把用户的选择覆盖回旧值。
+    loadAssetRootSingleFlight.invalidate()
     await saveAssetRootToProject(root)
     set({ assetRoot: root })
   },

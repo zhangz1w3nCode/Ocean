@@ -82,6 +82,8 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
     loadStatusSingleFlight.invalidate()
     loadListsSingleFlight.invalidate()
     loadSingleFlight.invalidate()
+    // 作废 lists 请求后不会再有 finally 把 loading 复位：这里同步复位，避免旋转图标一直转
+    set({ loading: false })
   },
 
   approve: async (entry, message) => {

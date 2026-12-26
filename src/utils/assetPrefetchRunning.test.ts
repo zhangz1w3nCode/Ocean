@@ -50,6 +50,35 @@ describe('assetPrefetch 运行中去重', () => {
     expect(scheduler.snapshot().running).not.toContain('nodes')
   })
 
+  it('立即加载失败也会自动重排（不依赖 idle 预热路径）', async () => {
+    const events: string[] = []
+    const loaders = baseLoaders(events)
+    let attempts = 0
+    loaders.nodes = async () => {
+      attempts += 1
+      events.push(`nodes:${attempts}`)
+      if (attempts === 1) throw new Error('boom')
+    }
+    const idle: Array<() => void> = []
+    const scheduler = createAssetScheduler({
+      loaders,
+      loadReviewState: async () => {},
+      scheduleIdle: (cb) => { idle.push(cb); return idle.length },
+      cancelIdle: () => {},
+    })
+    await scheduler.loadAssetNow('nodes')
+    expect(attempts).toBe(1)
+    // 失败后 kind 会重新排队，并且必须已经安排了下一次调度（不能等 idle 预热）
+    expect(scheduler.snapshot().queue).toContain('nodes')
+    expect(idle.length).toBeGreaterThan(0)
+    for (let i = 0; i < 6 && idle.length > 0; i += 1) {
+      idle.shift()?.()
+      await flush()
+    }
+    expect(attempts).toBe(2)
+    expect(scheduler.snapshot().done).toContain('nodes')
+  })
+
   it('失败后自动重排一次（每个 kind 最多一次）', async () => {
     const events: string[] = []
     let attempts = 0
