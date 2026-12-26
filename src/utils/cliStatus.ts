@@ -6,38 +6,38 @@ export interface CliCheckResult {
   appVersion: string | null
   commandPath: string | null
   wrapperPath: string | null
+  /** 向后兼容的派生布尔（shellState === 'found'），不再参与可用性判定。 */
   shellPath: boolean
+  /** 登录 shell 辅助信息：'found' | 'unknown'（unknown = 超时/alias/function/非路径/异常）。 */
+  shellState?: 'found' | 'unknown'
+  shellPathReason?: string | null
   appPath: boolean
   error: string | null
 }
 
+// 可用性只看真实执行结果：已经解析出的绝对路径执行 --version --json 成功即 working。
+// appPath / shellPath 均只作提示，不参与判定。
 export function isCliUsable(status: CliCheckResult | null | undefined): boolean {
-  if (!status?.installed || !status.working) return false
-  // shell 探测失败时只看 appPath；任一环境可见即视为可用。
-  return status.shellPath === true || status.appPath === true
+  return !!status?.installed && status.working === true
 }
 
 export function getCliPathHint(status: CliCheckResult | null | undefined): string | null {
   if (!status?.installed || !status.working) return null
   const target = status.commandPath || '安装目录'
-  if (!status.shellPath && status.appPath) {
-    return `已安装到 ${target}，App 已注入该目录；若终端仍不可用请将该目录加入 shell PATH`
+  if (status.shellState === 'found') {
+    return `已安装到 ${target}，你的 shell 里也能直接运行 ocean`
   }
-  if (status.shellPath && !status.appPath) {
-    return `已安装到 ${target}，登录 shell 已可用；App 未解析到该命令，请检查 PATH 注入`
-  }
-  return null
+  // unknown（超时 / alias / function / 非路径输出 / 未检测到）按中性提示展示，不显示成错误。
+  return `已安装到 ${target}，未检测到 shell 内置命令，可手动把该目录加入 PATH`
 }
 
 export function getCliStatusText(status: CliCheckResult | null | undefined): string {
   if (!status?.installed) return '未安装'
   if (isCliUsable(status)) return '已安装且可用'
-  if (!status.working) return '已安装但无法正常运行，请重新安装'
-  const target = status.commandPath || '安装目录'
-  return `已安装到 ${target}，但 App 与登录 shell 均未解析到该命令；请检查安装目录与 PATH`
+  return '已安装但无法正常运行，请重新安装'
 }
 
 export function canInstallCli(status: CliCheckResult | null | undefined): boolean {
   // 已安装且命令可执行时，重装无法修复 PATH 可见性，不再提供误导性的重装入口。
-  return !status?.installed || !status.working
+  return !status?.installed || !status?.working
 }

@@ -102,15 +102,14 @@ export const GeneralSettings: FC = () => {
       const result = await window.electronAPI?.installCli()
       if (result?.success) {
         const status = await checkCli()
-        if (status?.shellPath && status?.appPath) {
-          addToast('CLI 安装成功，登录 shell 与 App 内均可直接使用 ocean 命令', 'success')
-        } else if (getCliPathHint(status)) {
-          addToast(getCliPathHint(status)!, 'warning')
+        if (isCliUsable(status)) {
+          const hint = getCliPathHint(status)
+          addToast(hint ? `CLI 安装成功。${hint}` : 'CLI 安装成功，已可用', 'success')
         } else if (status?.installed && !status.working) {
           addToast('CLI 已安装，但无法正常运行', 'warning')
         } else {
           const target = status?.commandPath || result?.path || '目标目录'
-          addToast(`CLI 已安装到 ${target}，但 App 与登录 shell 暂未解析到该命令`, 'warning')
+          addToast(`CLI 已安装到 ${target}，但暂时无法确认可用性`, 'warning')
         }
       } else {
         addToast(`安装失败: ${result?.error || '未知错误'}`, 'error')
@@ -207,6 +206,11 @@ export const GeneralSettings: FC = () => {
                   {cliStatus?.commandPath && (
                     <span className="px-2 py-0.5 bg-gray-50 rounded font-mono text-macos-text-tertiary">
                       {cliStatus?.commandPath}
+                    </span>
+                  )}
+                  {cliStatus?.shellState === 'unknown' && (
+                    <span className="px-2 py-0.5 bg-gray-50 rounded text-macos-text-tertiary">
+                      shell 可见性未知（不影响可用）
                     </span>
                   )}
                   {getCliPathHint(cliStatus) && (

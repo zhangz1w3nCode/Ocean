@@ -160,27 +160,92 @@ function findCommandOnPath(name, pathEnv) {
   return null
 }
 
-// 登录 shell 的 PATH 与 launchd 启动的 Electron 进程不同。先走 -ilc（加载用户配置），
-// 失败或无输出时再退到 -lc；两次都拿不到非空命令路径才算不可见。
-function findCommandInLoginShell(name, shellExecutable, timeoutMs) {
-  const shell = shellExecutable || process.env.SHELL || '/bin/zsh'
-  for (const mode of ['-ilc', '-lc']) {
-    try {
-      const result = child_process.spawnSync(shell, [mode, `command -v ${name}`], {
-        encoding: 'utf-8',
-        timeout: timeoutMs,
-        env: process.env,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      })
-      if (result.error || result.status !== 0) continue
-      const lines = String(result.stdout || '').trim().split(/\r?\n/).filter(Boolean)
-      const found = lines.length > 0 ? lines[lines.length - 1].trim() : ''
-      if (found) return path.resolve(found)
-    } catch {
-      // 继续尝试下一种登录 shell 参数
-    }
+// 登录 shell 探测降级为辅助信息：异步执行、2s 硬超时、对输出做强校验。
+// 它绝不参与 cliUsable 判定，也绝不因为 alias/function/builtin/超时把 working 置 false。
+const DEFAULT_SHELL_TIMEOUT_MS = 2000
+
+// 校验 `command -v` 的最后一行：必须是绝对路径，且文件存在、可执行。
+// alias/function/builtin/非路径输出一律返回 unknown，绝不当作有效路径。
+function classifyShellOutput(stdout) {
+  const lines = String(stdout || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const last = lines.length > 0 ? lines[lines.length - 1] : ''
+  if (!last) return { state: 'unknown', path: null, reason: 'empty' }
+  if (!path.isAbsolute(last)) return { state: 'unknown', path: null, reason: 'alias-or-nonpath', raw: last }
+  let st
+  try {
+    st = fs.statSync(last)
+  } catch {
+    return { state: 'unknown', path: null, reason: 'not-found', raw: last }
   }
-  return null
+  if (!st.isFile() || !isExecutableFile(last)) {
+    return { state: 'unknown', path: null, reason: 'not-executable', raw: last }
+  }
+  return { state: 'found', path: last, reason: null }
+}
+
+// 单次 shell 尝试：异步 spawn，独立进程组 + 到点 SIGKILL 整棵树，绝不阻塞事件循环。
+function runShellProbeAttempt(shell, mode, name, budgetMs) {
+  return new Promise((resolve) => {
+    let settled = false
+    let child = null
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
+    const timer = setTimeout(() => {
+      if (child && child.pid) {
+        try { process.kill(-child.pid, 'SIGKILL') } catch {}
+      }
+      try { if (child) child.kill('SIGKILL') } catch {}
+      finish({ state: 'unknown', path: null, reason: 'timeout' })
+    }, Math.max(1, budgetMs))
+    try {
+      child = child_process.spawn(shell, [mode, `command -v ${name}`], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+        env: process.env,
+        detached: true, // 独立进程组，超时可整组 SIGKILL，避免 rc 子进程残留
+      })
+    } catch {
+      finish({ state: 'unknown', path: null, reason: 'spawn-error' })
+      return
+    }
+    let stdout = ''
+    if (child.stdout) {
+      child.stdout.setEncoding('utf-8')
+      child.stdout.on('data', (chunk) => { stdout += chunk })
+    }
+    child.on('error', () => finish({ state: 'unknown', path: null, reason: 'spawn-error' }))
+    child.on('close', () => finish(classifyShellOutput(stdout)))
+  })
+}
+
+// 在总预算内依次尝试 -ilc / -lc：任一尝试命中有效绝对路径即 found；
+// 超时立即返回 unknown，不再追加尝试（硬上限 2000ms）。
+async function probeLoginShellVisibility(options = {}) {
+  const shell = options.shellExecutable || process.env.SHELL || '/bin/zsh'
+  const name = options.name || BIN_NAME
+  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : DEFAULT_SHELL_TIMEOUT_MS
+  const deadline = Date.now() + timeoutMs
+  let last = { state: 'unknown', path: null, reason: 'unknown' }
+  for (const mode of ['-ilc', '-lc']) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) return { state: 'unknown', path: null, reason: 'timeout' }
+    last = await runShellProbeAttempt(shell, mode, name, remaining)
+    if (last.state === 'found') return last
+    if (last.reason === 'timeout') return last
+  }
+  return last
+}
+
+// 兼容旧调用点：只返回命中的绝对路径（找不到或无法确认一律 null）。
+async function findCommandInLoginShell(name, shellExecutable, timeoutMs) {
+  const result = await probeLoginShellVisibility({ name, shellExecutable, timeoutMs })
+  return result.state === 'found' ? result.path : null
 }
 
 // 将目录前置到 PATH；重复调用保持幂等，不会制造重复项。
@@ -366,97 +431,116 @@ function installCli(options = {}) {
 
 /**
  * 探测 CLI 是否已安装且可运行。
- * 契约：分别记录用户登录 shell（shellPath）和当前 App 进程（appPath）能否解析 ocean。
- * 登录 shell 优先使用 `$SHELL -ilc 'command -v ocean'`，失败再试 `-lc`。任一可见命令
- * 执行失败时 working=false；两者都找不到时才扫描已知安装位置，working 仍按真实执行结果判定。
- * 判定使用 `--version --json`，5 秒超时。
+ * 可用性判定（working）：只认真实执行结果 —— 对 App PATH 命中的绝对路径、或候选目录里
+ * 存在的可执行文件实际执行 `--version --json`，成功即 working=true。
+ * 登录 shell 探测降级为辅助信息：异步、总预算 2s 硬超时、结果只用于提示（shellState），
+ * 不参与 cliUsable，也绝不因为 alias/function/builtin/超时把 working 置 false。
  * @param {object} options
  * @param {string} [options.homeDir]
  * @param {string[]} [options.candidatePaths] 覆盖探测路径（测试用）
- * @param {boolean} [options.usePathLookup] 是否先走 `command -v ocean`（默认 true）
+ * @param {boolean} [options.usePathLookup] 是否先走 App PATH 解析（默认 true）
  * @param {string} [options.pathEnv] 解析 PATH 的字符串（测试用）
  * @param {string} [options.shellExecutable] 登录 shell 路径（测试用）
  * @param {string|null} [options.appVersion] 当前 app 版本，用于设置页提示更新
- * @param {number} [options.timeoutMs] 默认 5000
+ * @param {number} [options.timeoutMs] 单次 --version 探测超时，默认 5000
+ * @param {number} [options.shellTimeoutMs] 登录 shell 探测总预算，默认 2000
  */
-function checkCliInstalled(options = {}) {
+async function checkCliInstalled(options = {}) {
   const homeDir = options.homeDir || os.homedir()
   const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 5000
+  const shellTimeoutMs = typeof options.shellTimeoutMs === 'number'
+    ? options.shellTimeoutMs
+    : DEFAULT_SHELL_TIMEOUT_MS
   const usePathLookup = options.usePathLookup !== false
   const pathEnv = resolvePathEnv(options.pathEnv)
   const appVersion = options.appVersion || null
   const candidates = options.candidatePaths || defaultProbePaths(homeDir)
-  const shellCommandPath = usePathLookup
-    ? findCommandInLoginShell(BIN_NAME, options.shellExecutable, timeoutMs)
-    : null
+
+  // 登录 shell 探测先异步启动（仅辅助信息）；随后同步跑真实执行探测，两者互不阻塞。
+  const shellPromise = usePathLookup
+    ? probeLoginShellVisibility({ shellExecutable: options.shellExecutable, timeoutMs: shellTimeoutMs })
+    : Promise.resolve({ state: 'unknown', path: null, reason: 'skipped' })
+
   const appCommandPath = usePathLookup ? findCommandOnPath(BIN_NAME, pathEnv) : null
-  const shellPath = !!shellCommandPath
   const appPath = !!appCommandPath
 
-  // 登录 shell 是用户终端实际执行 ocean 的环境，优先探测它；未命中时再看 App PATH。
-  const visibleCommand = shellCommandPath || appCommandPath
-  if (visibleCommand) {
-    const probe = probeCli(visibleCommand, timeoutMs)
-    return {
+  let decision
+  if (appCommandPath) {
+    // App PATH 命中即用户实际会拿到的命令；只有真实执行成功才算 working。
+    const probe = probeCli(appCommandPath, timeoutMs)
+    decision = {
       installed: true,
       working: probe.working,
       version: probe.version,
-      cliVersion: probe.version,
-      appVersion,
-      commandPath: visibleCommand,
-      wrapperPath: visibleCommand,
-      shellPath,
-      appPath,
+      commandPath: appCommandPath,
       error: probe.error,
     }
-  }
+  } else {
+    // PATH 不可见时回退扫描已知安装点；仍按真实执行结果判定，绝不伪造可用性。
+    const ordered = []
+    const seen = new Set()
+    const push = (p) => {
+      if (!p) return
+      const abs = path.resolve(p)
+      if (seen.has(abs)) return
+      seen.add(abs)
+      ordered.push(abs)
+    }
+    for (const p of candidates) push(p)
 
-  // 两个运行环境都找不到 ocean：回退扫描已知安装点；探测结果不因 PATH 不可见而伪造。
-  const ordered = []
-  const seen = new Set()
-  const push = (p) => {
-    if (!p) return
-    const abs = path.resolve(p)
-    if (seen.has(abs)) return
-    seen.add(abs)
-    ordered.push(abs)
-  }
-  for (const p of candidates) push(p)
-
-  let firstExisting = null
-  let lastError = null
-  for (const commandPath of ordered) {
-    if (!fs.existsSync(commandPath)) continue
-    if (!firstExisting) firstExisting = commandPath
-    const probe = probeCli(commandPath, timeoutMs)
-    if (probe.working) {
-      return {
+    let firstExisting = null
+    let lastError = null
+    let success = null
+    for (const commandPath of ordered) {
+      if (!fs.existsSync(commandPath)) continue
+      if (!firstExisting) firstExisting = commandPath
+      const probe = probeCli(commandPath, timeoutMs)
+      if (probe.working) {
+        success = { commandPath, version: probe.version }
+        break
+      }
+      lastError = probe.error
+    }
+    if (success) {
+      decision = {
         installed: true,
         working: true,
-        version: probe.version,
-        cliVersion: probe.version,
-        appVersion,
-        commandPath,
-        wrapperPath: commandPath,
-        shellPath,
-        appPath,
+        version: success.version,
+        commandPath: success.commandPath,
         error: null,
       }
+    } else {
+      decision = {
+        installed: !!firstExisting,
+        working: false,
+        version: null,
+        commandPath: firstExisting,
+        error: firstExisting ? lastError : null,
+      }
     }
-    lastError = probe.error
   }
 
+  let shell
+  try {
+    shell = await shellPromise
+  } catch {
+    shell = { state: 'unknown', path: null, reason: 'probe-error' }
+  }
+  const shellState = shell.state === 'found' ? 'found' : 'unknown'
   return {
-    installed: !!firstExisting,
-    working: false,
-    version: null,
-    cliVersion: null,
+    installed: decision.installed,
+    working: decision.working,
+    version: decision.version,
+    cliVersion: decision.version,
     appVersion,
-    commandPath: firstExisting,
-    wrapperPath: firstExisting,
-    shellPath,
+    commandPath: decision.commandPath,
+    wrapperPath: decision.commandPath,
+    // shellPath 仅为向后兼容的派生布尔，不再参与可用性判定。
+    shellPath: shellState === 'found',
+    shellState, // 'found' | 'unknown'（unknown = 超时/alias/function/非路径/异常）
+    shellPathReason: shell.reason || null,
     appPath,
-    error: firstExisting ? lastError : null,
+    error: decision.error,
   }
 }
 
@@ -469,6 +553,8 @@ module.exports = {
   isLegacyOceanWrapper,
   findCommandOnPath,
   findCommandInLoginShell,
+  classifyShellOutput,
+  probeLoginShellVisibility,
   prependPathDir,
   restoreCliOnAppPath,
   installCli,

@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 describe('installCli 安装链路（临时目录）', () => {
-  it('软链安装到首个可写候选目录', () => {
+  it('软链安装到首个可写候选目录', async () => {
     const dir1 = path.join(mkTmp('ocean-cliinstall-cand-'), 'bin1')
     const dir2 = path.join(mkTmp('ocean-cliinstall-cand-'), 'bin2')
     const r = cliInstall.installCli({
@@ -77,7 +77,7 @@ describe('installCli 安装链路（临时目录）', () => {
     expect(fs.lstatSync(r.path).isSymbolicLink()).toBe(true)
     expect(fs.readlinkSync(r.path)).toBe(binSource)
     // 探测走同一份软链，应能读到版本
-    const st = cliInstall.checkCliInstalled({ homeDir: home, usePathLookup: false, candidatePaths: [r.path] })
+    const st = await cliInstall.checkCliInstalled({ homeDir: home, usePathLookup: false, candidatePaths: [r.path] })
     expect(st).toMatchObject({ installed: true, working: true, version: '0.0.18' })
   })
 
@@ -164,7 +164,7 @@ describe('installCli 安装链路（临时目录）', () => {
     }
   })
 
-  it('PATH 首位旧 wrapper、次位可写目录 -> 原位替换首位后再执行清理', () => {
+  it('PATH 首位旧 wrapper、次位可写目录 -> 原位替换首位后再执行清理', async () => {
     const firstDir = path.join(mkTmp('ocean-cliinstall-path-first-'), 'bin')
     const secondDir = path.join(mkTmp('ocean-cliinstall-path-second-'), 'bin')
     const first = path.join(firstDir, 'ocean')
@@ -192,7 +192,7 @@ describe('installCli 安装链路（临时目录）', () => {
     expect(fs.readlinkSync(first)).toBe(binSource)
     expect(fs.readFileSync(first, 'utf-8')).toBe(VERSION_JSON_BIN)
 
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv,
       candidatePaths: [first, path.join(secondDir, 'ocean')],
@@ -239,7 +239,7 @@ describe('installCli 安装链路（临时目录）', () => {
     expect(r.cleaned).toEqual([{ path: stale, kind: 'legacy-wrapper' }])
   })
 
-  it('launchd PATH + 登录 shell 可见：shellPath=true、appPath=false 仍可用且 UI 不要求重装', () => {
+  it('launchd PATH + 登录 shell 可见：shellPath=true、appPath=false 仍可用且 UI 不要求重装', async () => {
     const launchdPath = '/usr/bin:/bin:/usr/sbin:/sbin'
     const homebrewDir = path.join(mkTmp('ocean-cliinstall-launchd-'), 'opt', 'homebrew', 'bin')
     process.env.PATH = launchdPath
@@ -268,7 +268,7 @@ describe('installCli 安装链路（临时目录）', () => {
     process.env.PATH = launchdPath
     const loginShell = path.join(mkTmp('ocean-cliinstall-shell-found-'), 'shell')
     writeExecutable(loginShell, `#!/bin/sh\nprintf '%s\\n' '${installed.path}'\n`)
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv: launchdPath,
       candidatePaths: [installed.path],
@@ -307,7 +307,7 @@ describe('installCli 安装链路（临时目录）', () => {
 })
 
 describe('checkCliInstalled working 判定（--version --json 契约）', () => {
-  it.each([126, 127])('PATH 首位坏 wrapper（exit %i）、次位好软链 -> working=false 且 commandPath=首位', (exitCode) => {
+  it.each([126, 127])('PATH 首位坏 wrapper（exit %i）、次位好软链 -> working=false 且 commandPath=首位', async (exitCode) => {
     const badDir = path.join(mkTmp('ocean-cliprobe-path-bad-'), 'bin')
     const goodDir = path.join(mkTmp('ocean-cliprobe-path-good-'), 'bin')
     const bad = path.join(badDir, 'ocean')
@@ -316,7 +316,7 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     fs.mkdirSync(goodDir, { recursive: true })
     fs.symlinkSync(binSource, good)
 
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv: [badDir, goodDir].join(path.delimiter),
       candidatePaths: [bad, good],
@@ -334,13 +334,13 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     expect(String(st.error)).toContain('broken wrapper')
   })
 
-  it('PATH 找不到时回退候选扫描，并标记 shellPath/appPath=false', () => {
+  it('PATH 找不到时回退候选扫描，并标记 shellPath/appPath=false', async () => {
     const goodDir = path.join(mkTmp('ocean-cliprobe-offpath-'), 'bin')
     const emptyDir = mkTmp('ocean-cliprobe-empty-path-')
     const good = path.join(goodDir, 'ocean')
     writeExecutable(good, VERSION_JSON_BIN)
 
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv: emptyDir,
       candidatePaths: [good],
@@ -359,12 +359,12 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     })
   })
 
-  it('登录 shell 探测为空但 App PATH 可见时退化为 appPath，仍判定可用', () => {
+  it('登录 shell 探测为空但 App PATH 可见时退化为 appPath，仍判定可用', async () => {
     const goodDir = path.join(mkTmp('ocean-cliprobe-app-path-'), 'bin')
     const good = path.join(goodDir, 'ocean')
     writeExecutable(good, VERSION_JSON_BIN)
 
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv: goodDir,
       candidatePaths: [good],
@@ -380,11 +380,11 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     })
     expect(isCliUsable(st)).toBe(true)
     expect(getCliPathHint(st)).toBe(
-      `已安装到 ${good}，App 已注入该目录；若终端仍不可用请将该目录加入 shell PATH`,
+      `已安装到 ${good}，未检测到 shell 内置命令，可手动把该目录加入 PATH`,
     )
   })
 
-  it('-ilc 失败后改用 -lc，仍能拿到登录 shell 的命令路径', () => {
+  it('-ilc 失败后改用 -lc，仍能拿到登录 shell 的命令路径', async () => {
     const good = path.join(mkTmp('ocean-cliprobe-shell-retry-'), 'ocean')
     writeExecutable(good, VERSION_JSON_BIN)
     const retryShell = path.join(mkTmp('ocean-cliprobe-shell-retry-script-'), 'shell')
@@ -393,7 +393,7 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
       `#!/bin/sh\nif [ "$1" = "-ilc" ]; then exit 1; fi\nprintf '%s\\n' '${good}'\n`,
     )
 
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv: mkTmp('ocean-cliprobe-shell-retry-path-'),
       candidatePaths: [good],
@@ -409,12 +409,12 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     })
   })
 
-  it('登录 shell 为空且 appPath 不可见时，working 仍按候选真实执行结果判定', () => {
+  it('登录 shell 为空且 appPath 不可见时，working 仍按候选真实执行结果判定', async () => {
     const good = path.join(mkTmp('ocean-cliprobe-shell-miss-'), 'ocean')
     const emptyPath = mkTmp('ocean-cliprobe-shell-miss-path-')
     writeExecutable(good, VERSION_JSON_BIN)
 
-    const st = cliInstall.checkCliInstalled({
+    const st = await cliInstall.checkCliInstalled({
       homeDir: home,
       pathEnv: emptyPath,
       candidatePaths: [good],
@@ -430,33 +430,150 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     })
   })
 
-  it('退出码非 0 且 stderr 非空 -> working=false（旧实现会误判 true）', () => {
+  it('退出码非 0 且 stderr 非空 -> working=false（旧实现会误判 true）', async () => {
     const p = path.join(mkTmp('ocean-cliprobe-bad-'), 'ocean')
     writeExecutable(p, '#!/bin/sh\necho "wrapper started but failed" 1>&2\nexit 1\n')
-    const st = cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
+    const st = await cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
     expect(st.installed).toBe(true)
     expect(st.working).toBe(false)
     expect(st.version).toBe(null)
   })
 
-  it('stderr 有噪声但 stdout 是合法 --version --json -> working=true', () => {
+  it('stderr 有噪声但 stdout 是合法 --version --json -> working=true', async () => {
     const p = path.join(mkTmp('ocean-cliprobe-ok-'), 'ocean')
     writeExecutable(p, '#!/bin/sh\necho "noise" 1>&2\nprintf \'{"version":"1.2.3"}\\n\'\n')
-    const st = cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
+    const st = await cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
     expect(st).toMatchObject({ installed: true, working: true, version: '1.2.3' })
   })
 
-  it('输出不是合法 JSON -> working=false', () => {
+  it('输出不是合法 JSON -> working=false', async () => {
     const p = path.join(mkTmp('ocean-cliprobe-nojson-'), 'ocean')
     writeExecutable(p, '#!/bin/sh\necho "ocean 1.2.3"\n')
-    const st = cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
+    const st = await cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
     expect(st.installed).toBe(true)
     expect(st.working).toBe(false)
   })
 
-  it('未安装 -> installed=false working=false', () => {
+  it('未安装 -> installed=false working=false', async () => {
     const p = path.join(mkTmp('ocean-cliprobe-missing-'), 'ocean')
-    const st = cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
+    const st = await cliInstall.checkCliInstalled({ usePathLookup: false, candidatePaths: [p] })
     expect(st).toMatchObject({ installed: false, working: false, version: null })
+  })
+
+  it('alias 场景：SHELL 输出 "ocean: aliased to ..." 时 shellState=unknown，working 仍按真实执行结果判定', async () => {
+    const goodDir = path.join(mkTmp('ocean-cliprobe-alias-'), 'bin')
+    const good = path.join(goodDir, 'ocean')
+    writeExecutable(good, VERSION_JSON_BIN)
+    const aliasShell = path.join(mkTmp('ocean-cliprobe-alias-shell-'), 'shell')
+    writeExecutable(aliasShell, `#!/bin/sh\nprintf '%s\n' 'ocean: aliased to /usr/bin/true'\n`)
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv: goodDir,
+      candidatePaths: [good],
+      shellExecutable: aliasShell,
+    })
+
+    // alias 输出不是绝对路径，只能标记 unknown，绝不能把真实可用的 CLI 判成不可用。
+    expect(st).toMatchObject({
+      installed: true,
+      working: true,
+      version: '0.0.18',
+      commandPath: good,
+      appPath: true,
+      shellPath: false,
+      shellState: 'unknown',
+    })
+    expect(st.shellPathReason).toBe('alias-or-nonpath')
+    expect(isCliUsable(st)).toBe(true)
+  })
+
+  it('挂起 SHELL（sleep 60）时 2.5s 内返回，主流程先完成且 working 正确', async () => {
+    const goodDir = path.join(mkTmp('ocean-cliprobe-hang-'), 'bin')
+    const good = path.join(goodDir, 'ocean')
+    const marker = path.join(mkTmp('ocean-cliprobe-hang-marker-'), 'probed')
+    // 主流程真实执行的二进制先落标记，证明已解析路径的探测没有被挂起的 shell 阻塞。
+    writeExecutable(good, `#!/bin/sh\nprintf 'probed' > '${marker}'\nprintf '{"version":"0.0.18"}\n'`)
+    const hangShell = path.join(mkTmp('ocean-cliprobe-hang-shell-'), 'shell')
+    writeExecutable(hangShell, '#!/bin/sh\nexec sleep 60\n')
+
+    const startedAt = Date.now()
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv: goodDir,
+      candidatePaths: [good],
+      shellExecutable: hangShell,
+      shellTimeoutMs: 2000,
+    })
+    const elapsed = Date.now() - startedAt
+
+    expect(elapsed).toBeLessThan(2500)
+    expect(st).toMatchObject({
+      installed: true,
+      working: true,
+      version: '0.0.18',
+      commandPath: good,
+      shellPath: false,
+      shellState: 'unknown',
+    })
+    expect(st.shellPathReason).toBe('timeout')
+    expect(fs.existsSync(marker)).toBe(true)
+    expect(isCliUsable(st)).toBe(true)
+  })
+
+  it('超时/异常：SHELL 输出空或 exit 1 时 shellState=unknown，不显示为错误', async () => {
+    const goodDir = path.join(mkTmp('ocean-cliprobe-shell-unknown-'), 'bin')
+    const good = path.join(goodDir, 'ocean')
+    writeExecutable(good, VERSION_JSON_BIN)
+    const exitOneShell = path.join(mkTmp('ocean-cliprobe-exit1-shell-'), 'shell')
+    writeExecutable(exitOneShell, '#!/bin/sh\nexit 1\n')
+
+    for (const shellExecutable of [emptyShell, exitOneShell]) {
+      const st = await cliInstall.checkCliInstalled({
+        homeDir: home,
+        pathEnv: goodDir,
+        candidatePaths: [good],
+        shellExecutable,
+      })
+      expect(st).toMatchObject({
+        installed: true,
+        working: true,
+        shellPath: false,
+        shellState: 'unknown',
+      })
+      expect(isCliUsable(st)).toBe(true)
+      // unknown 不是错误：状态文案仍是「已安装且可用」，不会提示重新安装。
+      expect(getCliStatusText(st)).toBe('已安装且可用')
+      expect(getCliStatusText(st)).not.toContain('重新安装')
+    }
+  })
+
+  it('PATH 注入幂等：启动恢复与安装后注入都不重复累加，只前置安装目录本身', () => {
+    const launchdPath = '/usr/bin:/bin:/usr/sbin:/sbin'
+
+    // 启动恢复：重复调用只保留一条安装目录，且位于 PATH 首位。
+    const restoreDir = path.join(mkTmp('ocean-cliprobe-restore-idem-'), 'bin')
+    const restored = path.join(restoreDir, 'ocean')
+    writeExecutable(restored, VERSION_JSON_BIN)
+    process.env.PATH = launchdPath
+    expect(cliInstall.restoreCliOnAppPath({ homeDir: home, candidatePaths: [restored] }))
+      .toEqual({ path: restored, dir: restoreDir })
+    expect(cliInstall.restoreCliOnAppPath({ homeDir: home, candidatePaths: [restored] }))
+      .toEqual({ path: restored, dir: restoreDir })
+    const restoredEntries = String(process.env.PATH).split(path.delimiter)
+    expect(restoredEntries[0]).toBe(restoreDir)
+    expect(restoredEntries.filter((entry) => path.resolve(entry) === path.resolve(restoreDir)).length).toBe(1)
+    expect(restoredEntries).not.toContain(restored)
+
+    // 安装后注入：只前置安装目录本身；与启动恢复共用同一幂等原语，再注入一次也不累加。
+    const installDir = path.join(mkTmp('ocean-cliprobe-install-idem-'), 'bin')
+    process.env.PATH = launchdPath
+    const i1 = cliInstall.installCli({ homeDir: home, binaryPath: binSource, candidateDirs: [installDir], usePathLookup: false })
+    expect(i1.success).toBe(true)
+    process.env.PATH = cliInstall.prependPathDir(installDir, process.env.PATH)
+    const installEntries = String(process.env.PATH).split(path.delimiter)
+    expect(installEntries[0]).toBe(installDir)
+    expect(installEntries.filter((entry) => path.resolve(entry) === path.resolve(installDir)).length).toBe(1)
+    expect(installEntries).not.toContain(path.join(installDir, 'ocean'))
   })
 })
