@@ -600,6 +600,22 @@ function commitFlow(root: string, wfName: string, flow: any): SaveAssetResult {
   }))
 }
 
+/**
+ * 只读预览：按 save 相同口径生成 WORKFLOW.md 与 meta-data/flow.json 文本。
+ * 供 CLI `--reference` 在保存前校验；不写盘、不修改草稿。
+ * 没有草稿时返回 null（真正的 save 会给出与草稿相关的错误）。
+ */
+export function referencePreview(root: string, name: string): { content: string; flowJson: string } | null {
+  const wfName = requireWorkflowName(name)
+  const draft = readDraft(root, wfName)
+  if (!draft) return null
+  const normalized = normalizeFlowForWrite(draft.flow, wfName)
+  return {
+    content: generateWorkflowMd(normalized, normalized.nodes, normalized.edges),
+    flowJson: JSON.stringify(normalized),
+  }
+}
+
 // 草稿 → 校验 → WORKFLOW.md + meta-data/flow.json → 一次提交 → 删除草稿
 export function save(root: string, name: string): SaveAssetResult {
   const wfName = requireWorkflowName(name)
