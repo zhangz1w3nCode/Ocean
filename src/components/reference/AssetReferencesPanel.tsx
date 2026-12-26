@@ -25,7 +25,7 @@ const ReferenceRows: FC<{
     return <p className="px-3 py-5 text-center text-xs text-macos-text-tertiary">{empty}</p>
   }
   return (
-    <div className="divide-y divide-gray-100">
+    <div className="divide-y divide-macos-border">
       {items.map((item) => (
         <button
           key={`${item.kind}/${item.name}`}
@@ -33,17 +33,17 @@ const ReferenceRows: FC<{
           disabled={item.missing}
           onClick={() => openAssetDetail(item.kind, item.name)}
           title={item.missing ? `${item.path}（目标资产不存在）` : item.path}
-          className="flex w-full min-w-0 items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full min-w-0 items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-macos-bg disabled:cursor-not-allowed disabled:opacity-60"
         >
           <ReferenceKindChip kind={item.kind} />
           <span className="min-w-0 flex-1 truncate text-sm text-macos-text">{item.name}</span>
           {item.missing && (
-            <span className="shrink-0 rounded-md bg-red-50 px-1.5 py-0.5 text-[11px] font-medium text-red-600">
+            <span className="shrink-0 rounded-md bg-macos-error/10 px-1.5 py-0.5 text-[11px] font-medium text-macos-error">
               缺失
             </span>
           )}
           {item.relation && (
-            <span className="max-w-[42%] shrink-0 truncate rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500" title={item.relation}>
+            <span className="max-w-[42%] shrink-0 truncate rounded-full bg-macos-bg px-2 py-0.5 text-[11px] text-macos-text-secondary" title={item.relation}>
               {item.relation}
             </span>
           )}
@@ -78,8 +78,8 @@ export const AssetReferencesPanel: FC<AssetReferencesPanelProps> = ({ kind, name
   }, [kind, name, reloadKey])
 
   return (
-    <section className={`rounded-lg border border-gray-200 bg-white ${className}`}>
-      <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2.5">
+    <section className={`rounded-macos border border-macos-border bg-macos-card ${className}`}>
+      <div className="flex items-center justify-between border-b border-macos-border px-3 py-2.5">
         <div>
           <h3 className="text-sm font-medium text-macos-text">引用关系</h3>
           <p className="mt-0.5 text-[11px] text-macos-text-tertiary">读取线上已通过版本，不包含待审改动</p>
@@ -88,7 +88,7 @@ export const AssetReferencesPanel: FC<AssetReferencesPanelProps> = ({ kind, name
           type="button"
           onClick={() => setReloadKey((value) => value + 1)}
           disabled={loading}
-          className="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed"
+          className="rounded-md p-1.5 text-macos-text-tertiary transition-colors hover:bg-macos-bg hover:text-macos-text-secondary disabled:cursor-not-allowed"
           title="重新读取"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -101,23 +101,23 @@ export const AssetReferencesPanel: FC<AssetReferencesPanelProps> = ({ kind, name
           正在加载引用关系
         </div>
       ) : error ? (
-        <div className="flex items-start gap-2 px-3 py-4 text-xs text-red-600">
+        <div className="flex items-start gap-2 px-3 py-4 text-xs text-macos-error">
           <AlertCircle size={14} className="mt-0.5 shrink-0" />
           <span className="min-w-0 break-all">{error}</span>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-px bg-gray-100 md:grid-cols-2">
-          <div className="min-w-0 bg-white">
+        <div className="grid grid-cols-1 gap-px bg-macos-border md:grid-cols-2">
+          <div className="min-w-0 bg-macos-card">
             <div className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-macos-text-secondary">
-              <ArrowDownLeft size={14} className="text-blue-500" />
+              <ArrowDownLeft size={14} className="text-macos-text-tertiary" />
               被引用
               <span className="text-macos-text-tertiary">({referenceState.incoming.length})</span>
             </div>
             <ReferenceRows items={referenceState.incoming} empty="暂无资产引用当前资产" />
           </div>
-          <div className="min-w-0 bg-white">
+          <div className="min-w-0 bg-macos-card">
             <div className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-macos-text-secondary">
-              <ArrowUpRight size={14} className="text-violet-500" />
+              <ArrowUpRight size={14} className="text-macos-text-tertiary" />
               引用
               <span className="text-macos-text-tertiary">({referenceState.outgoing.length})</span>
             </div>

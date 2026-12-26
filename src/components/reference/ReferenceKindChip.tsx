@@ -11,7 +11,7 @@ export const ReferenceKindChip: FC<ReferenceKindChipProps> = ({ kind, className 
   const badge = getReferenceKindBadge(kind)
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-medium ${className}`}
+      className={`inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[13px] font-medium ${className}`}
       style={{ color: badge.color, backgroundColor: badge.bgColor }}
     >
       {badge.label}
