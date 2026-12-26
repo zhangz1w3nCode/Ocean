@@ -42,8 +42,13 @@ import {
   primaryAssetOf,
   scanAssets,
   walkAssetFiles,
+  type AssetScanIgnored,
 } from './asset-scan'
-import { rewriteAssetReferences } from './reference'
+import {
+  type IgnoredReferenceLink,
+  type UnresolvedReferenceLink,
+  rewriteAssetReferences,
+} from './reference'
 
 // 被排除（不参与同步）的原因。桌面端与 CLI 共用同一份原因与措辞，不各自翻译。
 // 注：二进制 / 非 UTF-8 不是排除项（它们原样入库），单独报在 binaryFiles 里。
@@ -148,6 +153,9 @@ export interface AssetSyncResult {
   referenceFiles?: string[]
   // 单条资产引用生成失败：跳过该资产，不阻断其余同步
   referenceSkipped?: { path: string; error: string }[]
+  referenceIgnored?: IgnoredReferenceLink[]
+  referenceUnresolved?: UnresolvedReferenceLink[]
+  scanIgnored?: AssetScanIgnored[]
   counts: Record<AssetKind, AssetSyncKindCount>
   total: number
   stalePending: number
@@ -574,6 +582,9 @@ export function applyAssetSync(root: string): AssetSyncResult {
       modifiedFiles: [],
       referenceFiles: [],
       referenceSkipped: [],
+      referenceIgnored: [],
+      referenceUnresolved: [],
+      scanIgnored: [],
       ...carry,
     }
   }
@@ -583,6 +594,8 @@ export function applyAssetSync(root: string): AssetSyncResult {
   const names = assetNameIndex(scan)
   const referenceSkipped: { path: string; error: string }[] = scan.issues.map((issue) => ({ ...issue }))
   const referenceWrites: { path: string; content: string }[] = []
+  const referenceIgnored: IgnoredReferenceLink[] = []
+  const referenceUnresolved: UnresolvedReferenceLink[] = []
   for (const asset of scan.assets) {
     const rewritten = rewriteAssetReferences({
       kind: asset.kind,
@@ -596,6 +609,8 @@ export function applyAssetSync(root: string): AssetSyncResult {
       referenceSkipped.push({ path: asset.path, error: rewritten.error })
       continue
     }
+    referenceIgnored.push(...rewritten.ignored)
+    referenceUnresolved.push(...rewritten.unresolved)
     if (rewritten.content !== asset.content) {
       referenceWrites.push({ path: asset.path, content: rewritten.content })
     }
@@ -610,6 +625,9 @@ export function applyAssetSync(root: string): AssetSyncResult {
       modifiedFiles: [],
       referenceFiles: [],
       referenceSkipped: referenceSkipped.sort((a, b) => a.path.localeCompare(b.path)),
+      referenceIgnored,
+      referenceUnresolved,
+      scanIgnored: scan.ignored,
       ...carry,
     }
   }
@@ -661,6 +679,9 @@ export function applyAssetSync(root: string): AssetSyncResult {
       modifiedFiles: [],
       referenceFiles,
       referenceSkipped,
+      referenceIgnored,
+      referenceUnresolved,
+      scanIgnored: scan.ignored,
       ...carry,
     }
   }
@@ -685,6 +706,9 @@ export function applyAssetSync(root: string): AssetSyncResult {
       modifiedFiles: [],
       referenceFiles,
       referenceSkipped,
+      referenceIgnored,
+      referenceUnresolved,
+      scanIgnored: scan.ignored,
       ...carry,
     }
   }
@@ -725,6 +749,9 @@ export function applyAssetSync(root: string): AssetSyncResult {
     modifiedFiles: plan.modifiedFiles,
     referenceFiles,
     referenceSkipped,
+    referenceIgnored,
+    referenceUnresolved,
+    scanIgnored: scan.ignored,
     ...carry,
     counts,
   }

@@ -57,9 +57,27 @@ describe('asset-scan', () => {
       'workflows/w/WORKFLOW.md',
     ])
     expect(scan.assets.find((asset) => asset.path === 'workflows/w/WORKFLOW.md')?.flowJson).toBe('{"nodes":[]}')
+    expect(scan.ignored).toEqual(expect.arrayContaining([
+      { path: 'knowledges/INDEX.md', reason: 'index' },
+      { path: 'knowledges/instance/runtime.md', reason: 'outside-snapshot' },
+    ]))
 
     write(root, 'nodes/a.md', '---\nname: a\n---\n\nv2 worktree\n')
     expect(scanAssets(root).assets.find((asset) => asset.path === 'nodes/a.md')?.content).toContain('v2 worktree')
     expect(walkAssetFiles(root).some((file) => file.relPath === 'skills/s/scripts/a.mjs')).toBe(true)
+  })
+
+  it('跳过 symlink，不读取链接目标，也不进入资产列表', () => {
+    const root = tmpRoot()
+    const outside = path.join(root, 'outside.md')
+    fs.writeFileSync(outside, '---\nname: linked\n---\n', 'utf-8')
+    const link = path.join(root, '.ocean', 'nodes', 'linked.md')
+    fs.mkdirSync(path.dirname(link), { recursive: true })
+    fs.symlinkSync(outside, link)
+
+    const scan = scanAssets(root)
+    expect(scan.assets).toEqual([])
+    expect(scan.ignored).toContainEqual({ path: 'nodes/linked.md', reason: 'symlink' })
+    expect(fs.readFileSync(outside, 'utf-8')).toBe('---\nname: linked\n---\n')
   })
 })

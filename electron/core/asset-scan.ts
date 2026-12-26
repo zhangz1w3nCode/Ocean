@@ -34,9 +34,17 @@ export interface AssetScanIssue {
   error: string
 }
 
+export type AssetScanIgnoredReason = 'index' | 'symlink' | 'non-text' | 'outside-snapshot'
+
+export interface AssetScanIgnored {
+  path: string
+  reason: AssetScanIgnoredReason
+}
+
 export interface AssetScan {
   root: string
   assets: ScannedAsset[]
+  ignored: AssetScanIgnored[]
   issues: AssetScanIssue[]
 }
 
@@ -114,21 +122,28 @@ export function walkAssetFiles(root: string): AssetDiskFile[] {
 export function scanAssets(root: string): AssetScan {
   const files = walkAssetFiles(root)
   const assets: ScannedAsset[] = []
+  const ignored: AssetScanIgnored[] = []
   const issues: AssetScanIssue[] = []
 
   for (const file of files) {
     const primary = primaryAssetOf(file.relPath)
     if (!primary) continue
     // 运行期 instance 段等不属于快照域；不能作为资产写入/图节点进入 sync。
-    if (!isSnapshotRelPath(file.relPath)) continue
+    if (!isSnapshotRelPath(file.relPath)) {
+      ignored.push({ path: file.relPath, reason: 'outside-snapshot' })
+      continue
+    }
     // 知识 INDEX.md 是生成索引，不是可被引用的知识资产。
-    if (primary.kind === 'knowledges' && primary.name.toLowerCase() === 'index') continue
+    if (primary.kind === 'knowledges' && primary.name.toLowerCase() === 'index') {
+      ignored.push({ path: file.relPath, reason: 'index' })
+      continue
+    }
     if (file.symlink) {
-      issues.push({ path: file.relPath, error: '符号链接不作为资产主文档读取' })
+      ignored.push({ path: file.relPath, reason: 'symlink' })
       continue
     }
     if (!isSnapshotTextFile(file.relPath, file.abs)) {
-      issues.push({ path: file.relPath, error: '主文档不是合法 UTF-8 文本' })
+      ignored.push({ path: file.relPath, reason: 'non-text' })
       continue
     }
     try {
@@ -157,8 +172,9 @@ export function scanAssets(root: string): AssetScan {
   }
 
   assets.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+  ignored.sort((a, b) => a.path.localeCompare(b.path) || a.reason.localeCompare(b.reason))
   issues.sort((a, b) => a.path.localeCompare(b.path))
-  return { root, assets, issues }
+  return { root, assets, ignored, issues }
 }
 
 export function assetNameIndex(scan: AssetScan): { skills: string[]; workflows: string[] } {

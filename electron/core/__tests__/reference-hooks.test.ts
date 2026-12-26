@@ -4,7 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { saveAsset } from '../asset-write'
 import { approveEntry } from '../review-actions'
-import { initReviewGit } from '../review-git'
+import { initReviewGit, readReviewConfig, runGit, writeReviewConfig } from '../review-git'
 import { listQueue, readEntry } from '../review-queue'
 import { applyAssetSync } from '../review-sync'
 
@@ -70,6 +70,51 @@ describe('reference hooks', () => {
     })
     expect(res.success).toBe(true)
     expect(read(root, 'skills/partial/scripts/a.mjs')).toBe('export {}\n')
+  })
+
+  it('同名歧义裸引用让保存成功但不写 reference，并返回 unresolved', () => {
+    const root = tmpRoot()
+    write(root, 'skills/same/SKILL.md', '---\nname: same\n---\n')
+    write(root, 'workflows/same/WORKFLOW.md', '---\nname: same\n---\n')
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[same]]\n' }],
+      source: 'create',
+    })
+    expect(res.success).toBe(true)
+    expect(res.referenceUnresolved?.[0]).toMatchObject({ raw: 'same', reason: 'ambiguous-bare-name' })
+    expect(read(root, 'nodes/source.md')).not.toContain('reference:')
+  })
+
+  it('悬空目标照常写入 reference', () => {
+    const root = tmpRoot()
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[`nodes/missing.md`]]\n' }],
+      source: 'create',
+    })
+    expect(res.success).toBe(true)
+    expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: missing }]')
+  })
+
+  it('同名歧义裸引用不阻断 approveEntry', () => {
+    const root = tmpRoot()
+    write(root, 'skills/same/SKILL.md', '---\nname: same\n---\n')
+    write(root, 'workflows/same/WORKFLOW.md', '---\nname: same\n---\n')
+    expect(initReviewGit(root).success).toBe(true)
+    const saved = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[same]]\n' }],
+      source: 'create',
+    })
+    expect(saved.success).toBe(true)
+    const approved = approveEntry(root, 'nodes', 'source', saved.timestamp!)
+    expect(approved.success).toBe(true)
+    expect(approved.referenceUnresolved?.[0]).toMatchObject({ raw: 'same', reason: 'ambiguous-bare-name' })
+    expect(read(root, 'nodes/source.md')).not.toContain('reference:')
   })
 
   it('托管 saveAsset 在快照合并后生成 reference，入队内容与线上都使用新声明', () => {
@@ -139,5 +184,28 @@ describe('reference hooks', () => {
     expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target }]')
     expect(read(root, 'workflows/bad/meta-data/flow.json')).toBe('{broken')
     expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+
+  it('review sync 在 plan.hasChanges=false 时仍会补生成并提交 reference', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n')
+    write(root, 'nodes/source.md', '---\nname: source\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n[[`nodes/target.md`]]\n')
+    expect(initReviewGit(root).success).toBe(true)
+
+    const withoutReference = read(root, 'nodes/source.md').replace(/^reference:.*\n/m, '')
+    fs.writeFileSync(oceanPath(root, 'nodes/source.md'), withoutReference, 'utf-8')
+    const add = runGit(root, ['add', '--', 'nodes/source.md'])
+    expect(add.status).toBe(0)
+    const commit = runGit(root, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'test: stale reference'])
+    expect(commit.status).toBe(0)
+    const head = runGit(root, ['rev-parse', 'HEAD'])
+    const initialCommit = String(head.stdout || '').trim()
+    expect(writeReviewConfig(root, { ...readReviewConfig(root), initialCommit }).success).toBe(true)
+
+    const synced = applyAssetSync(root)
+    expect(synced.success).toBe(true)
+    expect(synced.changed).toBe(true)
+    expect(synced.referenceFiles).toContain('nodes/source.md')
+    expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target }]')
   })
 })
