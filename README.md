@@ -100,7 +100,7 @@ Harnesses turned LLMs into agents, but nobody owns the agents' capabilities: ski
 
 Ocean fills this layer, turning those scattered Markdown files into a coherent, manageable system:
 
-- **Reference, not copy** -- Assets are linked through `@` references and `%` WikiLinks instead of being duplicated. A single source of truth means editing a shared asset or knowledge entry automatically reflects everywhere it is referenced.
+- **Reference, not copy** -- Assets are linked through path references and `%` WikiLinks instead of being duplicated. Only `[[...]]` links enter the asset reference graph; the standalone backtick path inserted by `@` is deliberately not indexed. A single source of truth means editing a shared asset or knowledge entry automatically reflects everywhere it is referenced.
 - **Knowledge as a graph** -- Knowledge entries are stored as individual Markdown files and connected via WikiLinks with labeled relationships. The entire knowledge network is rendered as an interactive force-directed graph where you can click any node to view details, and tune physics parameters like centripetal force and node distance.
 - **Zero data lock-in** -- All data is stored as standard Markdown files in the project's asset directories. You can edit them with any text editor, or manage them through Ocean's GUI or CLI.
 - **Fully local** -- No cloud services, no accounts, no data uploads. Your assets stay on your machine.
@@ -126,8 +126,23 @@ All assets live under `.ocean/`. The switchable asset source (Settings > Source:
 
 ### Asset Management & Cross-Asset References
 
-- **`@` reference** -- Type `@` in the Markdown editor to reference any asset. References are stored as file paths, not copies; when the source asset updates, every reference stays in sync.
-- **`%` WikiLink** -- Type `%` to insert a WikiLink (`[[file.md|relation]]`) that creates bidirectional links between knowledge entries, visualized in the knowledge graph.
+- **`@` reference** -- Type `@` in the Markdown editor to insert a standalone backtick path. It stays a normal path reference, not an indexed `reference` entry; use `%` when the relationship must appear in the graph.
+- **`%` WikiLink** -- Type `%` to insert ``[[`path`]]`` or ``[[`path`|relation]]``. These links are indexed across the six managed asset kinds; workflow references are derived from both `WORKFLOW.md` node tables and `meta-data/flow.json`.
+
+For each saved asset, Ocean regenerates this outbound declaration in the asset's own frontmatter:
+
+```yaml
+reference:
+  - type: nodes
+    name: example
+    relation: optional free-text label
+```
+
+The declared `type` + `name` set must exactly match the links parsed from the body. `relation` is never inferred and is ignored by set comparison. Incoming references, `whoRefs` / `whatRefs`, and impact closure are computed from a full scan of the live `.ocean/` directory; they are not cached and do not include workflow instances or local workflow nodes.
+
+Legacy bare names (`[[name]]`) resolve skills first, then workflows. A same-name skill/workflow pair is recorded as an ambiguity warning while retaining the documented skill precedence.
+
+Library links such as `skills/` and codebase links such as `codebases/<name>/` remain valid body links, but they are not six-kind asset references and therefore do not enter the `reference` index or graph.
 
 Every piece of content exists in exactly one place: no version drift, no stale copies. Each improvement to a shared asset compounds across the whole system -- the more you reference, the greater the return.
 
