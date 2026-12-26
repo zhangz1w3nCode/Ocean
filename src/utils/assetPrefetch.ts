@@ -109,8 +109,14 @@ export const resetAssetPrefetch = (): void => {
   }
 }
 
+// 页面需要的数据：已经加载/正在加载/已排队时不再触发，
+// 页面自身的 mount effect 仍会重新读盘（保持「切回页面刷新」的既有语义），
+// 这里只负责补上「页面自己不加载、但全局 UI 需要」的那部分，避免多打一遍 IPC。
 export const ensurePageAssets = (page: PageType): void => {
-  for (const kind of PAGE_ASSETS[page] || []) void loadAssetNow(kind)
+  for (const kind of PAGE_ASSETS[page] || []) {
+    if (done.has(kind) || running === kind || queue.includes(kind)) continue
+    void loadAssetNow(kind)
+  }
 }
 
 // 启动计划：当前页立即加载 → 审核状态 → 其余资产空闲预热
