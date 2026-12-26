@@ -649,7 +649,11 @@ export const ReferenceGraphView: FC = () => {
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             </button>
             <button
-              onClick={() => setShowSettings(true)}
+              onClick={() => {
+                setHoveredNode(null)
+                setHoveredLink(null)
+                setShowSettings(true)
+              }}
               title="图谱设置"
               className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
             >
