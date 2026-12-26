@@ -26,6 +26,8 @@ import { type QueueFile, newerPendingTimestamp, readEntry, removeEntry, setEntry
 import { setFrontmatterFields } from './review-frontmatter'
 import { type DiffFileResult, diffReviewFiles } from './review-diff'
 import { generateKnowledgeIndex } from './knowledge-index'
+import { assetNameIndex, scanAssets } from './asset-scan'
+import { type AssetReference, type ReferenceDiagnostic, validateReferenceFiles } from './reference'
 
 export interface ApproveResult {
   success: boolean
@@ -42,6 +44,13 @@ export interface ApproveResult {
   forced?: boolean
   // --force 实际放过的拦截项（基线过期 / 越序），空数组不输出
   forcedOverrides?: string[]
+  // reference 声明与正文解析集合不一致时的结构化明细
+  referenceError?: {
+    message: string
+    missing: AssetReference[]
+    extra: AssetReference[]
+    diagnostics: ReferenceDiagnostic[]
+  }
 }
 
 export interface RejectResult {
@@ -175,7 +184,8 @@ function pruneLiveToSnapshot(
   return { deleted: deletable, preserved }
 }
 
-// 通过：快照写 approved → 按相对路径落盘（目录型资产与快照对齐）→ 该资产一条提交 → 删快照
+// 通过：先重解析校验 reference → 快照写 approved → 按相对路径落盘（目录型资产与快照对齐）
+// → 该资产一条提交 → 删快照
 export function approveEntry(
   root: string,
   kind: AssetKind,
@@ -193,6 +203,32 @@ export function approveEntry(
   const entry = readEntry(root, kind, norm, ts)
   if (!entry) return { success: false, error: '待审条目不存在' }
   if (entry.status !== 'pending') return { success: false, error: '该条目已被处理' }
+
+  // 写盘前最后一处闸门：重新解析快照正文（工作流还含 flow.json），声明集合必须与实际集合一致。
+  // 必须在 revertAssetWorktreeToHead 之前执行，校验失败时不能先破坏工作区手改。
+  if (entry.primaryRelPath) {
+    const names = assetNameIndex(scanAssets(root))
+    const validation = validateReferenceFiles({
+      kind,
+      name: norm,
+      files: entry.files,
+      knownSkills: names.skills,
+      knownWorkflows: names.workflows,
+    })
+    if (!validation.valid) {
+      const message = `待审快照的 reference 声明与正文解析结果不一致，已拒绝通过: ${validation.error || '校验失败'}`
+      return {
+        success: false,
+        error: message,
+        referenceError: {
+          message: validation.error || '校验失败',
+          missing: validation.missing,
+          extra: validation.extra,
+          diagnostics: validation.diagnostics,
+        },
+      }
+    }
+  }
 
   // 越序 / 基线拦截（两条都保留）：
   // - 越序：同资产还有更新的待审快照（两条都未通过时拦住，P2-6）

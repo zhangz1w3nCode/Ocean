@@ -10,6 +10,8 @@ import {
   isSnapshotRelPath,
   normalizeAssetName,
 } from './review-paths'
+import { assetNameIndex, scanAssets } from './asset-scan'
+import { rewriteAssetReferences } from './reference'
 
 // 托管仓库根 = <project>/.ocean，默认托管分支
 export const DEFAULT_BRANCH = 'ocean-assets'
@@ -690,13 +692,16 @@ export function removeLegacyKnowledgeRepo(root: string): { success: boolean; err
   }
 }
 
-// 开启托管：git init（默认 ocean-assets）+ 白名单 .gitignore + 现有内容基线提交
+// 开启托管：git init（默认 ocean-assets）+ 白名单 .gitignore + 现有内容基线提交。
+// 基线提交前按正文生成 reference；单项失败跳过并写入返回报告，不阻断 init。
 export function initReviewGit(root: string): {
   success: boolean
   alreadyManaged?: boolean
   branch?: string
   hasCommits?: boolean
   initialCommit?: string
+  referenceFiles?: string[]
+  referenceSkipped?: { path: string; error: string }[]
   error?: string
 } {
   const config = readReviewConfig(root)
@@ -719,6 +724,8 @@ export function initReviewGit(root: string): {
       alreadyManaged: true,
       branch: latest.branch,
       hasCommits: hasCommits(root),
+      referenceFiles: [],
+      referenceSkipped: [],
       ...(initialCommit ? { initialCommit } : {}),
     }
   }
@@ -756,6 +763,35 @@ export function initReviewGit(root: string): {
   }
   if (init.status !== 0) return { success: false, error: errText(init) || 'git init 失败' }
 
+  // 基线提交之前生成引用：单项解析/写盘失败只记录并跳过，不阻断 init。
+  const scan = scanAssets(root)
+  const names = assetNameIndex(scan)
+  const referenceFiles: string[] = []
+  const referenceSkipped: { path: string; error: string }[] = scan.issues.map((issue) => ({ ...issue }))
+  for (const asset of scan.assets) {
+    const rewritten = rewriteAssetReferences({
+      kind: asset.kind,
+      name: asset.name,
+      content: asset.content,
+      flowJson: asset.flowJson,
+      knownSkills: names.skills,
+      knownWorkflows: names.workflows,
+    })
+    if (rewritten.error) {
+      referenceSkipped.push({ path: asset.path, error: rewritten.error })
+      continue
+    }
+    if (rewritten.content === asset.content) continue
+    try {
+      fs.writeFileSync(path.join(root, '.ocean', ...asset.path.split('/')), rewritten.content, 'utf-8')
+      referenceFiles.push(asset.path)
+    } catch (e: any) {
+      referenceSkipped.push({ path: asset.path, error: e?.message ?? String(e) })
+    }
+  }
+  referenceFiles.sort((a, b) => a.localeCompare(b))
+  referenceSkipped.sort((a, b) => a.path.localeCompare(b.path) || a.error.localeCompare(b.error))
+
   const add = runGit(root, ['add', '-A'])
   if (add.status !== 0) return { success: false, error: errText(add) || 'git add 失败' }
 
@@ -778,6 +814,8 @@ export function initReviewGit(root: string): {
     success: true,
     branch: config.branch,
     hasCommits: hasCommits(root),
+    referenceFiles,
+    referenceSkipped,
     ...(initialCommit ? { initialCommit } : {}),
   }
 }

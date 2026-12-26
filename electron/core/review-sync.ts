@@ -17,6 +17,7 @@
 //   不动 `review-git.json`；
 // - 只增不删：不删除任何磁盘上已存在的文件（已从磁盘消失的已跟踪文件，其删除随同步一起提交）；
 // - 审核标记只走 `approvedContent()`（与 approve 同一份字段集实现，不另拼字段）；
+// - 每项资产生成 reference：单项失败只记录到 referenceSkipped，不阻断其它资产与同步；
 // - commit 走 review-git 的 runGit / identityArgs，提交信息中文 Angular 规范。
 
 import * as fs from 'node:fs'
@@ -36,6 +37,13 @@ import type { SyncGate, SyncGateState } from './review-git'
 import { approvedContent } from './review-actions'
 import { readFrontmatterField } from './review-frontmatter'
 import { listQueue } from './review-queue'
+import {
+  assetNameIndex,
+  primaryAssetOf,
+  scanAssets,
+  walkAssetFiles,
+} from './asset-scan'
+import { rewriteAssetReferences } from './reference'
 
 // 被排除（不参与同步）的原因。桌面端与 CLI 共用同一份原因与措辞，不各自翻译。
 // 注：二进制 / 非 UTF-8 不是排除项（它们原样入库），单独报在 binaryFiles 里。
@@ -136,6 +144,10 @@ export interface AssetSyncResult {
   addedFiles: string[]
   // 随同步一起提交的已跟踪改动文件
   modifiedFiles: string[]
+  // 本次因引用重算而改写的资产主文档（相对 .ocean/）
+  referenceFiles?: string[]
+  // 单条资产引用生成失败：跳过该资产，不阻断其余同步
+  referenceSkipped?: { path: string; error: string }[]
   counts: Record<AssetKind, AssetSyncKindCount>
   total: number
   stalePending: number
@@ -219,28 +231,6 @@ function isNonTextFile(relPath: string, absPath: string): boolean {
 
 // ---------- 资产主文件约定 ----------
 
-// 资产主文件的仓库内路径 → { kind, name }；不是主文件返回 null。
-// 约定以现有代码为准：节点/资源/智能体/知识 = <kind>/<name>.md（知识可带子目录），
-// 技能 = skills/<name>/SKILL.md，工作流 = workflows/<name>/WORKFLOW.md。
-function primaryAssetOf(relPath: string): { kind: AssetKind; name: string } | null {
-  const segs = relPath.split('/').filter(Boolean)
-  if (segs.length < 2) return null
-  const kind = segs[0]
-  if (!isAssetKind(kind)) return null
-  if (isDirKind(kind)) {
-    if (segs.length !== 3) return null
-    const primary = kind === 'skills' ? 'SKILL.md' : 'WORKFLOW.md'
-    if (segs[2] !== primary) return null
-    const name = normalizeAssetNameForKind(kind, segs[1])
-    return name ? { kind, name } : null
-  }
-  if (!segs[segs.length - 1].toLowerCase().endsWith('.md')) return null
-  const name = segs.slice(1).join('/').replace(/\.md$/i, '')
-  // 非知识类型不支持子目录（与 list()/normalizeAssetNameForKind 同一口径）
-  if (!normalizeAssetNameForKind(kind, name)) return null
-  return { kind, name }
-}
-
 // 仓库内路径 → 所属资产 key `${kind}/${name}`（改动任何文件都算该资产被改动）
 function assetKeyOfPath(relPath: string): string | null {
   const segs = relPath.split('/').filter(Boolean)
@@ -256,50 +246,6 @@ function assetKeyOfPath(relPath: string): string | null {
   if (primary) return `${primary.kind}/${primary.name}`
   // 单文件资产的目录里散落的非 .md 文件（如 notes.txt）不属于任何资产：仍会入库，只是不计入资产数
   return null
-}
-
-// ---------- 磁盘扫描 ----------
-
-interface DiskFile {
-  relPath: string
-  kind: AssetKind
-  abs: string
-  // 符号链接：只入库原样（git 存链接本身），不写盘——写盘会穿透到链接目标（可能在 .ocean 之外）
-  symlink: boolean
-}
-
-// 六类资产目录下的全部文件（不含任何 .git 目录；嵌套 .git 已在入口拦掉）
-function walkAssetFiles(root: string): DiskFile[] {
-  const base = repoDir(root)
-  const out: DiskFile[] = []
-  const walk = (kind: AssetKind, dir: string): void => {
-    let items: fs.Dirent[]
-    try {
-      items = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const item of items.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (item.name === '.git') continue
-      const full = path.join(dir, item.name)
-      if (item.isDirectory()) {
-        walk(kind, full)
-        continue
-      }
-      if (!item.isFile() && !item.isSymbolicLink()) continue
-      out.push({
-        relPath: path.relative(base, full).split(path.sep).join('/'),
-        kind,
-        abs: full,
-        symlink: item.isSymbolicLink(),
-      })
-    }
-  }
-  for (const kind of ASSET_KINDS) {
-    const dir = path.join(base, kind)
-    if (fs.existsSync(dir)) walk(kind, dir)
-  }
-  return out
 }
 
 // ---------- git 工作区状态 ----------
@@ -558,8 +504,8 @@ export function planAssetSync(root: string): AssetSyncPlan {
 const SYNC_BODY_MAX_FILES_PER_KIND = 8
 const SYNC_MESSAGE_MAX_LENGTH = 2000
 
-function buildSyncCommitMessage(plan: AssetSyncPlan, normalizedFiles: string[]): string {
-  const stagePaths = uniqSorted([...plan.untrackedFiles, ...plan.modifiedFiles, ...normalizedFiles])
+function buildSyncCommitMessage(plan: AssetSyncPlan, normalizedFiles: string[], referenceFiles: string[] = []): string {
+  const stagePaths = uniqSorted([...plan.untrackedFiles, ...plan.modifiedFiles, ...normalizedFiles, ...referenceFiles])
   const assetKeys = new Set<string>()
   for (const relPath of stagePaths) {
     const key = assetKeyOfPath(relPath)
@@ -626,17 +572,44 @@ export function applyAssetSync(root: string): AssetSyncResult {
       normalizedFiles: [],
       addedFiles: [],
       modifiedFiles: [],
+      referenceFiles: [],
+      referenceSkipped: [],
       ...carry,
     }
   }
 
-  if (!plan.hasChanges) {
+  // 引用生成先只读规划：主文档正文/flow.json 解析失败只跳过该单项并记录。
+  const scan = scanAssets(root)
+  const names = assetNameIndex(scan)
+  const referenceSkipped: { path: string; error: string }[] = scan.issues.map((issue) => ({ ...issue }))
+  const referenceWrites: { path: string; content: string }[] = []
+  for (const asset of scan.assets) {
+    const rewritten = rewriteAssetReferences({
+      kind: asset.kind,
+      name: asset.name,
+      content: asset.content,
+      flowJson: asset.flowJson,
+      knownSkills: names.skills,
+      knownWorkflows: names.workflows,
+    })
+    if (rewritten.error) {
+      referenceSkipped.push({ path: asset.path, error: rewritten.error })
+      continue
+    }
+    if (rewritten.content !== asset.content) {
+      referenceWrites.push({ path: asset.path, content: rewritten.content })
+    }
+  }
+
+  if (!plan.hasChanges && referenceWrites.length === 0) {
     return {
       success: true,
       changed: false,
       normalizedFiles: [],
       addedFiles: [],
       modifiedFiles: [],
+      referenceFiles: [],
+      referenceSkipped: referenceSkipped.sort((a, b) => a.path.localeCompare(b.path)),
       ...carry,
     }
   }
@@ -645,7 +618,20 @@ export function applyAssetSync(root: string): AssetSyncResult {
   const ensured = ensureBranch(root)
   if (!ensured.success) return withCarry(ensured.error || '切换到托管分支失败')
 
-  // 1) 规范化：字段有变化才写盘（字段已齐全的文件不动 -> 幂等）
+  // 1) 引用：逐项写盘；某项失败只跳过该项，不阻断其它资产。
+  const referenceFiles: string[] = []
+  for (const write of referenceWrites) {
+    try {
+      fs.writeFileSync(path.join(repoDir(root), ...write.path.split('/')), write.content, 'utf-8')
+      referenceFiles.push(write.path)
+    } catch (e: any) {
+      referenceSkipped.push({ path: write.path, error: e?.message ?? String(e) })
+    }
+  }
+  referenceFiles.sort((a, b) => a.localeCompare(b))
+  referenceSkipped.sort((a, b) => a.path.localeCompare(b.path) || a.error.localeCompare(b.error))
+
+  // 2) 规范化：字段有变化才写盘（字段已齐全的文件不动 -> 幂等）
   const at = new Date().toISOString()
   const normalizedFiles: string[] = []
   try {
@@ -662,10 +648,22 @@ export function applyAssetSync(root: string): AssetSyncResult {
   }
   normalizedFiles.sort((a, b) => a.localeCompare(b))
 
-  // 2) 只 stage 纳入同步范围的路径（显式 pathspec，绝不用裸 `git add -A`：
+  // 3) 只 stage 纳入同步范围的路径（显式 pathspec，绝不用裸 `git add -A`：
   //    那会把 skills/**/instance/**、.review.json、.DS_Store、快照域外文件一起扫进提交）。
   //    二进制/非 UTF-8 已包含在 untrackedFiles/modifiedFiles 里：内容不改，原样入库。
-  const stagePaths = uniqSorted([...plan.untrackedFiles, ...plan.modifiedFiles, ...normalizedFiles])
+  const stagePaths = uniqSorted([...plan.untrackedFiles, ...plan.modifiedFiles, ...normalizedFiles, ...referenceFiles])
+  if (stagePaths.length === 0) {
+    return {
+      success: true,
+      changed: false,
+      normalizedFiles,
+      addedFiles: [],
+      modifiedFiles: [],
+      referenceFiles,
+      referenceSkipped,
+      ...carry,
+    }
+  }
   const pathspecs = stagePaths.map((p) => `:(literal)${p}`)
   const add = runGit(root, ['add', '-A', '--', ...pathspecs])
   if (add.status !== 0) return withCarry(gitError(add) || 'git add 失败')
@@ -685,19 +683,21 @@ export function applyAssetSync(root: string): AssetSyncResult {
       normalizedFiles,
       addedFiles: [],
       modifiedFiles: [],
+      referenceFiles,
+      referenceSkipped,
       ...carry,
     }
   }
 
-  // 3) 提交前自查：暂存区里不能出现被排除的路径（instance / .git / .DS_Store / .review.json / 快照域外）
+  // 4) 提交前自查：暂存区里不能出现被排除的路径（instance / .git / .DS_Store / .review.json / 快照域外）
   const allowed = new Set(stagePaths)
   const unexpected = stagedPaths.filter((p) => !allowed.has(p) || !isSnapshotRelPath(p) || skipByName(p) !== null)
   if (unexpected.length > 0) {
     return withCarry(`暂存区出现不属于同步范围的路径（已中止提交）: ${unexpected.slice(0, 10).join(', ')}`)
   }
 
-  // 4) 一条总提交（path-limited：只提交本次同步的路径，不动用户先前暂存的其它内容）
-  const commitMessage = buildSyncCommitMessage(plan, normalizedFiles)
+  // 5) 一条总提交（path-limited：只提交本次同步的路径，不动用户先前暂存的其它内容）
+  const commitMessage = buildSyncCommitMessage(plan, normalizedFiles, referenceFiles)
   const commit = runGit(root, [...identityArgs(), 'commit', '-m', commitMessage, '--', ...pathspecs])
   if (commit.status !== 0) return withCarry(gitError(commit) || 'git commit 失败')
 
@@ -723,6 +723,8 @@ export function applyAssetSync(root: string): AssetSyncResult {
     normalizedFiles,
     addedFiles: plan.untrackedFiles,
     modifiedFiles: plan.modifiedFiles,
+    referenceFiles,
+    referenceSkipped,
     ...carry,
     counts,
   }
