@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
+import * as crypto from 'node:crypto'
 import { canInstallCli, getCliPathHint, getCliStatusText, isCliUsable } from '../../../src/utils/cliStatus'
 
 /**
@@ -19,7 +20,9 @@ const require = createRequire(import.meta.url)
 const cliInstall = require('../../cli-install.cjs') as {
   installCli: (o: any) => any
   checkCliInstalled: (o: any) => any
-  classifyExistingFile: (target: string) => any
+  classifyExistingFile: (target: string, options?: any) => any
+  validatePath: (target: string, options?: any) => any
+  findCommandOnPath: (name: string, pathEnv?: string, options?: any) => string | null
   restoreCliOnAppPath: (o: any) => any
 }
 
@@ -713,7 +716,9 @@ describe('PR #142 第五轮 E2E 复验回归', () => {
   it('P1 候选首位 0644 不可执行、次位可执行 -> 仍选定首位（不回退）并判 failed', async () => {
     const bad = path.join(mkTmp('ocean-cliprobe-nonexec-first-'), 'ocean')
     const good = path.join(mkTmp('ocean-cliprobe-nonexec-second-'), 'ocean')
-    writeNonExecutable(bad, '#!/bin/sh\nexit 1\n')
+    // 首位是「不可执行但确属 Ocean 的旧 wrapper」：所有权由 wrapper 特征确认，
+    // 非 Ocean 的 0644 普通文件不在此列（见第六轮 not-owned 回归）。
+    writeNonExecutable(bad, '#!/bin/sh\nexec "/Applications/Ocean.app/Contents/Resources/cli/bin/ocean.js" "$@"\nexit 1\n')
     writeExecutable(good, VERSION_JSON_BIN)
 
     const st = await cliInstall.checkCliInstalled({
@@ -750,5 +755,203 @@ describe('PR #142 第五轮 E2E 复验回归', () => {
     // 主状态文案中性，不出现「重新安装」
     expect(getCliStatusText(st)).not.toContain('重新安装')
     expect(getCliStatusText(st)).not.toContain('无法正常运行')
+  })
+})
+
+/**
+ * PR #142 第六轮复核回归（307b014 上必挂）：
+ * - BUG1：App PATH 命中不能只按 X_OK 判定，名为 ocean 的目录不算安装点
+ * - BUG2：候选回退不能把「任意同名普通文件」当成我们的 CLI，非 Ocean 文件不显示为可用
+ * - BUG3：悬空 Ocean 软链算「已安装但损坏」；重装先 unlink 再创建，绝不写穿到 app bundle
+ *         copy 兜底用同目录临时文件 + rename 原子落盘，同样不写穿软链
+ */
+describe('PR #142 第六轮复核回归（validatePath / 所有权 / 不写穿软链）', () => {
+  const sha256 = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+
+  it('BUG1 目录名为 ocean（带 x 位）→ App PATH 不判 installed', async () => {
+    const pathDir = mkTmp('ocean-validate-dir-path-')
+    const oceanDir = path.join(pathDir, 'ocean')
+    fs.mkdirSync(oceanDir, { recursive: true })
+    fs.chmodSync(oceanDir, 0o755) // 目录带 x 位：旧实现 accessSync(X_OK) 会误判成已安装
+
+    // 前置断言：目录确实带 x 位，排除环境差异
+    expect(() => fs.accessSync(oceanDir, fs.constants.X_OK)).not.toThrow()
+    expect(cliInstall.findCommandOnPath('ocean', pathDir)).toBe(null)
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv: pathDir,
+      shellExecutable: emptyShell,
+      candidatePaths: [],
+    })
+    expect(st.installed).toBe(false)
+    expect(st.working).toBe(false)
+    expect(st.commandPath).toBe(null)
+  })
+
+  it('BUG2 候选里别人的 0644 同名普通文件 → 不算已安装', async () => {
+    const dir = mkTmp('ocean-validate-foreign-file-')
+    const foreign = path.join(dir, 'ocean')
+    fs.writeFileSync(foreign, 'this is some other tool named ocean\n')
+    fs.chmodSync(foreign, 0o644)
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [foreign],
+    })
+    expect(st.installed).toBe(false)
+    expect(st.commandPath).toBe(null)
+    expect(st.working).toBe(false)
+    expect(isCliUsable(st)).toBe(false)
+  })
+
+  it('BUG2 提供已知产物时，别人的可执行同名文件也不冒充 Ocean', async () => {
+    const dir = mkTmp('ocean-validate-foreign-exec-')
+    const foreign = path.join(dir, 'ocean')
+    writeExecutable(foreign, '#!/bin/sh\necho "another ocean"\nexit 3\n')
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [foreign],
+      binaryPath: binSource,
+    })
+    expect(st.installed).toBe(false)
+    expect(st.commandPath).toBe(null)
+    expect(st.working).toBe(false)
+    expect(st.commandOwned).toBe(null)
+  })
+
+  it('BUG2 与本 app 产物逐字节相同的候选仍算 Ocean 所有（避免误杀自身副本）', async () => {
+    const dir = mkTmp('ocean-validate-own-copy-')
+    const own = path.join(dir, 'ocean')
+    fs.copyFileSync(binSource, own)
+    fs.chmodSync(own, 0o755)
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [own],
+      binaryPath: binSource,
+    })
+    expect(st).toMatchObject({ installed: true, working: true, commandPath: own, commandOwned: true })
+  })
+
+  it('BUG3 悬空 Ocean 软链 → installed/failed；重装换有效软链且不写穿 app bundle', async () => {
+    const root = mkTmp('ocean-validate-dangling-')
+    const bundleDir = path.join(root, 'Ocean.app', 'Contents', 'Resources', 'cli')
+    fs.mkdirSync(bundleDir, { recursive: true })
+    const bundleBin = path.join(bundleDir, 'ocean')
+    fs.writeFileSync(bundleBin, 'BUNDLE-ORIGINAL-CLI-BINARY')
+    fs.chmodSync(bundleBin, 0o755)
+    const originalSha = sha256(bundleBin)
+    // 改名制造悬空，同时保留原始二进制用于 sha256 比对
+    const backupBin = path.join(bundleDir, 'ocean.orig')
+    fs.renameSync(bundleBin, backupBin)
+
+    const binDir = path.join(root, 'bin')
+    fs.mkdirSync(binDir, { recursive: true })
+    const link = path.join(binDir, 'ocean')
+    fs.symlinkSync(bundleBin, link)
+    // 前置：确实是悬空软链
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(() => fs.statSync(link)).toThrow()
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [link],
+    })
+    expect(st).toMatchObject({ installed: true, working: false, workingState: 'failed', commandPath: link })
+    expect(st.error).toBe('dangling-symlink')
+    expect(isCliUsable(st)).toBe(false)
+
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [binDir],
+      usePathLookup: false,
+    })
+    expect(r.success).toBe(true)
+    expect(r.method).toBe('symlink')
+    // 链接被替换为指向新产物的有效软链
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(fs.readlinkSync(link)).toBe(binSource)
+    expect(fs.statSync(link).isFile()).toBe(true)
+    // 绝不写穿：链接目标（app bundle 内二进制）没有被创建 / 覆盖
+    expect(fs.existsSync(bundleBin)).toBe(false)
+    // app bundle 内原始二进制 sha256 未被修改
+    expect(sha256(backupBin)).toBe(originalSha)
+  })
+
+  it('BUG3 悬空但指向非 Ocean 位置的软链 → 不算已安装，install 也不覆盖', async () => {
+    const root = mkTmp('ocean-validate-dangling-foreign-')
+    const binDir = path.join(root, 'bin')
+    fs.mkdirSync(binDir, { recursive: true })
+    const link = path.join(binDir, 'ocean')
+    const foreignTarget = path.join(root, 'other-tool', 'ocean')
+    fs.symlinkSync(foreignTarget, link)
+    expect(() => fs.statSync(link)).toThrow()
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [link],
+    })
+    expect(st.installed).toBe(false)
+    expect(st.commandPath).toBe(null)
+
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [binDir],
+      usePathLookup: false,
+    })
+    expect(r.success).toBe(false)
+    // 别人的悬空软链原样保留，绝不删除 / 写穿
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(fs.readlinkSync(link)).toBe(foreignTarget)
+    expect(fs.existsSync(foreignTarget)).toBe(false)
+  })
+
+  it('BUG3 copy 兜底遇到软链也不写穿（同目录临时文件 + rename）', async () => {
+    const root = mkTmp('ocean-validate-copy-nosymwrite-')
+    const bundleDir = path.join(root, 'Ocean.app', 'Contents', 'Resources', 'cli')
+    fs.mkdirSync(bundleDir, { recursive: true })
+    const bundleBin = path.join(bundleDir, 'ocean')
+    fs.writeFileSync(bundleBin, 'BUNDLE-ORIGINAL')
+    fs.chmodSync(bundleBin, 0o755)
+    const originalSha = sha256(bundleBin)
+
+    const binDir = path.join(root, 'bin')
+    fs.mkdirSync(binDir, { recursive: true })
+    const link = path.join(binDir, 'ocean')
+    fs.symlinkSync(bundleBin, link) // 有效软链指向 app bundle 内二进制
+
+    const fsCjs = require('node:fs') as typeof fs
+    const originalSymlink = fsCjs.symlinkSync
+    ;(fsCjs as any).symlinkSync = () => {
+      const e: any = new Error('simulated EPERM')
+      e.code = 'EPERM'
+      throw e
+    }
+    try {
+      const r = cliInstall.installCli({
+        homeDir: home,
+        binaryPath: binSource,
+        candidateDirs: [binDir],
+        usePathLookup: false,
+      })
+      expect(r.success).toBe(true)
+      expect(r.method).toBe('copy')
+      // 目录项变成普通文件，内容为 binSource
+      expect(fs.lstatSync(link).isSymbolicLink()).toBe(false)
+      expect(fs.readFileSync(link).equals(fs.readFileSync(binSource))).toBe(true)
+      // app bundle 内原二进制 sha256 未变
+      expect(sha256(bundleBin)).toBe(originalSha)
+    } finally {
+      ;(fsCjs as any).symlinkSync = originalSymlink
+    }
   })
 })

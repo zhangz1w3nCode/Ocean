@@ -1546,6 +1546,9 @@ ipcMain.handle('check-cli-installed', async () => {
   return cliInstall.checkCliInstalled({
     homeDir: os.homedir(),
     appVersion: app.getVersion(),
+    // 传入本 app 的 CLI 产物：用于把「与我们已知产物同源」的同名文件判成 Ocean 所有，
+    // 同时让别人的同名可执行文件不再被当成我们的 CLI。
+    binaryPath: getAppCliBinaryPath(),
   })
 })
 
