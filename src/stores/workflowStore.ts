@@ -14,6 +14,8 @@ import {
 interface WorkflowState {
   workflows: Workflow[]
   isLoaded: boolean
+  /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
+  loadedAt: number
   useFolderStructure: boolean // 是否使用新的文件夹结构
   setWorkflows: (workflows: Workflow[]) => void
   addWorkflow: (workflow: Workflow) => void
@@ -28,6 +30,8 @@ interface WorkflowState {
     newWorkflow?: { name: string; description?: string },
   ) => Promise<AssetSaveOutcome>
   loadWorkflows: (options?: LoadOptions) => Promise<void>
+  /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
+  invalidate: () => void
   // 新增文件夹操作方法
   setUseFolderStructure: (use: boolean) => void
   renameWorkflow: (id: string, newName: string) => Promise<boolean>
@@ -38,6 +42,7 @@ const loadWorkflowsSingleFlight = createSingleFlight<void>()
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   workflows: [],
   isLoaded: false,
+  loadedAt: 0,
   useFolderStructure: true, // 默认使用新的文件夹结构
 
   setWorkflows: (workflows) => {
@@ -129,8 +134,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     // 工作流统一按文件夹结构加载（.ocean/workflows/<name>/，单文件 .md 旧路径已下线）
     const folderWorkflows = await loadAllWorkflowFolders()
     if (!isCurrent()) return
-    set({ workflows: folderWorkflows || [], isLoaded: true })
+    set({ workflows: folderWorkflows || [], isLoaded: true, loadedAt: Date.now() })
   }, options),
+
+  invalidate: () => {
+    loadWorkflowsSingleFlight.invalidate()
+    set({ loadedAt: 0 })
+  },
 
   renameWorkflow: async (id, newName) => {
     try {

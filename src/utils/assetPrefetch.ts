@@ -10,6 +10,13 @@ import type { PageType } from '../stores/appStore'
 // 静态引入：reviewStore 已在启动 app-core chunk 里（appStore/审核提示链），不增加启动字节；
 // 静态引入还能让 reset() 同步作废 review 的 in-flight 请求（顺序确定，不依赖动态 import 的时序）。
 import { useReviewStore } from '../stores/reviewStore'
+import { useAgentStore } from '../stores/agentStore'
+import { useNodeStore } from '../stores/nodeStore'
+import { useResourceStore } from '../stores/resourceStore'
+import { useKnowledgeStore } from '../stores/knowledgeStore'
+import { useSkillStore } from '../stores/skillStore'
+import { useWorkflowStore } from '../stores/workflowStore'
+import { useCodebaseStore } from '../stores/codebaseStore'
 
 export type AssetKind = 'nodes' | 'workflows' | 'resources' | 'agents' | 'knowledges' | 'skills' | 'codebases'
 
@@ -74,6 +81,8 @@ export interface AssetSchedulerDeps {
   cancelIdle?: (handle: number) => void
   /** 代际切换（reset）时同步调用：用于作废正在飞、属于旧项目/旧资产来源的请求 */
   onReset?: () => void
+  /** 各资产最近一次成功加载时间（ms epoch）；启动计划据此跳过页面自身刚加载过的 kind */
+  loadedAt?: Partial<Record<AssetKind, () => number>>
 }
 
 export interface AssetScheduler {
@@ -88,7 +97,33 @@ export interface AssetScheduler {
 export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
   const scheduleIdle = deps.scheduleIdle || scheduleIdleDefault
   const cancelIdle = deps.cancelIdle || cancelIdleDefault
-  const onReset = deps.onReset || (() => useReviewStore.getState().invalidate())
+  const RECENT_LOAD_SKIP_MS = 1500
+  const defaultLoadedAt: Record<AssetKind, () => number> = {
+    agents: () => useAgentStore.getState().loadedAt,
+    nodes: () => useNodeStore.getState().loadedAt,
+    resources: () => useResourceStore.getState().loadedAt,
+    knowledges: () => useKnowledgeStore.getState().loadedAt,
+    skills: () => useSkillStore.getState().loadedAt,
+    workflows: () => useWorkflowStore.getState().loadedAt,
+    codebases: () => useCodebaseStore.getState().loadedAt,
+  }
+  const loadedAt = { ...defaultLoadedAt, ...(deps.loadedAt || {}) }
+  const isRecentlyLoaded = (kind: AssetKind): boolean => {
+    const at = loadedAt[kind]()
+    return at > 0 && Date.now() - at < RECENT_LOAD_SKIP_MS
+  }
+  const onReset = deps.onReset || (() => {
+    // 项目/资产来源切换：作废 review + 7 个资产 store 的 in-flight 请求，
+    // 否则旧项目的结果仍会写回全局 store（旧数据可见风险）。
+    useReviewStore.getState().invalidate()
+    useAgentStore.getState().invalidate()
+    useNodeStore.getState().invalidate()
+    useResourceStore.getState().invalidate()
+    useKnowledgeStore.getState().invalidate()
+    useSkillStore.getState().invalidate()
+    useWorkflowStore.getState().invalidate()
+    useCodebaseStore.getState().invalidate()
+  })
 
   let done = new Set<AssetKind>()
   let queue: AssetKind[] = []
@@ -168,6 +203,12 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
     // 已经在跑：直接复用同一个 Promise，不再排第二次
     const running = tasks.get(kind)
     if (running) return running.then(() => undefined)
+    // 页面自身刚加载过（<=1.5s）：启动计划不再重复读盘（P1-2：当前页只加载一次）
+    if (isRecentlyLoaded(kind)) {
+      done.add(kind)
+      queue = queue.filter((item) => item !== kind)
+      return Promise.resolve()
+    }
     // 立即加载优先：从空闲队列里摘掉，并按调用顺序排进串行链
     queue = queue.filter((item) => item !== kind)
     return enqueue(kind, generation).then(() => undefined)
@@ -176,6 +217,10 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
   const prefetchAssets = (kinds: AssetKind[]): void => {
     for (const kind of kinds) {
       if (done.has(kind) || tasks.has(kind) || pending.has(kind) || queue.includes(kind)) continue
+      if (isRecentlyLoaded(kind)) {
+        done.add(kind)
+        continue
+      }
       queue.push(kind)
     }
     schedulePump()
@@ -221,6 +266,8 @@ export function createAssetScheduler(deps: AssetSchedulerDeps): AssetScheduler {
     // 旧一代的运行中任务继续跑完，但不再被登记（其结果也不会写 done）
     tasks = new Map()
     retries = new Map()
+    // 新一代任务不复用旧 chain：旧任务仍在旧链上跑完，但其结果已被 store 代际丢弃
+    chain = Promise.resolve()
     if (idleHandle !== null) {
       cancelIdle(idleHandle)
       idleHandle = null

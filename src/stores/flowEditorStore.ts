@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import dagre from '@dagrejs/dagre'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
 
 // 历史记录项
@@ -62,7 +61,7 @@ interface FlowEditorState {
   hasClipboard: () => boolean
 
   // 自动布局
-  autoLayout: () => void
+  autoLayout: () => Promise<void>
 
   // 历史操作
   canUndo: () => boolean
@@ -434,9 +433,11 @@ export const useFlowEditorStore = create<FlowEditorState>((set, get) => ({
   },
 
   // 自动布局 - dagre 引擎
-  autoLayout: () => {
+  autoLayout: async () => {
     const { nodes, edges } = get()
     if (nodes.length === 0) return
+    // dagre 只在点「自动布局」时需要：动态加载，避免把 43KB 的 vendor-dagre 带进启动闭包
+    const { default: dagre } = await import('@dagrejs/dagre')
 
     get().pushHistory()
 

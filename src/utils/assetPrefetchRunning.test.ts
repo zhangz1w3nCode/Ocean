@@ -19,6 +19,27 @@ const baseLoaders = (events: string[]): Record<AssetKind, () => Promise<unknown>
   codebases: async () => { events.push('codebases') },
 })
 
+describe('assetPrefetch 近期加载跳过', () => {
+  it('页面自身刚加载过（loadedAt 新鲜）时，启动计划不再重复加载该 kind', async () => {
+    const events: string[] = []
+    const loaders = baseLoaders(events)
+    const idle: Array<() => void> = []
+    const scheduler = createAssetScheduler({
+      loaders,
+      loadReviewState: async () => {},
+      scheduleIdle: (cb) => { idle.push(cb); return idle.length },
+      cancelIdle: () => {},
+      // 模拟页面 mount 刚刚加载过 agents
+      loadedAt: { agents: () => Date.now() - 50 },
+    })
+    await scheduler.loadAssetNow('agents')
+    scheduler.prefetchAssets(['agents'])
+    for (let i = 0; i < 3 && idle.length > 0; i += 1) { idle.shift()?.(); await flush() }
+    expect(events.filter((event) => event === 'agents')).toHaveLength(0)
+    expect(scheduler.snapshot().done).toContain('agents')
+  })
+})
+
 describe('assetPrefetch 运行中去重', () => {
   it('同 kind 运行中不会被再次入队（prefetch / loadAssetNow 都复用同一个 Promise）', async () => {
     const events: string[] = []

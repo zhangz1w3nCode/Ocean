@@ -13,11 +13,15 @@ import {
 interface NodeState {
   nodeDefinitions: NodeDefinition[]
   isLoaded: boolean
+  /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
+  loadedAt: number
   setNodeDefinitions: (nodes: NodeDefinition[]) => void
   addNodeDefinition: (node: NodeDefinition) => Promise<AssetSaveOutcome>
   updateNodeDefinition: (id: string, updates: Partial<NodeDefinition>) => Promise<AssetSaveOutcome>
   deleteNodeDefinition: (id: string) => Promise<boolean>
   loadNodeDefinitions: (options?: LoadOptions) => Promise<void>
+  /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
+  invalidate: () => void
 }
 
 const loadNodeDefinitionsSingleFlight = createSingleFlight<void>()
@@ -25,6 +29,7 @@ const loadNodeDefinitionsSingleFlight = createSingleFlight<void>()
 export const useNodeStore = create<NodeState>((set, get) => ({
   nodeDefinitions: [],
   isLoaded: false,
+  loadedAt: 0,
 
   setNodeDefinitions: (nodeDefinitions) => {
     set({ nodeDefinitions })
@@ -95,10 +100,15 @@ export const useNodeStore = create<NodeState>((set, get) => ({
     if (!isCurrent()) return
 
     if (loadedDefinitions && loadedDefinitions.length > 0) {
-      set({ nodeDefinitions: loadedDefinitions, isLoaded: true })
+      set({ nodeDefinitions: loadedDefinitions, isLoaded: true, loadedAt: Date.now() })
     } else {
       // 没有本地数据，使用空数组
-      set({ nodeDefinitions: [], isLoaded: true })
+      set({ nodeDefinitions: [], isLoaded: true, loadedAt: Date.now() })
     }
   }, options),
+
+  invalidate: () => {
+    loadNodeDefinitionsSingleFlight.invalidate()
+    set({ loadedAt: 0 })
+  },
 }))

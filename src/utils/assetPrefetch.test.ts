@@ -73,6 +73,27 @@ describe('assetPrefetch 调度顺序', () => {
   })
 })
 
+describe('assetPrefetch reset', () => {
+  it('reset 会同步调用 onReset（用于作废各 store 的 in-flight 请求）', async () => {
+    const events: string[] = []
+    const idleQueue: Array<() => void> = []
+    let resetCalls = 0
+    const scheduler = createAssetScheduler({
+      loaders: {
+        nodes: async () => {}, workflows: async () => {}, resources: async () => {}, agents: async () => {},
+        knowledges: async () => {}, skills: async () => {}, codebases: async () => {},
+      },
+      loadReviewState: async () => {},
+      scheduleIdle: (cb) => { idleQueue.push(cb); return idleQueue.length },
+      cancelIdle: () => {},
+      onReset: () => { resetCalls += 1; events.push('reset') },
+    })
+    scheduler.reset()
+    expect(resetCalls).toBe(1)
+    expect(scheduler.snapshot().generation).toBe(1)
+  })
+})
+
 describe('assetPrefetch 失败处理', () => {
   it('失败不标记 done，下一次会重试', async () => {
     const events: string[] = []

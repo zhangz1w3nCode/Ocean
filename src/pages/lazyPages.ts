@@ -7,8 +7,9 @@ export type PageComponent = LazyExoticComponent<FC>
 
 type PageImporter = () => Promise<unknown>
 
-const pageImporters: Record<Exclude<PageType, 'project'>, PageImporter> = {
-  agents: () => import('./AgentsPage'),
+// 默认首屏页面（agents）不在这里：它必须静态进入启动闭包，
+// 否则小项目上「chunk 加载 + 数据加载」串联会把 content-ready 拖后 200ms 以上。
+const pageImporters: Record<Exclude<PageType, 'project' | 'agents'>, PageImporter> = {
   nodes: () => import('./NodesPage'),
   resources: () => import('./ResourcesPage'),
   skills: () => import('./SkillsPage'),
@@ -20,8 +21,7 @@ const pageImporters: Record<Exclude<PageType, 'project'>, PageImporter> = {
   codebases: () => import('../components/codebases'),
 }
 
-export const pageComponents: Record<Exclude<PageType, 'project'>, PageComponent> = {
-  agents: lazy(() => import('./AgentsPage').then((m) => ({ default: m.AgentsPage }))),
+export const pageComponents: Record<Exclude<PageType, 'project' | 'agents'>, PageComponent> = {
   nodes: lazy(() => import('./NodesPage').then((m) => ({ default: m.NodesPage }))),
   resources: lazy(() => import('./ResourcesPage').then((m) => ({ default: m.ResourcesPage }))),
   skills: lazy(() => import('./SkillsPage').then((m) => ({ default: m.SkillsPage }))),
@@ -38,7 +38,7 @@ export const pageComponents: Record<Exclude<PageType, 'project'>, PageComponent>
 const prefetched = new Set<PageType>()
 
 export const prefetchPage = (page: PageType): void => {
-  if (page === 'project' || prefetched.has(page)) return
+  if (page === 'project' || page === 'agents' || prefetched.has(page)) return
   prefetched.add(page)
   const importer = pageImporters[page]
   if (!importer) return

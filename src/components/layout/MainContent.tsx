@@ -3,6 +3,8 @@ import { lazy, Suspense, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAppStore, type PageType } from '../../stores/appStore'
 import { pageComponents } from '../../pages/lazyPages'
+// 默认首屏页面静态引入：不做路由懒加载（见 lazyPages.ts 注释）
+import { AgentsPage } from '../../pages/AgentsPage'
 
 // 空白页面组件（用于 project 类型，实际项目选择页面在 App.tsx 中处理）
 const EmptyPage: FC = () => null
@@ -19,6 +21,7 @@ const PageFallback: FC = () => <div className="flex-1 h-full bg-macos-bg" aria-b
 
 const LazyPage: FC<{ page: PageType }> = ({ page }) => {
   if (page === 'project') return <EmptyPage />
+  if (page === 'agents') return <AgentsPage />
   const CurrentPageComponent = pageComponents[page]
   return (
     <Suspense fallback={<PageFallback />}>

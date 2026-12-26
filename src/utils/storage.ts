@@ -1738,20 +1738,45 @@ export const loadResourceFilesFromLocal = async (): Promise<any[]> => {
 // 把主进程后面排队的关键 IPC（如审核托管状态）长时间推迟。
 const ASSET_READ_CONCURRENCY = 16
 
+// 全局并发预算：所有 mapAssetFiles 调用（含 6 个 store 并行 reload、技能内层资源列表）
+// 共用同一个 16 lane 上限，而不是每个调用各自 16（否则 6 个 store 可叠加到 96）。
+let activeAssetReads = 0
+const assetReadWaiters: Array<() => void> = []
+
+const acquireAssetReadSlot = async (): Promise<void> => {
+  if (activeAssetReads < ASSET_READ_CONCURRENCY) {
+    activeAssetReads += 1
+    return
+  }
+  await new Promise<void>((resolve) => assetReadWaiters.push(resolve))
+  activeAssetReads += 1
+}
+
+const releaseAssetReadSlot = (): void => {
+  activeAssetReads -= 1
+  const next = assetReadWaiters.shift()
+  if (next) next()
+}
+
 async function mapAssetFiles<T, R>(
   items: T[],
   worker: (item: T) => Promise<R>,
 ): Promise<R[]> {
   const results = new Array<R>(items.length)
   let next = 0
-  const lanes = Math.min(ASSET_READ_CONCURRENCY, items.length)
   const runners: Promise<void>[] = []
+  const lanes = Math.min(ASSET_READ_CONCURRENCY, items.length)
   for (let lane = 0; lane < lanes; lane++) {
     runners.push((async () => {
       while (true) {
         const index = next++
         if (index >= items.length) return
-        results[index] = await worker(items[index])
+        await acquireAssetReadSlot()
+        try {
+          results[index] = await worker(items[index])
+        } finally {
+          releaseAssetReadSlot()
+        }
       }
     })())
   }

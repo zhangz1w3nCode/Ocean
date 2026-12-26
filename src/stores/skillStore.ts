@@ -13,9 +13,13 @@ import {
 interface SkillState {
   skillFiles: SkillFile[]
   isLoaded: boolean
+  /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
+  loadedAt: number
   setSkillFiles: (skills: SkillFile[]) => void
   deleteSkillFile: (id: string) => Promise<boolean>
   loadSkillFiles: (options?: LoadOptions) => Promise<void>
+  /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
+  invalidate: () => void
   createSkill: (input: CreateSkillInput) => Promise<SkillFile | null>
   // 编辑器草稿一次提交：SKILL.md + 全部脚本/参考/示例进同一个 saveAsset 调用
   saveSkillDraft: (input: SkillDraftInput) => Promise<AssetSaveOutcome>
@@ -26,6 +30,7 @@ const loadSkillFilesSingleFlight = createSingleFlight<void>()
 export const useSkillStore = create<SkillState>((set, get) => ({
   skillFiles: [],
   isLoaded: false,
+  loadedAt: 0,
 
   setSkillFiles: (skillFiles) => {
     set({ skillFiles })
@@ -47,12 +52,17 @@ export const useSkillStore = create<SkillState>((set, get) => ({
     if (!isCurrent()) return
 
     if (loadedSkills && loadedSkills.length > 0) {
-      set({ skillFiles: loadedSkills, isLoaded: true })
+      set({ skillFiles: loadedSkills, isLoaded: true, loadedAt: Date.now() })
     } else {
       // 没有本地数据，使用空数组
-      set({ skillFiles: [], isLoaded: true })
+      set({ skillFiles: [], isLoaded: true, loadedAt: Date.now() })
     }
   }, options),
+
+  invalidate: () => {
+    loadSkillFilesSingleFlight.invalidate()
+    set({ loadedAt: 0 })
+  },
 
   createSkill: async (input) => {
     try {

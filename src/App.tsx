@@ -56,16 +56,20 @@ const App: FC = () => {
     if (!isProjectLoaded || !currentProject || !assetRootReadyRef.current) return
     const key = `${currentProject.path}|${assetRoot}`
     if (scheduledKeyRef.current === key) return
+    // 首次计划不清空已完成结果：当前页可能已在 mount 时加载完，
+    // 清空会强制再读一遍（P1-2：8 个 agent 实测 loadAllAgentFiles=3）。
+    const isFirstPlan = scheduledKeyRef.current === ''
     scheduledKeyRef.current = key
-    resetAssetPrefetch()
+    if (!isFirstPlan) resetAssetPrefetch()
     scheduleStartupAssets(useAppStore.getState().currentPage)
   }, [isProjectLoaded, currentProject, assetRoot, assetRootVersion])
 
-  // 切换页面：只补当前页面需要的数据（页面自身 effect 也会加载，single-flight 保证不重复请求）
+  // 切换页面：只补当前页面需要的数据（页面自身 effect 也会加载，single-flight 保证不重复请求）。
+  // 必须等 assetRoot 就绪：否则会先用默认值加载一遍，assetRoot 到位后又被 reset 重排（P1-2）。
   useEffect(() => {
-    if (!isProjectLoaded || !currentProject) return
+    if (!isProjectLoaded || !currentProject || !assetRootReadyRef.current) return
     ensurePageAssets(currentPage)
-  }, [isProjectLoaded, currentProject, currentPage])
+  }, [isProjectLoaded, currentProject, currentPage, assetRootVersion])
 
   // 切换项目时的处理
   useEffect(() => {

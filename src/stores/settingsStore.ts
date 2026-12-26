@@ -16,7 +16,6 @@ import {
   saveAssetRootToProject
 } from '../utils/storage'
 
-import { updateCachedAssetRoot } from '../utils/asset-config'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 // 默认 Agentic 工具配置
 const defaultAgenticTools: { type: AgenticToolType; description: string }[] = [
