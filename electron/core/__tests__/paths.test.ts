@@ -38,6 +38,13 @@ describe('resolveAssetRef', () => {
       .toBe(path.join('/proj', '.ocean', 'knowledges', 'ocean', 'api.md'))
   })
 
+  it('技能和工作流目录引用映射到对应资产目录', () => {
+    expect(resolveAssetRef(root, 'skills/ocean-cli'))
+      .toBe(path.join('/proj', '.ocean', 'skills', 'ocean-cli'))
+    expect(resolveAssetRef(root, 'workflows/standard-task-pipeline'))
+      .toBe(path.join('/proj', '.ocean', 'workflows', 'standard-task-pipeline'))
+  })
+
   it('非资产路径原样拼接', () => {
     expect(resolveAssetRef(root, 'some/other.md')).toBe(path.join('/proj', 'some', 'other.md'))
     expect(resolveAssetRef(root, './local.md')).toBe(path.join('/proj', './local.md'))

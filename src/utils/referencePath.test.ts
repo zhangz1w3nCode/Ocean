@@ -18,6 +18,14 @@ describe('buildReferencePath', () => {
     expect(buildReferencePath('codebases', 'repo', false)).toBe('codebases/repo/')
   })
 
+  it('技能和工作流保持既有 buildReferencePath 规则，不追加主文件名', () => {
+    // 本轮只调整 useReferenceItems 的插入 path；buildReferencePath 明确保持不动。
+    expect(buildReferencePath('skills', 'ocean-cli', false)).toBe('skills/ocean-cli.md')
+    expect(buildReferencePath('workflows', 'standard-task-pipeline', false)).toBe('workflows/standard-task-pipeline.md')
+    expect(buildReferencePath('skills', 'ocean-cli', false)).not.toContain('SKILL.md')
+    expect(buildReferencePath('workflows', 'standard-task-pipeline', false)).not.toContain('WORKFLOW.md')
+  })
+
   it('不含任何点前缀', () => {
     const cases = [
       buildReferencePath('nodes', 'x', false),
