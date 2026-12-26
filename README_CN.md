@@ -127,7 +127,7 @@ Ocean 管理 7 类 Agent 资产，每种均支持完整的增删改查、Markdow
 ### 资产管理与跨资产引用
 
 - **`@` 引用** —— 在 Markdown 编辑器中输入 `@` 会插入独立反引号路径；目前不进入 `reference` 索引，最终语义待 owner 确认。
-- **`%` WikiLink** —— 输入 `%` 插入 ``[[`path`]]`` 或 ``[[`path`|relation]]``。这些链接会跨六类托管资产建立索引；工作流引用只来自 `meta-data/flow.json` 中指向全局节点的 `nodeRefPath`。
+- **`%` WikiLink** —— 输入 `%` 插入 ``[[`path`]]`` 或 ``[[`path`|relation]]``。这些链接会跨六类托管资产建立索引；工作流引用同时来自 `WORKFLOW.md` 节点表与 `meta-data/flow.json` 的 `nodeRefPath`。
 
 每次保存资产时，Ocean 都会从正文重算并覆盖该资产自身 frontmatter 中的出向声明：
 

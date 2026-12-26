@@ -127,7 +127,7 @@ All assets live under `.ocean/`. The switchable asset source (Settings > Source:
 ### Asset Management & Cross-Asset References
 
 - **`@` reference** -- Type `@` in the Markdown editor to insert a standalone backtick path. It currently stays outside the reference index; the final indexing semantics are pending owner confirmation.
-- **`%` WikiLink** -- Type `%` to insert ``[[`path`]]`` or ``[[`path`|relation]]``. These links are indexed across the six managed asset kinds; workflow references come only from global-node `nodeRefPath` entries in `meta-data/flow.json`.
+- **`%` WikiLink** -- Type `%` to insert ``[[`path`]]`` or ``[[`path`|relation]]``. These links are indexed across the six managed asset kinds; workflow references are derived from both the `WORKFLOW.md` node table and `nodeRefPath` entries in `meta-data/flow.json`.
 
 For each saved asset, Ocean regenerates this outbound declaration in the asset's own frontmatter:
 
