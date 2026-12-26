@@ -1,7 +1,8 @@
-import type { FC } from 'react'
+import type { FC, MouseEvent as ReactMouseEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from 'react-force-graph-2d'
-import { AlertCircle, Crosshair, Loader2, Network, RefreshCw } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { AlertCircle, Loader2, Network, RefreshCw, RotateCcw, Settings, X } from 'lucide-react'
 import type { AssetKind, ReferenceGraphData } from '../../types'
 import { useAgentStore } from '../../stores/agentStore'
 import { useKnowledgeStore } from '../../stores/knowledgeStore'
@@ -11,7 +12,6 @@ import { useSkillStore } from '../../stores/skillStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { fetchReferenceGraph } from '../../utils/referenceApi'
 import { openAssetDetail } from '../../utils/assetNavigation'
-import { Button } from '../ui'
 import {
   REFERENCE_KIND_ORDER,
   getReferenceKindBadge,
@@ -19,6 +19,7 @@ import {
 } from './referenceGraphModel'
 
 type ViewMode = 'global' | 'centered'
+type NodeSizeBasis = 'degree' | 'fixed'
 
 interface GraphAssetOption {
   kind: AssetKind
@@ -26,25 +27,66 @@ interface GraphAssetOption {
   value: string
 }
 
+interface ReferenceGraphConfig {
+  nodeSize: number
+  nodeSizeBasis: NodeSizeBasis
+  linkDistance: number
+  linkWidth: number
+  labelSize: number
+  relationLabelSize: number
+  showRelationLabels: boolean
+}
+
+interface ReferenceVisualNode extends NodeObject {
+  id: string
+  kind: AssetKind
+  name: string
+  path: string
+  missing?: true
+  degree: number
+  inDegree: number
+  outDegree: number
+}
+
+interface PointerPosition {
+  x: number
+  y: number
+}
+
+const DEFAULT_REFERENCE_GRAPH_CONFIG: ReferenceGraphConfig = {
+  nodeSize: 5,
+  nodeSizeBasis: 'degree',
+  linkDistance: 85,
+  linkWidth: 0.7,
+  labelSize: 10,
+  relationLabelSize: 5,
+  showRelationLabels: false,
+}
+
+const REFERENCE_GRAPH_BACKGROUND = '#F5F5F7'
+
+// 知识图谱通常是上百节点的密集图，zoomToFit 后 globalScale 接近或小于 1；
+// 引用图节点很少，同样规则下会因缩放更大而把点径/字号压得过小。这里做固定屏幕像素校正，
+// 让两张图在各自自然密度下仍保持相同的可读尺寸。
+const REFERENCE_GRAPH_VISUAL_SCALE = 1.3
+
 const truncateLabel = (value: string, max = 28): string =>
   value.length > max ? `${value.slice(0, max - 1)}…` : value
 
-/**
- * ForceGraph2D 用 Canvas API 直接绘制，无法使用 Tailwind class。
- * 这里集中维护绘制色，取值与 tailwind.config.ts 的 macos-* 令牌一致，
- * 类型色仍由 getReferenceKindBadge 提供（与 WikiLink 同一套配色）。
- */
-const GRAPH_CANVAS_COLORS = {
-  background: '#FFFFFF',
-  link: '#E5E5E5',
-  arrow: '#C7C7CC',
-  text: '#1D1D1F',
-  textTertiary: '#8E8E93',
-  error: '#FF3B30',
-  errorFill: 'rgba(255, 59, 48, 0.10)',
-  labelBackdrop: 'rgba(255, 255, 255, 0.92)',
-} as const
+const colorWithAlpha = (hex: string, alpha: number): string => {
+  const normalized = hex.replace('#', '')
+  if (normalized.length !== 6) return `rgba(37, 99, 235, ${alpha})`
+  const value = Number.parseInt(normalized, 16)
+  const red = (value >> 16) & 255
+  const green = (value >> 8) & 255
+  const blue = value & 255
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`
+}
 
+/**
+ * 引用图沿用知识图谱的内嵌页骨架：满幅画布、无标题栏、悬浮设置与刷新按钮。
+ * 唯一有意的视觉差异是节点保留资产类型色；大小、标签、连线和设置面板均按知识图谱规则绘制。
+ */
 export const ReferenceGraphView: FC = () => {
   const nodeDefinitions = useNodeStore((state) => state.nodeDefinitions)
   const resourceFiles = useResourceStore((state) => state.resourceFiles)
@@ -56,12 +98,21 @@ export const ReferenceGraphView: FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('global')
   const [centerValue, setCenterValue] = useState('')
   const [depth, setDepth] = useState(1)
+  const [config, setConfig] = useState<ReferenceGraphConfig>(DEFAULT_REFERENCE_GRAPH_CONFIG)
+  const [showSettings, setShowSettings] = useState(false)
   const [graph, setGraph] = useState<ReferenceGraphData>({ nodes: [], edges: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [graphSize, setGraphSize] = useState({ width: 0, height: 0 })
+  const [hoveredNode, setHoveredNode] = useState<ReferenceVisualNode | null>(null)
+  const [hoveredLink, setHoveredLink] = useState<LinkObject<any, any> | null>(null)
+  const [pointer, setPointer] = useState<PointerPosition>({ x: 0, y: 0 })
+
   const graphBoxRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<ForceGraphMethods<any, any> | undefined>(undefined)
+  const requestIdRef = useRef(0)
+  const isDraggingRef = useRef(false)
+  const fitOnStopRef = useRef(false)
 
   const assets = useMemo<Record<AssetKind, GraphAssetOption[]>>(() => {
     const make = (kind: AssetKind, items: Array<{ name: string }>) => items
@@ -80,16 +131,22 @@ export const ReferenceGraphView: FC = () => {
   const optionCount = REFERENCE_KIND_ORDER.reduce((sum, kind) => sum + assets[kind].length, 0)
 
   const loadGraph = useCallback(async (center?: { kind: AssetKind; name: string }, requestedDepth?: number) => {
+    const requestId = ++requestIdRef.current
     setLoading(true)
     setError(null)
+    setHoveredNode(null)
+    setHoveredLink(null)
     try {
       const next = await fetchReferenceGraph(center ? { center, depth: requestedDepth } : undefined)
+      if (requestId !== requestIdRef.current) return
       setGraph(next)
+      fitOnStopRef.current = true
     } catch (reason) {
+      if (requestId !== requestIdRef.current) return
       setError(reason instanceof Error ? reason.message : String(reason))
       setGraph({ nodes: [], edges: [] })
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }, [])
 
@@ -113,234 +170,647 @@ export const ReferenceGraphView: FC = () => {
     return () => observer.disconnect()
   }, [])
 
-  const forceGraphData = useMemo(() => toReferenceForceGraphData(graph), [graph])
+  const forceGraphData = useMemo(() => {
+    const base = toReferenceForceGraphData(graph)
+    const inDegree = new Map<string, number>()
+    const outDegree = new Map<string, number>()
+    graph.edges.forEach((edge) => {
+      outDegree.set(edge.from, (outDegree.get(edge.from) ?? 0) + 1)
+      inDegree.set(edge.to, (inDegree.get(edge.to) ?? 0) + 1)
+    })
+    return {
+      nodes: base.nodes.map((node) => {
+        const incoming = inDegree.get(node.id) ?? 0
+        const outgoing = outDegree.get(node.id) ?? 0
+        return {
+          ...node,
+          inDegree: incoming,
+          outDegree: outgoing,
+          degree: incoming + outgoing,
+        }
+      }) as ReferenceVisualNode[],
+      links: base.links,
+    }
+  }, [graph, graphSize.height, graphSize.width])
 
-  const paintNode = useCallback((node: NodeObject<any>, ctx: CanvasRenderingContext2D, globalScale: number) => {
-    if (typeof node.x !== 'number' || typeof node.y !== 'number') return
-    const badge = getReferenceKindBadge(node.kind as AssetKind)
-    const radius = (node.missing ? 5 : 6) / globalScale
-    ctx.beginPath()
-    ctx.arc(node.x, node.y, radius, 0, Math.PI * 2)
-    ctx.fillStyle = node.missing ? GRAPH_CANVAS_COLORS.errorFill : badge.color
-    ctx.fill()
-    ctx.lineWidth = 1.5 / globalScale
-    ctx.strokeStyle = node.missing ? GRAPH_CANVAS_COLORS.error : GRAPH_CANVAS_COLORS.background
-    if (node.missing) ctx.setLineDash([3 / globalScale, 2 / globalScale])
-    ctx.stroke()
-    ctx.setLineDash([])
+  const relatedNodeIds = useMemo(() => {
+    if (!hoveredNode) return new Set<string>()
+    const related = new Set<string>([hoveredNode.id])
+    graph.edges.forEach((edge) => {
+      if (edge.from === hoveredNode.id) related.add(edge.to)
+      if (edge.to === hoveredNode.id) related.add(edge.from)
+    })
+    return related
+  }, [graph.edges, hoveredNode])
 
-    const fontSize = 12 / globalScale
-    const label = truncateLabel(String(node.name || ''))
-    ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-    const textWidth = ctx.measureText(label).width
-    const paddingX = 3 / globalScale
-    // 标签整体落在节点下方，避免白色底衬盖住类型色点。
-    const labelY = node.y + radius + fontSize + 4 / globalScale
-    ctx.fillStyle = GRAPH_CANVAS_COLORS.labelBackdrop
-    ctx.fillRect(
-      node.x - textWidth / 2 - paddingX,
-      labelY - fontSize,
-      textWidth + paddingX * 2,
-      fontSize + 2 / globalScale,
+  const relatedLinkKeys = useMemo(() => {
+    if (!hoveredNode) return new Set<string>()
+    return new Set(
+      graph.edges
+        .filter((edge) => edge.from === hoveredNode.id || edge.to === hoveredNode.id)
+        .map((edge) => `${edge.from}\u0000${edge.to}`),
     )
-    ctx.fillStyle = GRAPH_CANVAS_COLORS.text
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'bottom'
-    ctx.fillText(label, node.x, labelY)
-  }, [])
+  }, [graph.edges, hoveredNode])
 
-  const paintPointerArea = useCallback((node: NodeObject<any>, color: string, ctx: CanvasRenderingContext2D, globalScale: number) => {
-    if (typeof node.x !== 'number' || typeof node.y !== 'number') return
+  const nodeRadius = useCallback((
+    node: ReferenceVisualNode,
+    globalScale: number,
+    emphasized = false,
+  ): number => {
+    const degreeMultiplier = config.nodeSizeBasis === 'degree'
+      ? Math.min(1 + Math.sqrt(node.degree) * 0.3, 3)
+      : 1
+    const baseSize = (config.nodeSize + (emphasized ? 0.5 : 0)) * degreeMultiplier * REFERENCE_GRAPH_VISUAL_SCALE
+    // 引用图通常节点很少，zoomToFit 的缩放会明显高于知识图谱的密集图。
+    // 与知识图谱在缩小时的补偿逻辑一致，始终抵消画布缩放，保证点径和标签视觉尺寸稳定。
+    return baseSize / globalScale
+  }, [config.nodeSize, config.nodeSizeBasis])
+
+  const paintNode = useCallback((node: NodeObject, ctx: CanvasRenderingContext2D, globalScale: number) => {
+    const visualNode = node as ReferenceVisualNode
+    if (typeof visualNode.x !== 'number' || typeof visualNode.y !== 'number') return
+
+    const isHovered = hoveredNode?.id === visualNode.id
+    const isRelated = hoveredNode !== null && relatedNodeIds.has(visualNode.id) && !isHovered
+    const isDimmed = hoveredNode !== null && !isHovered && !isRelated
+    const badge = getReferenceKindBadge(visualNode.kind)
+    const radius = nodeRadius(visualNode, globalScale, isHovered)
+    const shadowBlur = Math.min(20, 6 / globalScale)
+
+    ctx.save()
+    ctx.shadowColor = isDimmed ? 'transparent' : colorWithAlpha(badge.color, isHovered ? 0.48 : 0.28)
+    ctx.shadowBlur = isHovered ? shadowBlur * 2 : shadowBlur * 0.7
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = globalScale < 1 ? 1 / globalScale : 1
     ctx.beginPath()
-    ctx.arc(node.x, node.y, (node.missing ? 8 : 9) / globalScale, 0, Math.PI * 2)
+    ctx.arc(visualNode.x, visualNode.y, radius, 0, 2 * Math.PI)
+    ctx.fillStyle = visualNode.missing
+      ? 'rgba(255, 59, 48, 0.10)'
+      : isDimmed
+        ? colorWithAlpha(badge.color, 0.16)
+        : badge.color
+    ctx.fill()
+    if (visualNode.missing) {
+      ctx.shadowColor = 'transparent'
+      ctx.lineWidth = 1.5 / Math.max(globalScale, 0.4)
+      ctx.strokeStyle = '#FF3B30'
+      ctx.setLineDash([3 / Math.max(globalScale, 0.4), 2 / Math.max(globalScale, 0.4)])
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+    ctx.restore()
+
+    const labelOpacity = Math.max(0, Math.min(1, (globalScale - 0.3) / 0.4))
+    if (labelOpacity <= 0.05) return
+
+    const baseFontSize = config.labelSize * 0.6 * REFERENCE_GRAPH_VISUAL_SCALE
+    const visualFontSize = baseFontSize / globalScale
+    ctx.font = `400 ${visualFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Sans-Serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.fillStyle = isDimmed
+      ? `rgba(180, 190, 200, ${labelOpacity * 0.18})`
+      : visualNode.missing
+        ? `rgba(255, 59, 48, ${labelOpacity})`
+        : `rgba(55, 65, 81, ${labelOpacity})`
+    ctx.fillText(
+      truncateLabel(String(visualNode.name || '')),
+      visualNode.x,
+      visualNode.y + radius + 2 / globalScale,
+    )
+  }, [config.labelSize, hoveredNode, nodeRadius, relatedNodeIds])
+
+  const paintPointerArea = useCallback((
+    node: NodeObject,
+    color: string,
+    ctx: CanvasRenderingContext2D,
+    globalScale: number,
+  ) => {
+    const visualNode = node as ReferenceVisualNode
+    if (typeof visualNode.x !== 'number' || typeof visualNode.y !== 'number') return
+    ctx.beginPath()
+    ctx.arc(
+      visualNode.x,
+      visualNode.y,
+      nodeRadius(visualNode, globalScale, true) + 2 / Math.max(globalScale, 0.4),
+      0,
+      2 * Math.PI,
+    )
     ctx.fillStyle = color
     ctx.fill()
-  }, [])
+  }, [nodeRadius])
 
-  const paintLinkLabel = useCallback((link: LinkObject<any, any>, ctx: CanvasRenderingContext2D, globalScale: number) => {
-    if (!link.relation) return
-    const source = link.source as NodeObject<any>
-    const target = link.target as NodeObject<any>
+  const paintLink = useCallback((link: LinkObject<any, any>, ctx: CanvasRenderingContext2D, globalScale: number) => {
+    const source = link.source as ReferenceVisualNode
+    const target = link.target as ReferenceVisualNode
     if (typeof source?.x !== 'number' || typeof source?.y !== 'number') return
     if (typeof target?.x !== 'number' || typeof target?.y !== 'number') return
-    const x = (source.x + target.x) / 2
-    const y = (source.y + target.y) / 2
-    const fontSize = 11 / globalScale
-    ctx.font = `400 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-    const text = truncateLabel(String(link.relation), 20)
-    const width = ctx.measureText(text).width
-    ctx.fillStyle = GRAPH_CANVAS_COLORS.labelBackdrop
-    ctx.fillRect(x - width / 2 - 2 / globalScale, y - fontSize, width + 4 / globalScale, fontSize + 2 / globalScale)
-    ctx.fillStyle = GRAPH_CANVAS_COLORS.textTertiary
+
+    const linkKey = `${String(source.id)}\u0000${String(target.id)}`
+    const isHoveredLink = hoveredLink === link
+    const isRelatedLink = hoveredNode !== null
+      ? relatedLinkKeys.has(linkKey)
+      : hoveredLink === null || isHoveredLink
+    const isDimmed = !isHoveredLink && !isRelatedLink
+
+    const dx = target.x - source.x
+    const dy = target.y - source.y
+    const distance = Math.sqrt(dx * dx + dy * dy)
+    if (distance < 1) return
+
+    const sourceRadius = nodeRadius(source, globalScale, hoveredNode?.id === source.id)
+    const targetRadius = nodeRadius(target, globalScale, hoveredNode?.id === target.id)
+    const unitX = dx / distance
+    const unitY = dy / distance
+    const startX = source.x + unitX * sourceRadius
+    const startY = source.y + unitY * sourceRadius
+    const endX = target.x - unitX * (targetRadius + 1 / Math.max(globalScale, 0.4))
+    const endY = target.y - unitY * (targetRadius + 1 / Math.max(globalScale, 0.4))
+    const visualLinkWidth = (config.linkWidth / globalScale) * (isDimmed ? 0.8 : 1)
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(startX, startY)
+    ctx.lineTo(endX, endY)
+    ctx.strokeStyle = isHoveredLink
+      ? 'rgba(77, 171, 247, 0.92)'
+      : isDimmed
+        ? 'rgba(200, 210, 220, 0.18)'
+        : 'rgba(156, 163, 175, 0.48)'
+    ctx.lineWidth = visualLinkWidth
+    ctx.lineCap = 'round'
+    ctx.stroke()
+
+    const arrowSize = visualLinkWidth * 4
+    const angle = Math.atan2(dy, dx)
+    ctx.translate(target.x, target.y)
+    ctx.rotate(angle)
+    ctx.beginPath()
+    ctx.moveTo(-targetRadius - 1 / Math.max(globalScale, 0.4), 0)
+    ctx.lineTo(-targetRadius - arrowSize - 1 / Math.max(globalScale, 0.4), -arrowSize / 2)
+    ctx.moveTo(-targetRadius - 1 / Math.max(globalScale, 0.4), 0)
+    ctx.lineTo(-targetRadius - arrowSize - 1 / Math.max(globalScale, 0.4), arrowSize / 2)
+    ctx.strokeStyle = isHoveredLink
+      ? 'rgba(77, 171, 247, 0.92)'
+      : isDimmed
+        ? 'rgba(200, 210, 220, 0.18)'
+        : 'rgba(156, 163, 175, 0.55)'
+    ctx.stroke()
+    ctx.restore()
+
+    const hoveredOutgoing = hoveredNode?.id === source.id
+    const showRelationLabel = Boolean(link.relation) && (
+      config.showRelationLabels || hoveredOutgoing || isHoveredLink
+    )
+    if (!showRelationLabel || typeof link.relation !== 'string') return
+
+    const midX = (startX + endX) / 2
+    const midY = (startY + endY) / 2
+    const baseFontSize = config.relationLabelSize
+    const visualFontSize = baseFontSize / globalScale
+    ctx.font = `400 ${visualFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Sans-Serif`
+    const text = truncateLabel(link.relation, 20)
+    const textWidth = ctx.measureText(text).width
+    const paddingX = 3 / Math.max(globalScale, 0.5)
+    const paddingY = 2 / Math.max(globalScale, 0.5)
+    ctx.fillStyle = (hoveredOutgoing || isHoveredLink)
+      ? 'rgba(227, 244, 255, 0.94)'
+      : 'rgba(255, 255, 255, 0.92)'
+    ctx.beginPath()
+    ctx.roundRect(
+      midX - textWidth / 2 - paddingX,
+      midY - visualFontSize - paddingY,
+      textWidth + paddingX * 2,
+      visualFontSize + paddingY * 2,
+      2 / Math.max(globalScale, 0.5),
+    )
+    ctx.fill()
+    ctx.fillStyle = (hoveredOutgoing || isHoveredLink)
+      ? 'rgba(51, 154, 240, 0.95)'
+      : 'rgba(107, 114, 128, 0.82)'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'bottom'
-    ctx.fillText(text, x, y)
-  }, [])
+    ctx.fillText(text, midX, midY)
+  }, [
+    config.linkWidth,
+    config.relationLabelSize,
+    config.showRelationLabels,
+    hoveredLink,
+    hoveredNode,
+    nodeRadius,
+    relatedLinkKeys,
+  ])
 
-  const applyCentered = () => {
+  useEffect(() => {
+    if (graph.nodes.length === 0 || graphSize.width === 0 || graphSize.height === 0) return
+    const timer = window.setTimeout(() => {
+      const forceGraph = graphRef.current
+      if (!forceGraph) return
+      fitOnStopRef.current = true
+      const linkForce = forceGraph.d3Force('link')
+      if (linkForce) linkForce.distance(config.linkDistance)
+      const chargeForce = forceGraph.d3Force('charge')
+      if (chargeForce) chargeForce.strength(-55)
+      forceGraph.d3ReheatSimulation()
+    }, 80)
+    // 容器尺寸变化会重建 canvas；等力导向稳定后再瞬移适配一次，避免在初始坐标上过早取景。
+    const fitTimer = window.setTimeout(() => {
+      graphRef.current?.zoomToFit(0, 80)
+    }, 2500)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(fitTimer)
+    }
+  }, [config.linkDistance, graph, graphSize.height, graphSize.width])
+
+  const handleCenterChange = (value: string) => {
+    setCenterValue(value)
+    if (!value) {
+      setViewMode('global')
+      void loadGraph()
+      return
+    }
+    const slash = value.indexOf('/')
+    if (slash <= 0) return
+    const kind = value.slice(0, slash) as AssetKind
+    const name = value.slice(slash + 1)
+    if (!REFERENCE_KIND_ORDER.includes(kind) || !name) return
+    setViewMode('centered')
+    void loadGraph({ kind, name }, depth)
+  }
+
+  const handleDepthChange = (nextDepth: number) => {
+    const normalized = Math.min(3, Math.max(1, nextDepth))
+    setDepth(normalized)
+    if (!centerValue) return
     const slash = centerValue.indexOf('/')
     if (slash <= 0) return
     const kind = centerValue.slice(0, slash) as AssetKind
     const name = centerValue.slice(slash + 1)
     if (!REFERENCE_KIND_ORDER.includes(kind) || !name) return
-    void loadGraph({ kind, name }, Math.max(1, Number(depth) || 1))
+    void loadGraph({ kind, name }, normalized)
   }
 
+  const refreshGraph = () => {
+    setHoveredNode(null)
+    setHoveredLink(null)
+    if (viewMode === 'centered' && centerValue) {
+      handleDepthChange(depth)
+      return
+    }
+    void loadGraph()
+  }
+
+  const resetSettings = () => {
+    setConfig(DEFAULT_REFERENCE_GRAPH_CONFIG)
+    setCenterValue('')
+    setDepth(1)
+    setViewMode('global')
+    void loadGraph()
+  }
+
+  const updateConfig = <K extends keyof ReferenceGraphConfig>(key: K, value: ReferenceGraphConfig[K]) => {
+    setConfig((previous) => ({ ...previous, [key]: value }))
+  }
+
+  const handlePointerMove = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const rect = graphBoxRef.current?.getBoundingClientRect()
+    if (!rect) return
+    setPointer({ x: event.clientX - rect.left, y: event.clientY - rect.top })
+  }
+
+  const hoveredNodeDetails = useMemo(() => {
+    if (!hoveredNode) return null
+    const outgoing = graph.edges.filter((edge) => edge.from === hoveredNode.id)
+    const incoming = graph.edges.filter((edge) => edge.to === hoveredNode.id)
+    const nameById = new Map(graph.nodes.map((node) => [`${node.kind}/${node.name}`, node.name]))
+    return { outgoing, incoming, nameById }
+  }, [graph.edges, graph.nodes, hoveredNode])
+
+  const tooltipWidth = 268
+  const tooltipLeft = Math.max(12, Math.min(pointer.x + 16, Math.max(12, graphSize.width - tooltipWidth - 12)))
+  const tooltipTop = Math.max(12, Math.min(pointer.y + 16, Math.max(12, graphSize.height - 178)))
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="border-b border-macos-border px-6 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-macos-text">引用图</h2>
-            <p className="mt-1 text-[13px] text-macos-text-secondary">读取线上已通过版本，不包含待审改动</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setViewMode('global')
-                void loadGraph()
-              }}
-              disabled={loading}
-            >
-              <Network size={14} className="mr-1.5" />
-              全局视图
-            </Button>
-            <Button
-              variant={viewMode === 'centered' ? 'secondary' : 'outline'}
-              size="sm"
-              onClick={() => setViewMode('centered')}
-              disabled={loading || optionCount === 0}
-            >
-              <Crosshair size={14} className="mr-1.5" />
-              以资产为中心
-            </Button>
-            <button
-              type="button"
-              onClick={() => {
-                if (viewMode === 'centered' && centerValue) applyCentered()
-                else void loadGraph()
-              }}
-              disabled={loading}
-              className="rounded-lg p-2 text-macos-text-secondary transition-colors hover:bg-macos-bg hover:text-macos-text disabled:cursor-not-allowed disabled:opacity-50"
-              title="刷新引用图"
-            >
-              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-            </button>
-          </div>
-        </div>
-
-        {viewMode === 'centered' && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <select
-              value={centerValue}
-              onChange={(event) => setCenterValue(event.target.value)}
-              className="h-9 min-w-[280px] max-w-xl rounded-lg border border-macos-border bg-macos-card px-3 text-sm text-macos-text outline-none hover:border-macos-text-tertiary focus:border-macos-accent"
-            >
-              <option value="">选择中心资产</option>
-              {REFERENCE_KIND_ORDER.map((kind) => assets[kind].length > 0 && (
-                <optgroup key={kind} label={getReferenceKindBadge(kind).label}>
-                  {assets[kind].map((asset) => (
-                    <option key={asset.value} value={asset.value}>{asset.name}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <label className="flex h-9 items-center gap-2 rounded-lg border border-macos-border bg-macos-card px-3 text-sm text-macos-text-secondary">
-              深度
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={depth}
-                onChange={(event) => setDepth(Math.min(10, Math.max(1, Number(event.target.value) || 1)))}
-                className="w-12 border-0 bg-transparent text-center text-sm text-macos-text outline-none"
-              />
-            </label>
-            <Button variant="outline" size="sm" onClick={applyCentered} disabled={!centerValue || loading}>查看</Button>
-          </div>
-        )}
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-          {REFERENCE_KIND_ORDER.map((kind) => {
-            const badge = getReferenceKindBadge(kind)
-            return (
-              <span key={kind} className="inline-flex items-center gap-1.5 text-xs text-macos-text-secondary">
-                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: badge.color }} />
-                {badge.label}
-              </span>
-            )
-          })}
-          <span className="inline-flex items-center gap-1.5 text-xs text-macos-text-secondary">
-            <span
-              className="h-3 w-3 rounded-full border border-dashed border-macos-error"
-              style={{ backgroundColor: GRAPH_CANVAS_COLORS.errorFill }}
-            />
-            缺失目标
-          </span>
-          <span className="ml-auto text-xs text-macos-text-tertiary">
-            {graph.nodes.length} 个节点 · {graph.edges.length} 条引用
-          </span>
-        </div>
-      </div>
-
-      <div ref={graphBoxRef} className="relative min-h-0 flex-1 overflow-hidden bg-macos-card">
+    <div className="w-full h-full bg-white overflow-hidden flex flex-col relative">
+      <div
+        ref={graphBoxRef}
+        className="flex-1 relative bg-gradient-to-br from-gray-50 to-gray-100 overflow-hidden"
+        onMouseMove={handlePointerMove}
+      >
         {loading ? (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-macos-card/80 text-sm text-macos-text-secondary">
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-gradient-to-br from-gray-50/90 to-gray-100/90 text-sm text-gray-500">
             <Loader2 size={18} className="mr-2 animate-spin" />
             正在读取引用图
           </div>
         ) : error ? (
           <div className="absolute inset-0 flex items-center justify-center px-8">
-            <div className="flex max-w-lg items-start gap-2 rounded-macos border border-macos-error/30 bg-macos-error/10 px-4 py-3 text-sm text-macos-error">
+            <div className="flex max-w-lg items-start gap-2 rounded-xl border border-red-200 bg-white/90 px-4 py-3 text-sm text-red-600 shadow-sm">
               <AlertCircle size={17} className="mt-0.5 shrink-0" />
               <span className="break-all">{error}</span>
             </div>
           </div>
         ) : graph.nodes.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-macos-bg">
-              <Network size={32} className="text-macos-text-tertiary" />
+          <div className="h-full flex items-center justify-center">
+            <div className="text-center">
+              <Network size={48} className="text-gray-300 mx-auto mb-4" />
+              <p className="text-gray-500">暂无引用数据</p>
+              <p className="text-sm text-gray-400 mt-1">
+                {viewMode === 'centered' ? '该中心在已通过版本中没有引用关系' : '资产之间产生引用后会显示在这里'}
+              </p>
             </div>
-            <p className="mt-4 text-sm text-macos-text-secondary">暂无引用数据</p>
-            <p className="mt-1 text-xs text-macos-text-tertiary">
-              {viewMode === 'centered' ? '该中心在已通过版本中没有引用关系' : '资产之间产生引用后会显示在这里'}
-            </p>
           </div>
         ) : (
           graphSize.width > 0 && graphSize.height > 0 && (
             <ForceGraph2D
+              key={`${graphSize.width}x${graphSize.height}`}
               ref={graphRef}
               width={graphSize.width}
               height={graphSize.height}
               graphData={forceGraphData as any}
-              backgroundColor={GRAPH_CANVAS_COLORS.background}
+              backgroundColor={REFERENCE_GRAPH_BACKGROUND}
               nodeCanvasObject={paintNode}
               nodePointerAreaPaint={paintPointerArea}
-              linkCanvasObjectMode={() => 'after'}
-              linkCanvasObject={paintLinkLabel}
-              linkColor={() => GRAPH_CANVAS_COLORS.link}
-              linkWidth={1}
-              linkDirectionalArrowLength={4}
-              linkDirectionalArrowRelPos={1}
-              linkDirectionalArrowColor={() => GRAPH_CANVAS_COLORS.arrow}
-              nodeLabel={(node: any) => `${getReferenceKindBadge(node.kind).label} · ${node.name}${node.missing ? '（缺失）' : ''}`}
-              onNodeClick={(node: any) => {
+              linkCanvasObject={paintLink}
+              linkWidth={config.linkWidth}
+              linkDirectionalArrowLength={0}
+              nodeRelSize={config.nodeSize}
+              nodeLabel={() => ''}
+              onNodeHover={(node) => {
+                if (isDraggingRef.current) return
+                setHoveredNode(node ? (node as ReferenceVisualNode) : null)
+                if (node) setHoveredLink(null)
+              }}
+              onLinkHover={(link) => {
+                if (isDraggingRef.current) return
+                setHoveredLink(link ?? null)
+                if (link) setHoveredNode(null)
+              }}
+              onNodeClick={(node: ReferenceVisualNode) => {
                 if (!node.missing) openAssetDetail(node.kind, node.name)
               }}
-              onEngineStop={() => graphRef.current?.zoomToFit(350, 56)}
-              warmupTicks={80}
+              onNodeDrag={(node) => {
+                isDraggingRef.current = true
+                setHoveredNode(node as ReferenceVisualNode)
+                setHoveredLink(null)
+              }}
+              onNodeDragEnd={() => {
+                isDraggingRef.current = false
+                setHoveredNode(null)
+              }}
+              onBackgroundClick={() => setShowSettings(false)}
+              onEngineStop={() => {
+                if (!fitOnStopRef.current) return
+                fitOnStopRef.current = false
+                // 瞬移而不是补间，避免引擎停止后缩放补间只在旧画布上叠绘留下重影。
+                graphRef.current?.zoomToFit(0, 80)
+              }}
+              d3AlphaDecay={0.02}
+              d3VelocityDecay={0.3}
+              warmupTicks={100}
               cooldownTicks={120}
-              d3AlphaDecay={0.025}
-              d3VelocityDecay={0.32}
               minZoom={0.15}
               maxZoom={6}
+              enableZoomInteraction
+              enablePanInteraction
               enableNodeDrag
             />
           )
         )}
+
+        {hoveredNode && hoveredNodeDetails && !showSettings && (
+          <div
+            className="pointer-events-none absolute z-20 rounded-xl border border-gray-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm"
+            style={{ left: tooltipLeft, top: tooltipTop, width: tooltipWidth }}
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: getReferenceKindBadge(hoveredNode.kind).color }}
+              />
+              <span className="text-xs text-gray-500">{getReferenceKindBadge(hoveredNode.kind).label}</span>
+              {hoveredNode.missing && (
+                <span className="ml-auto rounded bg-red-50 px-1.5 py-0.5 text-[10px] text-red-600">缺失目标</span>
+              )}
+            </div>
+            <div className="mt-1 truncate text-sm font-medium text-gray-800">{hoveredNode.name}</div>
+            <div className="mt-1 truncate text-[11px] text-gray-400">{hoveredNode.path}</div>
+            <div className="mt-2 text-xs text-gray-500">
+              入向 {hoveredNodeDetails.incoming.length} · 出向 {hoveredNodeDetails.outgoing.length}
+            </div>
+            {hoveredNodeDetails.outgoing.length > 0 && (
+              <div className="mt-2 space-y-1 border-t border-gray-100 pt-2">
+                {hoveredNodeDetails.outgoing.slice(0, 4).map((edge, index) => (
+                  <div key={`${edge.to}-${index}`} className="flex min-w-0 items-center gap-1.5 text-[11px]">
+                    <span className="shrink-0 text-gray-400">{edge.relation || '引用'}</span>
+                    <span className="text-gray-300">→</span>
+                    <span className="truncate text-gray-600">{hoveredNodeDetails.nameById.get(edge.to) || edge.to}</span>
+                  </div>
+                ))}
+                {hoveredNodeDetails.outgoing.length > 4 && (
+                  <div className="text-[11px] text-gray-400">另有 {hoveredNodeDetails.outgoing.length - 4} 条引用</div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {hoveredLink && !showSettings && (
+          <div
+            className="pointer-events-none absolute z-20 rounded-xl border border-gray-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm"
+            style={{ left: tooltipLeft, top: tooltipTop, width: tooltipWidth }}
+          >
+            <div className="text-xs text-gray-500">引用关系</div>
+            <div className="mt-1 text-sm font-medium text-gray-800">{hoveredLink.relation || '引用'}</div>
+            <div className="mt-2 flex items-center gap-1.5 text-xs text-gray-600">
+              <span className="truncate">{(hoveredLink.source as ReferenceVisualNode).name}</span>
+              <span className="shrink-0 text-gray-300">→</span>
+              <span className="truncate">{(hoveredLink.target as ReferenceVisualNode).name}</span>
+            </div>
+          </div>
+        )}
       </div>
+
+      <AnimatePresence>
+        {!showSettings && (
+          <motion.div
+            key="reference-graph-controls"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ duration: 0.15 }}
+            className="absolute top-4 right-4 z-30 flex items-center gap-2"
+          >
+            <button
+              onClick={refreshGraph}
+              title="刷新引用图"
+              className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
+            >
+              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              title="图谱设置"
+              className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
+            >
+              <Settings size={16} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showSettings && (
+          <motion.div
+            initial={{ x: 300, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 300, opacity: 0 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+            className="absolute top-4 right-4 w-72 bg-white shadow-lg border border-gray-200 z-30 overflow-hidden rounded-xl"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+              <span className="text-sm font-medium text-gray-800">图谱设置</span>
+              <button
+                onClick={() => setShowSettings(false)}
+                className="p-1 rounded-lg hover:bg-gray-100 transition-colors"
+                title="关闭设置"
+              >
+                <X size={14} className="text-gray-400" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600">中心资产</span>
+                  <span className="text-xs text-gray-400">{viewMode === 'centered' ? '局部' : '全局'}</span>
+                </div>
+                <select
+                  value={centerValue}
+                  onChange={(event) => handleCenterChange(event.target.value)}
+                  disabled={optionCount === 0 || loading}
+                  className="h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-gray-700 outline-none hover:border-gray-300 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">全局视图</option>
+                  {REFERENCE_KIND_ORDER.map((kind) => assets[kind].length > 0 && (
+                    <optgroup key={kind} label={getReferenceKindBadge(kind).label}>
+                      {assets[kind].map((asset) => (
+                        <option key={asset.value} value={asset.value}>{asset.name}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600">深度</span>
+                  <span className="text-sm font-medium text-blue-500">{depth}</span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="3"
+                  step="1"
+                  value={depth}
+                  disabled={!centerValue || loading}
+                  onChange={(event) => handleDepthChange(Number(event.target.value))}
+                  className="w-full h-1.5 bg-blue-100 rounded-lg appearance-none cursor-pointer accent-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-sm text-gray-600">节点大小依据</span>
+                <select
+                  value={config.nodeSizeBasis}
+                  onChange={(event) => updateConfig('nodeSizeBasis', event.target.value as NodeSizeBasis)}
+                  className="h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-gray-700 outline-none hover:border-gray-300 focus:border-blue-500"
+                >
+                  <option value="degree">引用度数</option>
+                  <option value="fixed">统一大小</option>
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600">节点大小</span>
+                  <span className="text-sm font-medium text-blue-500">{config.nodeSize}</span>
+                </div>
+                <input
+                  type="range"
+                  min="3"
+                  max="10"
+                  step="0.5"
+                  value={config.nodeSize}
+                  onChange={(event) => updateConfig('nodeSize', Number(event.target.value))}
+                  className="w-full h-1.5 bg-blue-100 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between py-1">
+                <span className="text-sm text-gray-600">展示关系标签</span>
+                <button
+                  onClick={() => updateConfig('showRelationLabels', !config.showRelationLabels)}
+                  className={`relative w-10 h-5 rounded-full transition-colors ${
+                    config.showRelationLabels ? 'bg-blue-500' : 'bg-gray-200'
+                  }`}
+                  title="展示关系标签"
+                >
+                  <div
+                    className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                      config.showRelationLabels ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="border-t border-gray-100 my-2" />
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600">连线长度</span>
+                  <span className="text-sm font-medium text-blue-500">{config.linkDistance}</span>
+                </div>
+                <input
+                  type="range"
+                  min="40"
+                  max="180"
+                  step="5"
+                  value={config.linkDistance}
+                  onChange={(event) => updateConfig('linkDistance', Number(event.target.value))}
+                  className="w-full h-1.5 bg-blue-100 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600">节点标签大小</span>
+                  <span className="text-sm font-medium text-blue-500">{config.labelSize}</span>
+                </div>
+                <input
+                  type="range"
+                  min="4"
+                  max="10"
+                  step="1"
+                  value={config.labelSize}
+                  onChange={(event) => updateConfig('labelSize', Number(event.target.value))}
+                  className="w-full h-1.5 bg-blue-100 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-gray-100 space-y-2">
+                <button
+                  onClick={resetSettings}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+                >
+                  <RotateCcw size={14} />
+                  重置为默认
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
