@@ -175,6 +175,31 @@ describe('reference hooks', () => {
     expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target }]')
   })
 
+  it('旧工作流快照缺 reference 时按 flow.json nodeRefPath 生成后通过', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n')
+    expect(initReviewGit(root).success).toBe(true)
+    const saved = saveAsset(root, {
+      kind: 'workflows',
+      name: 'legacy-flow',
+      files: [
+        { relPath: 'WORKFLOW.md', content: '---\nname: legacy-flow\n---\n\n# legacy\n' },
+        {
+          relPath: 'meta-data/flow.json',
+          content: JSON.stringify({ nodes: [{ type: 'business', data: { nodeRefPath: 'nodes/target.md' } }] }),
+        },
+      ],
+      source: 'create',
+    })
+    expect(saved.success).toBe(true)
+    const queueFile = oceanPath(root, `reviewQueue/workflows/legacy-flow/${saved.timestamp}/WORKFLOW.md`)
+    fs.writeFileSync(queueFile, fs.readFileSync(queueFile, 'utf-8').replace(/^reference:.*\n/m, ''), 'utf-8')
+
+    const approved = approveEntry(root, 'workflows', 'legacy-flow', saved.timestamp!)
+    expect(approved.success).toBe(true)
+    expect(read(root, 'workflows/legacy-flow/WORKFLOW.md')).toContain('reference: [{ type: nodes, name: target }]')
+  })
+
   it('review init 在基线提交前生成 reference，单项 flow.json 损坏只记录跳过', () => {
     const root = tmpRoot()
     write(root, 'nodes/target.md', '---\nname: target\n---\n')
