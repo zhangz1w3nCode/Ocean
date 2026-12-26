@@ -1,0 +1,253 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { renderReferenceFrontmatter, type AssetReference } from '../reference'
+import type { ReferenceGraph } from '../reference-graph'
+import { UsageError } from '../../source/cli/common'
+import {
+  assertReferenceArgsMatch,
+  buildDoctorReport,
+  diffReferenceArgs,
+  findLegacyPrefixLinks,
+  formatDot,
+  formatMermaid,
+  parseDepthFlag,
+  parseGraphFormat,
+  parseReferenceFlag,
+  parseReferenceSelector,
+  validateReferenceArgs,
+} from '../../source/cli/reference'
+
+const roots: string[] = []
+
+const tmpRoot = (): string => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-reference-cli-'))
+  roots.push(root)
+  return root
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
+})
+
+const write = (root: string, rel: string, content: string): void => {
+  const abs = path.join(root, '.ocean', ...rel.split('/'))
+  fs.mkdirSync(path.dirname(abs), { recursive: true })
+  fs.writeFileSync(abs, content, 'utf-8')
+}
+
+const ref = (type: AssetReference['type'], name: string, relation?: string): AssetReference =>
+  ({ type, name, ...(relation ? { relation } : {}) })
+
+// 正文里带真实 [[...]]，frontmatter 用 core 的 renderer 生成，保证 declared==actual。
+const asset = (name: string, refs: AssetReference[], body: string): string =>
+  renderReferenceFrontmatter(`---\nname: ${name}\n---\n\n${body}\n`, refs)
+
+const key = (r: AssetReference): string => `${r.type}/${r.name}`
+
+describe('parseReferenceFlag', () => {
+  it('解析 kind:name 与可选 label；name 支持知识子目录，label 可含冒号', () => {
+    expect(parseReferenceFlag('nodes:a')).toEqual({ type: 'nodes', name: 'a' })
+    expect(parseReferenceFlag('nodes:a:uses')).toEqual({ type: 'nodes', name: 'a', relation: 'uses' })
+    expect(parseReferenceFlag('knowledge:dir/x:label:with:colons')).toEqual({
+      type: 'knowledges',
+      name: 'dir/x',
+      relation: 'label:with:colons',
+    })
+    expect(parseReferenceFlag('skill:base')).toEqual({ type: 'skills', name: 'base' })
+  })
+
+  it('畸形格式 / 未知类型 / 空 name 都抛 UsageError', () => {
+    for (const bad of ['', 'nonsense', ':a', 'nodes:', 'widget:a', 'nodes:/a']) {
+      expect(() => parseReferenceFlag(bad)).toThrow(UsageError)
+    }
+  })
+})
+
+describe('parseReferenceSelector', () => {
+  it('按第一个 / 切分；知识保留 domain 子目录', () => {
+    expect(parseReferenceSelector('skills/base')).toEqual({ kind: 'skills', name: 'base' })
+    expect(parseReferenceSelector('knowledge/dir/x')).toEqual({ kind: 'knowledges', name: 'dir/x' })
+  })
+
+  it('缺 /、未知类型、非知识子目录都抛 UsageError', () => {
+    for (const bad of ['nodes', 'widget/x', 'nodes/a/b']) {
+      expect(() => parseReferenceSelector(bad)).toThrow(UsageError)
+    }
+  })
+})
+
+describe('--reference 一致性（B+ 校验）', () => {
+  it('kind+name 集合一致即通过；label 不参与比较', () => {
+    expect(() => assertReferenceArgsMatch([ref('nodes', 'a', 'body')], [ref('nodes', 'a', 'cli')])).not.toThrow()
+    expect(() => assertReferenceArgsMatch([ref('nodes', 'a'), ref('skills', 'b')], [ref('nodes', 'a'), ref('skills', 'b')])).not.toThrow()
+  })
+
+  it('正文有、参数漏 -> 失败', () => {
+    expect(() => assertReferenceArgsMatch([ref('nodes', 'a'), ref('skills', 'b')], [ref('nodes', 'a')])).toThrow(/缺少/)
+  })
+
+  it('参数有、正文没有 -> 失败', () => {
+    expect(() => assertReferenceArgsMatch([ref('nodes', 'a')], [ref('nodes', 'a'), ref('skills', 'b')])).toThrow(/正文没有/)
+  })
+
+  it('正文无引用却传了 --reference -> 失败', () => {
+    expect(() => assertReferenceArgsMatch([], [ref('nodes', 'a')])).toThrow(/正文没有任何可解析引用/)
+  })
+
+  it('重复 kind+name 只按集合去重，不重复报错', () => {
+    expect(() => assertReferenceArgsMatch([ref('nodes', 'a')], [ref('nodes', 'a', 'x'), ref('nodes', 'a', 'y')])).not.toThrow()
+    const diff = diffReferenceArgs([ref('nodes', 'a')], [ref('skills', 'b')])
+    expect(diff.missing.map(key)).toEqual(['nodes/a'])
+    expect(diff.extra.map(key)).toEqual(['skills/b'])
+    expect(diff.emptyBody).toBe(false)
+  })
+})
+
+describe('graph 格式转换', () => {
+  const graph: ReferenceGraph = {
+    nodes: [
+      { kind: 'nodes', name: 'a', path: 'nodes/a.md' },
+      { kind: 'skills', name: 'base', path: 'skills/base/SKILL.md' },
+      { kind: 'nodes', name: 'missing', path: 'nodes/missing.md', missing: true },
+    ],
+    edges: [
+      { from: 'nodes/a', to: 'skills/base', relation: 'uses' },
+      { from: 'nodes/a', to: 'nodes/missing' },
+    ],
+  }
+
+  it('dot：节点、带 relation 的边、missing 虚线', () => {
+    const dot = formatDot(graph)
+    expect(dot).toContain('digraph reference')
+    expect(dot).toContain('"nodes/a" -> "skills/base" [label="uses"]')
+    expect(dot).toContain('style=dashed')
+    expect(dot).toContain('nodes/missing (missing)')
+  })
+
+  it('mermaid：graph LR、带 relation 的边、missing class', () => {
+    const mermaid = formatMermaid(graph)
+    expect(mermaid).toContain('graph LR')
+    expect(mermaid).toContain('-->|"uses"|')
+    expect(mermaid).toContain('classDef missing')
+    expect(mermaid).toContain('class n2 missing;')
+  })
+})
+
+describe('depth / format 参数', () => {
+  it('--depth 只接受正整数', () => {
+    expect(parseDepthFlag('3')).toBe(3)
+    expect(parseDepthFlag(' 2 ')).toBe(2)
+    for (const bad of ['0', '-1', 'abc', '2.5', '', 'NaN']) expect(parseDepthFlag(bad)).toBeUndefined()
+    expect(parseDepthFlag(true)).toBeUndefined()
+    expect(parseDepthFlag(undefined)).toBeUndefined()
+  })
+
+  it('--format 默认 json，大小写不敏感，非法值抛 UsageError', () => {
+    expect(parseGraphFormat(undefined)).toBe('json')
+    expect(parseGraphFormat('DOT')).toBe('dot')
+    expect(parseGraphFormat('mermaid')).toBe('mermaid')
+    expect(() => parseGraphFormat('svg')).toThrow(UsageError)
+    expect(() => parseGraphFormat(true)).toThrow(UsageError)
+  })
+})
+
+describe('旧前缀扫描', () => {
+  it('识别 .knowledges/、.pi/、.claude/，围栏代码块里的示例不计', () => {
+    const content = [
+      '---',
+      'name: x',
+      '---',
+      '',
+      '[[`.knowledges/a.md`]] [[`.pi/agents/a.md`]] [[`.claude/skills/s/SKILL.md`]] [[`nodes/ok.md`]]',
+      '```',
+      '[[`.knowledges/in-code.md`]]',
+      '```',
+      '',
+    ].join('\n')
+    expect(findLegacyPrefixLinks(content).map((item) => item.prefix)).toEqual([
+      '.knowledges/',
+      '.pi/',
+      '.claude/',
+    ])
+  })
+})
+
+describe('buildDoctorReport', () => {
+  it('声明==实际且无异常时 ok，exitCode 0', () => {
+    const root = tmpRoot()
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base body'))
+    write(root, 'nodes/a.md', asset('a', [ref('skills', 'base')], '[[`skills/base/SKILL.md`]]'))
+    write(root, 'workflows/w/WORKFLOW.md', asset('w', [ref('nodes', 'a')], '# w'))
+    write(root, 'workflows/w/meta-data/flow.json', JSON.stringify({ nodes: [{ type: 'business', data: { nodeRefPath: 'nodes/a.md' } }] }))
+    write(root, 'agents/x.md', asset('x', [ref('workflows', 'w')], '[[`workflows/w/WORKFLOW.md`]]'))
+
+    const report = buildDoctorReport(root)
+    expect(report.ok).toBe(true)
+    expect(report.exitCode).toBe(0)
+    expect(report.summary).toEqual({ errors: 0, warnings: 0 })
+  })
+
+  it('声明不一致/flow 损坏为 error（exit 1），其余问题按 warning 汇总', () => {
+    const root = tmpRoot()
+    // 声明有 declaredOnly、正文指向 missing -> 声明不一致（error）
+    write(root, 'nodes/mismatch.md', asset('mismatch', [ref('nodes', 'declaredOnly')], '[[`nodes/missing.md`]]'))
+    // 同名技能/工作流 -> 歧义裸名（warning）
+    write(root, 'skills/same/SKILL.md', asset('same', [], 'skill'))
+    write(root, 'workflows/same/WORKFLOW.md', asset('same', [], '# same'))
+    write(root, 'workflows/same/meta-data/flow.json', JSON.stringify({ nodes: [] }))
+    write(root, 'nodes/amb.md', asset('amb', [], '[[same]]'))
+    // 未闭合 [[ -> 畸形（warning）
+    write(root, 'nodes/malformed.md', asset('malformed', [], '[[`skills/not-closed.md`'))
+    // 旧前缀 + 悬空目标（warning）
+    write(root, 'nodes/legacy.md', asset('legacy', [ref('knowledges', 'old')], '[[`.knowledges/old.md`]]'))
+    // 库/codebase -> ignored（warning）
+    write(root, 'nodes/ignored.md', asset('ignored', [], '[[`skills/`]] [[`codebases/repo/`]]'))
+    // 损坏的 flow.json（error）
+    write(root, 'workflows/broken/WORKFLOW.md', asset('broken', [], '# broken'))
+    write(root, 'workflows/broken/meta-data/flow.json', '{broken')
+
+    const report = buildDoctorReport(root)
+    expect(report.ok).toBe(false)
+    expect(report.exitCode).toBe(1)
+    expect(report.declaredMismatches.map((item) => item.from.name)).toContain('mismatch')
+    expect(report.flowErrors.map((item) => item.from.name)).toContain('broken')
+    expect(report.dangling.map((node) => `${node.kind}/${node.name}`)).toContain('knowledges/old')
+    expect(report.ambiguous.map((link) => link.raw)).toContain('same')
+    expect(report.malformed.length).toBeGreaterThan(0)
+    expect(report.legacyPrefixes.map((item) => item.prefix)).toContain('.knowledges/')
+    expect(report.ignored.map((link) => link.reason)).toEqual(expect.arrayContaining(['library', 'codebase']))
+    expect(report.summary.errors).toBeGreaterThanOrEqual(2)
+    expect(report.summary.warnings).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('validateReferenceArgs（create/update 入口）', () => {
+  it('未使用 --reference 时不扫描、不报错', () => {
+    const root = tmpRoot()
+    expect(() => validateReferenceArgs({ root, kind: 'nodes', name: 'n', content: '[[`nodes/missing.md`]]' })).not.toThrow()
+  })
+
+  it('使用 --reference 时与正文集合校验；失败为 UsageError（exit 2 语义）', () => {
+    const root = tmpRoot()
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base'))
+    const flagsMulti = { reference: ['skills:base'] }
+    expect(() => validateReferenceArgs({ root, kind: 'nodes', name: 'n', content: '[[`skills/base/SKILL.md`]]', flagsMulti })).not.toThrow()
+    expect(() => validateReferenceArgs({ root, kind: 'nodes', name: 'n', content: 'no links', flagsMulti })).toThrow(UsageError)
+  })
+
+  it('update --no-content 场景用 readContent 读当前正文', () => {
+    const root = tmpRoot()
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base'))
+    const flagsMulti = { reference: ['skills:base'] }
+    expect(() => validateReferenceArgs({
+      root,
+      kind: 'nodes',
+      name: 'n',
+      content: null,
+      readContent: () => '[[`skills/base/SKILL.md`]]',
+      flagsMulti,
+    })).not.toThrow()
+  })
+})

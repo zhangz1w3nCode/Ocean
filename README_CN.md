@@ -204,6 +204,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `knowledge` | 知识增删改查、检索、知识域管理 |
 | `task` | 任务增删改查、上下文、trace、检索 |
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
+| `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
 | `config` | 资产来源配置 |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
@@ -215,6 +216,22 @@ ocean workflow list --json
 ocean knowledge search "架构设计"
 ocean task read <任务名>
 ```
+
+### 引用图与 `--reference`
+
+`ocean reference` 始终读线上 `.ocean/`（磁盘当前内容），每次全量扫描、不缓存：
+
+```bash
+ocean reference in nodes/example             # 入向 / 反向边：哪些资产指向我
+ocean reference out nodes/example --json     # 出向 / 正向边：我指向哪些资产
+ocean reference impact skills/base --depth 2 # 传递反向闭包（只看设计文件）
+ocean reference graph --format mermaid       # json（默认）| dot | mermaid
+ocean reference doctor --json                # 有 error 级问题时 exit 1
+```
+
+`impact` 只扫描六类设计资产，不含工作流实例与运行期产物。未给 `--depth` 时读取 `.ocean/setting/general.json` 的 `reference.graphDepth`（默认 1）；非正整数 `--depth` 会带提示回落到该配置/默认深度。`graph --format json` 就是 core 的 `{ nodes, edges }`；`dot` / `mermaid` 只做格式转换。`graph --depth` 只做正整数字符串校验，当前输出始终是完整图（不过滤节点/边）。
+
+五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；CLI 不改写正文，因此落库的 `relation` 仍来自正文的 `|relation`。
 
 ## 网页端（个人本机使用）
 

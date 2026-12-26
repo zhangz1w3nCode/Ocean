@@ -204,6 +204,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `knowledge` | Knowledge CRUD, search, domain management |
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
+| `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -215,6 +216,22 @@ ocean workflow list --json
 ocean knowledge search "architecture"
 ocean task read <task-name>
 ```
+
+### Reference graph and `--reference`
+
+`ocean reference` always reads the live `.ocean/` on disk, rescans every call, and never caches:
+
+```bash
+ocean reference in nodes/example             # inbound / reverse: who points at this asset
+ocean reference out nodes/example --json     # outbound / forward: what this asset points at
+ocean reference impact skills/base --depth 2 # transitive reverse closure (design files only)
+ocean reference graph --format mermaid       # json (default) | dot | mermaid
+ocean reference doctor --json                # exit 1 when error-level issues exist
+```
+
+`impact` scans only the six design asset kinds, so workflow instances and run-time artifacts are excluded. Without `--depth` it reads `reference.graphDepth` from `.ocean/setting/general.json` (default 1); a non-positive or non-integer `--depth` falls back to that configured/default depth with a warning. `graph --format json` is exactly the core `{ nodes, edges }`; `dot` and `mermaid` only convert that same graph. `graph --depth` is validated as a positive integer but does not filter the current full-graph output.
+
+`create` / `update` for the five single-asset namespaces and `workflow save` accept a repeatable `--reference <kind>:<name>[:<label>]`. It is a validation flag: the `kind` + `name` set must exactly match the references parsed from the body `[[...]]` links. A body link missing from `--reference`, a target supplied by `--reference` that the body does not contain, or `--reference` on a body with no links is a usage error (exit 2) and writes nothing. `label` is excluded from set comparison; the CLI does not rewrite the body, so the persisted `relation` still comes from the body `|relation`.
 
 ## Web Mode (Personal, Local)
 
