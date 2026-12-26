@@ -20,7 +20,11 @@ export interface IgnoredReferenceLink {
   relation?: string
 }
 
-export type UnresolvedReferenceReason = 'ambiguous-bare-name' | 'unknown-bare-name' | 'invalid-path'
+export type UnresolvedReferenceReason =
+  | 'ambiguous-bare-name'
+  | 'unknown-bare-name'
+  | 'invalid-path'
+  | 'malformed-wikilink'
 
 export interface UnresolvedReferenceLink {
   raw: string
@@ -39,6 +43,7 @@ export interface ReferenceParseReport {
 export type ReferenceDiagnosticCode =
   | 'invalid-flow-json'
   | 'invalid-reference-field'
+  | 'malformed-wikilink'
 
 export interface ReferenceDiagnostic {
   code: ReferenceDiagnosticCode
@@ -221,7 +226,7 @@ function resolveBareName(rawName: string, options: ReferenceNameIndex): BareReso
   return { status: 'resolved', reference: { type: isSkill ? 'skills' : 'workflows', name } }
 }
 
-const WIKI_LINK_RE = /\[\[(?:`([^`\n]+)`|([^\]|\n]+?))(?:\|([^\]\n]*))?\]\]/g
+const WIKI_LINK_RE = /\[\[(?:`([^`\n]+)`|([^\]|\n]+?))(?:\|((?:[^\]\n]|\](?!\]))*))?\]\]/g
 
 // 围栏代码块中的 [[...]] 是示例/代码，不是正文引用。只剔除 fenced block；
 // 行内反引号必须保留，因为路径本身就写在 [[`path`]] 的反引号中。
@@ -248,9 +253,39 @@ function collectBodyReferences(body: string, options: ReferenceNameIndex): Refer
   WIKI_LINK_RE.lastIndex = 0
   let match: RegExpExecArray | null
   const searchable = stripFencedCode(body)
+  const coveredStarts = new Set<number>()
+
+  const addMalformed = (start: number, raw: string): void => {
+    coveredStarts.add(start)
+    report.unresolved.push({ raw: raw.trim(), reason: 'malformed-wikilink' })
+    report.diagnostics.push({
+      code: 'malformed-wikilink',
+      severity: 'warning',
+      message: `无法解析的 WikiLink，已进入 unresolved: ${raw.trim().slice(0, 120)}`,
+    })
+  }
+
   while ((match = WIKI_LINK_RE.exec(searchable)) !== null) {
+    coveredStarts.add(match.index)
     const raw = (match[1] ?? match[2] ?? '').trim()
     const relation = cleanRelation(match[3])
+
+    // relation 中出现连续 ]] 时，正则会先匹配一个较短的合法前缀；
+    // 若闭合后同一行、下一个 [[ 之前仍出现 ]]，把整段判为 malformed，禁止静默截断。
+    const nextOpen = searchable.indexOf('[[', match.index + match[0].length)
+    const lineEnd = searchable.indexOf('\n', match.index + match[0].length)
+    const boundary = Math.min(
+      nextOpen >= 0 ? nextOpen : Number.POSITIVE_INFINITY,
+      lineEnd >= 0 ? lineEnd : Number.POSITIVE_INFINITY,
+    )
+    const tail = searchable.slice(match.index + match[0].length, boundary)
+    const extraClose = tail.indexOf(']]')
+    if (extraClose >= 0) {
+      const end = match.index + match[0].length + extraClose + 2
+      addMalformed(match.index, searchable.slice(match.index, end))
+      continue
+    }
+
     // path 必须由反引号包住；无 backtick 的 [[...]] 只保留存量裸技能/流程名。
     const resolved = match[1] !== undefined ? resolveReferencePath(raw) : resolveBareName(raw, options)
     if (resolved.status === 'resolved') {
@@ -265,6 +300,19 @@ function collectBodyReferences(body: string, options: ReferenceNameIndex): Refer
         ...(resolved.candidates ? { candidates: resolved.candidates } : {}),
       })
     }
+  }
+
+  // 补偿扫描：凡是未被合法/已诊断匹配覆盖的 [[ 都进入 unresolved，避免整条引用静默消失。
+  const openRe = /\[\[/g
+  while ((match = openRe.exec(searchable)) !== null) {
+    if (coveredStarts.has(match.index)) continue
+    const nextOpen = searchable.indexOf('[[', match.index + 2)
+    const lineEnd = searchable.indexOf('\n', match.index + 2)
+    const boundary = Math.min(
+      nextOpen >= 0 ? nextOpen : Number.POSITIVE_INFINITY,
+      lineEnd >= 0 ? lineEnd : Number.POSITIVE_INFINITY,
+    )
+    addMalformed(match.index, searchable.slice(match.index, boundary))
   }
   return report
 }
