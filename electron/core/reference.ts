@@ -269,48 +269,6 @@ function collectBodyReferences(body: string, options: ReferenceNameIndex): Refer
   return report
 }
 
-function sectionBody(body: string, heading: string): string {
-  const lines = body.split(/\r?\n/)
-  const headingRe = new RegExp(`^##\\s+${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`)
-  const start = lines.findIndex((line) => headingRe.test(line))
-  if (start < 0) return ''
-  const out: string[] = []
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^##\s+/.test(lines[i])) break
-    out.push(lines[i])
-  }
-  return out.join('\n')
-}
-
-function tableCells(line: string): string[] {
-  const trimmed = line.trim()
-  if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) return []
-  return trimmed.slice(1, -1).split('|').map((cell) => cell.trim())
-}
-
-function collectWorkflowTableReferences(body: string): ReferenceParseReport {
-  const report: ReferenceParseReport = { references: [], ignored: [], unresolved: [], diagnostics: [] }
-  const section = sectionBody(body, '节点')
-  if (!section) return report
-  for (const line of section.split(/\r?\n/)) {
-    const cells = tableCells(line)
-    if (cells.length < 2) continue
-    if (cells[0] === '节点名称' || /^-+$/.test(cells[0])) continue
-    const code = /`([^`\n]+)`/g
-    let match: RegExpExecArray | null
-    while ((match = code.exec(cells[1])) !== null) {
-      const raw = match[1].trim()
-      // process 节点的执行内容常是普通文本；没有路径分隔符就不是资产路径，静默跳过。
-      if (!raw.includes('/')) continue
-      const resolved = resolveReferencePath(raw)
-      if (resolved.status === 'resolved') report.references.push(resolved.reference)
-      else if (resolved.status === 'ignored') report.ignored.push({ raw, reason: resolved.reason })
-      else report.unresolved.push({ raw, reason: resolved.reason })
-    }
-  }
-  return report
-}
-
 function collectFlowReferences(
   flowJson: string | null | undefined,
 ): ReferenceParseReport {
@@ -325,8 +283,11 @@ function collectFlowReferences(
       if (typeof raw !== 'string' || !raw.trim()) continue
       const value = raw.trim()
       const resolved = resolveReferencePath(value)
-      if (resolved.status === 'resolved') report.references.push(resolved.reference)
-      else if (resolved.status === 'ignored') report.ignored.push({ raw: value, reason: resolved.reason })
+      // 工作流只消费全局节点路径（nodes/<name>.md）；局部节点、流程文本和其它类型一律忽略。
+      if (resolved.status === 'resolved' && resolved.reference.type === 'nodes') {
+        report.references.push(resolved.reference)
+      } else if (resolved.status === 'ignored') report.ignored.push({ raw: value, reason: resolved.reason })
+      else if (resolved.status === 'resolved') report.ignored.push({ raw: value, reason: 'non-asset' })
       else report.unresolved.push({ raw: value, reason: resolved.reason })
     }
     return report
@@ -383,9 +344,8 @@ function dedupeUnresolved(links: readonly UnresolvedReferenceLink[]): Unresolved
  *
  * - 支持 [[`path`]] / [[`path`|relation]]；无 backtick 的 [[...]] 只接受存量裸技能/流程名；
  * - 裸名字按技能、工作流顺序解析；同名歧义与未知裸名字进入 unresolved，不写入 reference；
- * - workflows 额外读取 WORKFLOW.md 的节点表与 meta-data/flow.json 的 nodeRefPath；
- * - 局部节点（workflows/<name>/nodes/*.md）不是六类资产，不会产生引用；
- * - 局部节点（workflows/<name>/nodes/*.md）不是六类资产，不会产生引用。
+ * - workflows 额外读取 meta-data/flow.json 中 nodeRefPath 指向全局节点（nodes/<name>.md）的条目；
+ *   WORKFLOW.md 节点表、局部节点与流程文本不计入；
  */
 export function parseAssetReferencesDetailed(
   kind: AssetKind,
@@ -396,11 +356,10 @@ export function parseAssetReferencesDetailed(
   const body = splitFrontmatter(String(content ?? '')).body
   const report = collectBodyReferences(body, nameIndex)
   if (kind === 'workflows') {
-    const table = collectWorkflowTableReferences(body)
     const flow = collectFlowReferences(options.flowJson)
-    report.references.push(...table.references, ...flow.references)
-    report.ignored.push(...table.ignored, ...flow.ignored)
-    report.unresolved.push(...table.unresolved, ...flow.unresolved)
+    report.references.push(...flow.references)
+    report.ignored.push(...flow.ignored)
+    report.unresolved.push(...flow.unresolved)
     report.diagnostics.push(...flow.diagnostics)
   }
   return {
