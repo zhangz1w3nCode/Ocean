@@ -44,6 +44,48 @@ describe('reference hooks', () => {
     expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target, relation: 依赖 }]')
   })
 
+  it('saveAsset 的 relationOverrides 覆盖正文已有 relation', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n')
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[`nodes/target.md`|旧]]\n' }],
+      source: 'create',
+      relationOverrides: { 'nodes/target': '新' },
+    })
+    expect(res.success).toBe(true)
+    expect(read(root, 'nodes/source.md')).toContain('relation: 新')
+    expect(read(root, 'nodes/source.md')).not.toContain('relation: 旧')
+  })
+
+  it('saveAsset 的 relationOverrides 给正文无 label 的引用补上 relation', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n')
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[`nodes/target.md`]]\n' }],
+      source: 'create',
+      relationOverrides: { 'nodes/target': '新' },
+    })
+    expect(res.success).toBe(true)
+    expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target, relation: 新 }]')
+  })
+
+  it('不传 relationOverrides 时正文 relation 原样保留', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n')
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[`nodes/target.md`|旧]]\n' }],
+      source: 'create',
+    })
+    expect(res.success).toBe(true)
+    expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target, relation: 旧 }]')
+  })
+
   it('saveAsset 的 flow.json 解析失败返回结构化错误且不写盘', () => {
     const root = tmpRoot()
     const res = saveAsset(root, {
@@ -131,6 +173,25 @@ describe('reference hooks', () => {
     const entry = readEntry(root, 'nodes', 'source', res.timestamp!)!
     expect(entry.files[0].content).toContain('reference: [{ type: nodes, name: target }]')
     expect(fs.existsSync(oceanPath(root, 'nodes/source.md'))).toBe(false)
+  })
+
+  it('托管 saveAsset + approve 保留 relationOverrides 覆盖', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n')
+    expect(initReviewGit(root).success).toBe(true)
+    const res = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[`nodes/target.md`|旧]]\n' }],
+      source: 'create',
+      relationOverrides: { 'nodes/target': '新' },
+    })
+    expect(res.queued).toBe(true)
+    const entry = readEntry(root, 'nodes', 'source', res.timestamp!)!
+    expect(entry.files[0].content).toContain('relation: 新')
+    const approved = approveEntry(root, 'nodes', 'source', res.timestamp!)
+    expect(approved.success).toBe(true)
+    expect(read(root, 'nodes/source.md')).toContain('relation: 新')
   })
 
   it('approveEntry 在写盘前重解析快照，reference 被篡改时拒绝且不落线上', () => {

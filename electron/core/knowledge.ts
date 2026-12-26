@@ -4,6 +4,7 @@ import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { readAssetTextForUpdate } from './review-git'
 import { type FrontmatterPatchValue, patchFrontmatter, renderBodyBlock } from './frontmatter-patch'
+import type { ReferenceRelationOverrides } from './reference'
 
 const EXCLUDED_DIRS = new Set(['.git', '.svn', '.hg', '.DS_Store', 'node_modules'])
 
@@ -41,6 +42,7 @@ export function read(root: string, relPath: string): string {
 export function create(root: string, relPath: string, content: string, opts?: {
   summary?: string
   tags?: string[]
+  relationOverrides?: ReferenceRelationOverrides
 }): SaveAssetResult {
   const d = dir(root)
   const filePath = path.join(d, relPath.endsWith('.md') ? relPath : `${relPath}.md`)
@@ -61,12 +63,14 @@ export function create(root: string, relPath: string, content: string, opts?: {
     name: path.relative(d, filePath).replace(/\.md$/, ''),
     files: [{ relPath: path.relative(d, filePath).split(path.sep).join('/'), content: fm }],
     source: 'create',
+    relationOverrides: opts?.relationOverrides,
   }))
 }
 
 export function update(root: string, relPath: string, content: string, opts?: {
   summary?: string
   tags?: string[]
+  relationOverrides?: ReferenceRelationOverrides
 }): SaveAssetResult {
   const d = dir(root)
   const filePath = path.join(d, relPath.endsWith('.md') ? relPath : `${relPath}.md`)
@@ -96,6 +100,7 @@ export function update(root: string, relPath: string, content: string, opts?: {
     name: assetName,
     files: [{ relPath: assetRelPath, content: updated }],
     source: 'update',
+    relationOverrides: opts?.relationOverrides,
   }))
 }
 

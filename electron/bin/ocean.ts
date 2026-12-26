@@ -1360,14 +1360,15 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     case 'save': {
       const name = args.positional[0]
       if (!name) throw new UsageError('save 需要指定工作流名称：ocean workflow save <name>')
+      let relationOverrides: ReturnType<typeof validateReferenceArgs>
       if (args.flagsMulti.reference !== undefined) {
         // 与 save 相同口径的只读预览；没有草稿时交给 save 抛原有错误。
         const preview = wfGraph.referencePreview(root, name)
         if (preview) {
-          validateReferenceArgs({ root, kind: 'workflows', name, content: preview.content, flowJson: preview.flowJson, flagsMulti: args.flagsMulti })
+          relationOverrides = validateReferenceArgs({ root, kind: 'workflows', name, content: preview.content, flowJson: preview.flowJson, flagsMulti: args.flagsMulti })
         }
       }
-      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.save(root, name), 'saved')
+      printWriteResult(args.flags.json === true, 'workflows', name, wfGraph.save(root, name, { relationOverrides }), 'saved')
       break
     }
 
@@ -1527,20 +1528,20 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
     case 'create': {
       const name = args.positional[0]
       const content = readContent(args.flags)
-      validateReferenceArgs({ root, kind: 'nodes', name, content, flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'nodes', name, content, flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      const res = nodeCrud.create(root, name, content, { type, description })
+      const res = nodeCrud.create(root, name, content, { type, description, relationOverrides })
       printWriteResult(args.flags.json === true, 'nodes', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean node update')
-      validateReferenceArgs({ root, kind: 'nodes', name, content, readContent: () => nodeCrud.read(root, name), flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'nodes', name, content, readContent: () => nodeCrud.read(root, name), flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      const res = nodeCrud.update(root, name, content, { type, description })
+      const res = nodeCrud.update(root, name, content, { type, description, relationOverrides })
       printWriteResult(args.flags.json === true, 'nodes', name, res, 'updated')
       break
     }
@@ -1630,8 +1631,8 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         throw new UsageError('创建知识时 --tags <tag1,tag2> 为必填参数，不可为空')
       }
       const tags = tagsStr.split(',').map(t => t.trim())
-      validateReferenceArgs({ root, kind: 'knowledges', name: relPath, content, flagsMulti: args.flagsMulti })
-      const res = knowledgeCrud.create(root, relPath, content, { summary, tags })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'knowledges', name: relPath, content, flagsMulti: args.flagsMulti })
+      const res = knowledgeCrud.create(root, relPath, content, { summary, tags, relationOverrides })
       printWriteResult(args.flags.json === true, 'knowledges', relPath, res, 'created', 'path')
       break
     }
@@ -1666,8 +1667,8 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
           throw e
         }
       }
-      validateReferenceArgs({ root, kind: 'knowledges', name: relPath, content: body, flagsMulti: args.flagsMulti })
-      const res = knowledgeCrud.update(root, relPath, body, { summary, tags })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'knowledges', name: relPath, content: body, flagsMulti: args.flagsMulti })
+      const res = knowledgeCrud.update(root, relPath, body, { summary, tags, relationOverrides })
       printWriteResult(args.flags.json === true, 'knowledges', relPath, res, 'updated', 'path')
       break
     }
@@ -1790,20 +1791,20 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
     case 'create': {
       const name = args.positional[0]
       const content = readContent(args.flags)
-      validateReferenceArgs({ root, kind: 'resources', name, content, flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'resources', name, content, flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      const res = resourceCrud.create(root, name, content, { type, description })
+      const res = resourceCrud.create(root, name, content, { type, description, relationOverrides })
       printWriteResult(args.flags.json === true, 'resources', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean resource update')
-      validateReferenceArgs({ root, kind: 'resources', name, content, readContent: () => resourceCrud.read(root, name), flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'resources', name, content, readContent: () => resourceCrud.read(root, name), flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      const res = resourceCrud.update(root, name, content, { type, description })
+      const res = resourceCrud.update(root, name, content, { type, description, relationOverrides })
       printWriteResult(args.flags.json === true, 'resources', name, res, 'updated')
       break
     }
@@ -1906,7 +1907,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       assertCodexAgentFlags()
       const name = args.positional[0]
       const content = readContent(args.flags)
-      validateReferenceArgs({ root, kind: 'agents', name, content, flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'agents', name, content, flagsMulti: args.flagsMulti })
       const res = agentCrud.create(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
@@ -1915,6 +1916,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
         systemPromptMode: typeof args.flags['system-prompt-mode'] === 'string' ? args.flags['system-prompt-mode'] : undefined,
         inheritProjectContext: args.flags['inherit-project-context'] === true,
         inheritSkills: args.flags['inherit-skills'] === true,
+        relationOverrides,
       })
       printWriteResult(args.flags.json === true, 'agents', name, res, 'created')
       break
@@ -1923,7 +1925,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
       assertCodexAgentFlags()
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean agent update')
-      validateReferenceArgs({ root, kind: 'agents', name, content, readContent: () => agentCrud.read(root, name), flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'agents', name, content, readContent: () => agentCrud.read(root, name), flagsMulti: args.flagsMulti })
       const res = agentCrud.update(root, name, content, {
         description: typeof args.flags.description === 'string' ? args.flags.description : undefined,
         model: typeof args.flags.model === 'string' ? args.flags.model : undefined,
@@ -1932,6 +1934,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
         systemPromptMode: typeof args.flags['system-prompt-mode'] === 'string' ? args.flags['system-prompt-mode'] : undefined,
         inheritProjectContext: args.flags['inherit-project-context'] === true ? true : undefined,
         inheritSkills: args.flags['inherit-skills'] === true ? true : undefined,
+        relationOverrides,
       })
       printWriteResult(args.flags.json === true, 'agents', name, res, 'updated')
       break
@@ -1971,18 +1974,18 @@ function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
     case 'create': {
       const name = args.positional[0]
       const content = readContent(args.flags)
-      validateReferenceArgs({ root, kind: 'skills', name, content, flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'skills', name, content, flagsMulti: args.flagsMulti })
       const description = args.flags.description as string
-      const res = skillCrud.create(root, name, content, description)
+      const res = skillCrud.create(root, name, content, description, { relationOverrides })
       printWriteResult(args.flags.json === true, 'skills', name, res, 'created')
       break
     }
     case 'update': {
       const name = args.positional[0]
       const content = readUpdateContent(args.flags, 'ocean skill update')
-      validateReferenceArgs({ root, kind: 'skills', name, content, readContent: () => skillCrud.read(root, name), flagsMulti: args.flagsMulti })
+      const relationOverrides = validateReferenceArgs({ root, kind: 'skills', name, content, readContent: () => skillCrud.read(root, name), flagsMulti: args.flagsMulti })
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
-      const res = skillCrud.update(root, name, content, { description })
+      const res = skillCrud.update(root, name, content, { description, relationOverrides })
       printWriteResult(args.flags.json === true, 'skills', name, res, 'updated')
       break
     }
