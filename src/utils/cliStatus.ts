@@ -42,6 +42,48 @@ export function getCliStatusText(status: CliCheckResult | null | undefined): str
 }
 
 export function canInstallCli(status: CliCheckResult | null | undefined): boolean {
-  // 已安装且命令可执行时，重装无法修复 PATH 可见性，不再提供误导性的重装入口。
-  return !status?.installed || !status?.working
+  // 未安装 → 需要「安装 CLI」。
+  if (!status?.installed) return true
+  // 探测超时属于 unknown，尚未确认坏掉：不给「重新安装 CLI」，避免误导用户重装修一个可能只是超时的 CLI。
+  if (status.workingState === 'unknown') return false
+  // 已安装且命令可执行时，重装无法修复 PATH 可见性，也不再提供误导性的重装入口。
+  return !status.working
+}
+
+export type CliToastType = 'success' | 'error' | 'warning' | 'info'
+export interface CliToast {
+  text: string
+  type: CliToastType
+}
+
+/** 刷新/检测后的 CLI toast 文案（纯函数，便于单测断言三态语义）。 */
+export function getCliCheckToast(status: CliCheckResult | null | undefined): CliToast {
+  if (isCliUsable(status)) return { text: 'CLI 已安装且可用', type: 'success' }
+  // unknown（探测超时）：中性提示，绝不出现「无法正常运行」这类确定失败措辞。
+  if (status?.installed && status.workingState === 'unknown') {
+    return { text: 'CLI 状态未知：探测超时，可稍后刷新', type: 'info' }
+  }
+  if (status?.installed && !status.working) {
+    return { text: 'CLI 已安装但无法正常运行', type: 'warning' }
+  }
+  if (status?.installed) return { text: getCliStatusText(status), type: 'warning' }
+  return { text: 'CLI 未安装', type: 'info' }
+}
+
+/** 安装完成后再检测得到的 CLI toast 文案（纯函数，unknown 同样给中性提示）。 */
+export function getCliInstallToast(
+  status: CliCheckResult | null | undefined,
+  fallbackTarget: string,
+): CliToast {
+  if (isCliUsable(status)) {
+    const hint = getCliPathHint(status)
+    return { text: hint ? `CLI 安装成功。${hint}` : 'CLI 安装成功，已可用', type: 'success' }
+  }
+  if (status?.installed && status.workingState === 'unknown') {
+    return { text: 'CLI 状态未知：探测超时，可稍后刷新', type: 'info' }
+  }
+  if (status?.installed && !status.working) {
+    return { text: 'CLI 已安装，但无法正常运行', type: 'warning' }
+  }
+  return { text: `CLI 已安装到 ${fallbackTarget}，但暂时无法确认可用性`, type: 'warning' }
 }

@@ -6,7 +6,7 @@ import { Switch } from '../ui/Switch'
 import { useToastStore } from '../../stores/toastStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { SKILL_CONTENT, SKILL_NAME } from '../../utils/oceanCliSkillContent'
-import { canInstallCli, getCliPathHint, getCliStatusText, isCliUsable, type CliCheckResult } from '../../utils/cliStatus'
+import { canInstallCli, getCliCheckToast, getCliInstallToast, getCliPathHint, getCliStatusText, isCliUsable, type CliCheckResult } from '../../utils/cliStatus'
 
 export const GeneralSettings: FC = () => {
   const { addToast } = useToastStore()
@@ -76,15 +76,8 @@ export const GeneralSettings: FC = () => {
       const result = await window.electronAPI?.checkCliInstalled()
       setCliStatus(result ?? null)
       if (showToast) {
-        if (isCliUsable(result)) {
-          addToast('CLI 已安装且可用', 'success')
-        } else if (result?.installed && !result?.working) {
-          addToast('CLI 已安装但无法正常运行', 'warning')
-        } else if (result?.installed) {
-          addToast(getCliStatusText(result), 'warning')
-        } else {
-          addToast('CLI 未安装', 'info')
-        }
+        const toast = getCliCheckToast(result)
+        addToast(toast.text, toast.type)
       }
       return result ?? null
     } catch {
@@ -102,15 +95,9 @@ export const GeneralSettings: FC = () => {
       const result = await window.electronAPI?.installCli()
       if (result?.success) {
         const status = await checkCli()
-        if (isCliUsable(status)) {
-          const hint = getCliPathHint(status)
-          addToast(hint ? `CLI 安装成功。${hint}` : 'CLI 安装成功，已可用', 'success')
-        } else if (status?.installed && !status.working) {
-          addToast('CLI 已安装，但无法正常运行', 'warning')
-        } else {
-          const target = status?.commandPath || result?.path || '目标目录'
-          addToast(`CLI 已安装到 ${target}，但暂时无法确认可用性`, 'warning')
-        }
+        const target = status?.commandPath || result?.path || '目标目录'
+        const toast = getCliInstallToast(status, target)
+        addToast(toast.text, toast.type)
       } else {
         addToast(`安装失败: ${result?.error || '未知错误'}`, 'error')
       }

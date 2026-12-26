@@ -674,3 +674,81 @@ describe('PR #142 第四轮复核回归', () => {
     expect(src).not.toMatch(/\bspawnSync\b/)
   })
 })
+
+// 第五轮 E2E 复验回归：坏候选（0644 不可执行）必须算「已安装」，unknown 态不得给重装入口。
+describe('PR #142 第五轮 E2E 复验回归', () => {
+  const writeNonExecutable = (filePath: string, content: string) => {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true })
+    fs.writeFileSync(filePath, content)
+    fs.chmodSync(filePath, 0o644)
+  }
+
+  it('P1 候选是 0644 不可执行旧 wrapper -> installed=true working=false workingState=failed commandPath=该文件', async () => {
+    const p = path.join(mkTmp('ocean-cliprobe-nonexec-'), 'ocean')
+    // 复刻 E2E：把 /opt/homebrew/bin/ocean 换成 0644 不可执行的旧 wrapper
+    writeNonExecutable(p, '#!/bin/sh\nexec "/Applications/Ocean.app/Contents/Resources/cli/bin/ocean.js" "$@"\n')
+    // 前置断言：确认该文件确实不可执行，避免环境差异造成假阳性
+    expect(() => fs.accessSync(p, fs.constants.X_OK)).toThrow()
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [p],
+    })
+
+    expect(st).toMatchObject({
+      installed: true,
+      working: false,
+      workingState: 'failed',
+      commandPath: p,
+    })
+    // 不可执行 -> spawn-error（EACCES）应归为 failed，而非 unknown
+    expect(st.error).toBe('spawn-error')
+    expect(isCliUsable(st)).toBe(false)
+    // 坏文件要给出修复入口：可「重新安装」，状态文案提示无法正常运行
+    expect(canInstallCli(st)).toBe(true)
+    expect(getCliStatusText(st)).toContain('无法正常运行')
+  })
+
+  it('P1 候选首位 0644 不可执行、次位可执行 -> 仍选定首位（不回退）并判 failed', async () => {
+    const bad = path.join(mkTmp('ocean-cliprobe-nonexec-first-'), 'ocean')
+    const good = path.join(mkTmp('ocean-cliprobe-nonexec-second-'), 'ocean')
+    writeNonExecutable(bad, '#!/bin/sh\nexit 1\n')
+    writeExecutable(good, VERSION_JSON_BIN)
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [bad, good],
+    })
+
+    // 选定即唯一、失败不回退：仍锁定首位坏文件
+    expect(st).toMatchObject({
+      installed: true,
+      working: false,
+      workingState: 'failed',
+      commandPath: bad,
+    })
+    expect(canInstallCli(st)).toBe(true)
+  })
+
+  it('P3 unknown（真实探测超时）：canInstallCli=false（不给重装按钮），状态文案不含「重新安装」', async () => {
+    const hang = path.join(mkTmp('ocean-cliprobe-unknown-ui-'), 'ocean')
+    writeExecutable(hang, '#!/bin/sh\nsleep 62\n')
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      usePathLookup: false,
+      candidatePaths: [hang],
+      timeoutMs: 300,
+    })
+
+    // 真实探测超时 -> unknown（与 P2-2 同一语义）
+    expect(st).toMatchObject({ installed: true, working: false, workingState: 'unknown' })
+    // UI：unknown 不给「重新安装 CLI」按钮
+    expect(canInstallCli(st)).toBe(false)
+    // 主状态文案中性，不出现「重新安装」
+    expect(getCliStatusText(st)).not.toContain('重新安装')
+    expect(getCliStatusText(st)).not.toContain('无法正常运行')
+  })
+})

@@ -23,7 +23,8 @@ function defaultInstallDirs(homeDir) {
 }
 
 // 候选探测顺序（candidatePaths 默认值）：与安装顺序一致，/usr/local/bin → /opt/homebrew/bin → ~/.ocean/bin。
-// 仅在登录 shell 与 App PATH 都解析不到时使用，取「第一个存在且可执行」的候选。
+// 仅在登录 shell 与 App PATH 都解析不到时使用，取「第一个存在的普通文件」的候选；
+// 是否可执行不在这里过滤，交给后续 --version 探测判定（坏文件也算已安装，失败时提示重新安装）。
 function defaultProbePaths(homeDir) {
   return [path.join('/usr/local/bin', BIN_NAME), path.join('/opt/homebrew/bin', BIN_NAME), path.join(homeBinDir(homeDir), BIN_NAME)]
 }
@@ -150,6 +151,17 @@ function isExecutableFile(filePath) {
   }
 }
 
+// 判断路径是否为「存在的普通文件」（跟随软链）。用于「安装点是否存在」的判定：
+// 文件在那儿就算已安装候选，是否可执行交给后续 --version 探测。这样 0644 / 不可执行的
+// 坏 wrapper 不会被整条忽略，而是被选定后探测为 failed，UI 才能提示重新安装。
+function isRegularFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile()
+  } catch {
+    return false
+  }
+}
+
 // 按 PATH 顺序解析命令，语义与 `command -v` 一致；pathEnv 仅供测试注入临时 PATH。
 function findCommandOnPath(name, pathEnv) {
   const entries = resolvePathEnv(pathEnv).split(path.delimiter)
@@ -165,8 +177,8 @@ function findCommandOnPath(name, pathEnv) {
 // 它绝不参与 cliUsable 判定，也绝不因为 alias/function/builtin/超时把 working 置 false。
 const DEFAULT_SHELL_TIMEOUT_MS = 2000
 
-// 校验 `command -v` 的最后一行：必须是绝对路径，且文件存在、可执行。
-// alias/function/builtin/非路径输出一律返回 unknown，绝不当作有效路径。
+// 校验 `command -v` 的最后一行：必须是绝对路径，且文件存在、是普通文件。
+// 不要求可执行（可执行性交由统一探测判定）；alias/function/builtin/非路径输出一律返回 unknown。
 function classifyShellOutput(stdout) {
   const lines = String(stdout || '')
     .split(/\r?\n/)
@@ -181,8 +193,8 @@ function classifyShellOutput(stdout) {
   } catch {
     return { state: 'unknown', path: null, reason: 'not-found', raw: last }
   }
-  if (!st.isFile() || !isExecutableFile(last)) {
-    return { state: 'unknown', path: null, reason: 'not-executable', raw: last }
+  if (!st.isFile()) {
+    return { state: 'unknown', path: null, reason: 'not-regular-file', raw: last }
   }
   return { state: 'found', path: last, reason: null }
 }
@@ -195,7 +207,8 @@ const DEFAULT_PROBE_TIMEOUT_MS = 2000
 //   { status: 'ok' | 'exit' | 'unknown', reason, code, signal, stdout, stderr, error }
 //   - ok      ：子进程 exit 0
 //   - exit    ：子进程正常结束但退出码非 0（确定失败）
-//   - unknown ：超时（timeout）或无法启动（spawn-error）——属于「无法判定」
+//   - unknown ：超时（timeout）或无法启动（spawn-error）；spawn-error 会带 node 的 err.code，
+//               供上层区分「执行被拒（EACCES/ENOEXEC/EPERM -> 确定失败）」与「资源瞬时错误（无法判定）」
 function runProbeCommand(file, args, options = {}) {
   const budgetMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : DEFAULT_PROBE_TIMEOUT_MS
   const captureStderr = options.captureStderr !== false
@@ -224,7 +237,7 @@ function runProbeCommand(file, args, options = {}) {
         detached: true, // 独立进程组，超时可整组 SIGKILL，避免 wrapper 子进程残留
       })
     } catch (e) {
-      finish({ status: 'unknown', reason: 'spawn-error', code: null, signal: null, stdout: '', stderr: '', error: (e && e.message) || String(e) })
+      finish({ status: 'unknown', reason: 'spawn-error', code: (e && e.code) || null, signal: null, stdout: '', stderr: '', error: (e && e.message) || String(e) })
       return
     }
     let stdout = ''
@@ -237,7 +250,7 @@ function runProbeCommand(file, args, options = {}) {
       child.stderr.setEncoding('utf-8')
       child.stderr.on('data', (chunk) => { stderr += chunk })
     }
-    child.on('error', (e) => finish({ status: 'unknown', reason: 'spawn-error', code: null, signal: null, stdout, stderr, error: (e && e.message) || String(e) }))
+    child.on('error', (e) => finish({ status: 'unknown', reason: 'spawn-error', code: (e && e.code) || null, signal: null, stdout, stderr, error: (e && e.message) || String(e) }))
     child.on('close', (code, signal) => finish({ status: code === 0 ? 'ok' : 'exit', reason: null, code, signal, stdout, stderr }))
   })
 }
@@ -298,13 +311,17 @@ function restoreCliOnAppPath(options = {}) {
 // 异步探测单个已解析路径：`--version --json`，复用统一原语（2s 硬超时 + 进程组 SIGKILL）。
 // 返回 { working, version, error, state }：
 //   state='ok'      ：--version --json 成功且含 version 字段（working=true）
-//   state='failed'  ：进程正常结束但退出码非 0 / 输出非法 JSON（确定失败，working=false）
-//   state='unknown' ：超时或无法启动（无法判定，working=false，但不当成确定失败）
+//   state='failed'  ：进程正常结束但退出码非 0 / 输出非法 JSON / 无法启动（spawn-error，如不可执行）——确定失败
+//   state='unknown' ：仅超时（无法判定，working=false，但不当成确定失败）
 async function probeCli(commandPath, timeoutMs) {
   const budgetMs = typeof timeoutMs === 'number' ? timeoutMs : DEFAULT_PROBE_TIMEOUT_MS
   const r = await runProbeCommand(commandPath, ['--version', '--json'], { timeoutMs: budgetMs, captureStderr: true })
   if (r.status === 'unknown') {
-    return { working: false, version: null, error: r.reason || 'unknown', state: 'unknown' }
+    // 执行被拒导致无法启动（EACCES/ENOEXEC/EPERM，如 0644 不可执行触发 EACCES）说明该文件确实跑不起来
+    // -> failed，UI 提示「无法正常运行，请重新安装」。超时、EAGAIN/EMFILE 等无法判定/瞬时错误 -> unknown。
+    const execDenied = r.reason === 'spawn-error' && (r.code === 'EACCES' || r.code === 'ENOEXEC' || r.code === 'EPERM')
+    const state = execDenied ? 'failed' : 'unknown'
+    return { working: false, version: null, error: r.reason || 'unknown', state }
   }
   if (r.status === 'exit') {
     const stderr = String(r.stderr || '').trim()
@@ -463,10 +480,11 @@ function installCli(options = {}) {
 /**
  * 探测 CLI 是否已安装且可运行。
  * 「解析」与「探测」严格分离，各只做一件事：
- *   1) 解析：只解析出一个路径，优先级 = 登录 shell(强校验) > App PATH(command -v) > 候选里第一个存在且可执行。
+ *   1) 解析：只解析出一个路径，优先级 = 登录 shell(强校验) > App PATH(command -v) > 候选里第一个存在的普通文件。
  *   2) 探测：一旦选定路径，只对该路径执行 `--version --json`；失败即 working=false，绝不再用其它候选救回。
  * UI 语义：installed = 解析到了路径（与探测成败无关）；working = 该路径 --version --json 成功；
- *   workingState='unknown'（超时/无法判定）不当作确定失败，不影响可用性显示（仍显示为已安装）。
+ *   workingState='failed'（含不可执行导致的 spawn-error）视为「已安装但无法运行」，提示重新安装；
+ *   workingState='unknown'（仅探测超时）不当作确定失败，显示为中性的「状态未知」。
  * 探测与登录 shell 探测共用同一套异步 + 2s 硬超时 + 进程组 SIGKILL 原语，绝不阻塞事件循环。
  * @param {object} options
  * @param {string} [options.homeDir]
@@ -502,7 +520,7 @@ async function checkCliInstalled(options = {}) {
   }
   const shellFound = shell.state === 'found' && !!shell.path
 
-  // 步骤 2：统一解析出唯一路径。优先级 shell > App PATH > 候选（第一个存在且可执行）。
+  // 步骤 2：统一解析出唯一路径。优先级 shell > App PATH > 候选（第一个存在的普通文件）。
   const appCommandPath = usePathLookup ? findCommandOnPath(BIN_NAME, pathEnv) : null
   const appPath = !!appCommandPath
   let commandPath = null
@@ -514,7 +532,7 @@ async function checkCliInstalled(options = {}) {
     for (const candidate of candidates) {
       if (!candidate) continue
       const abs = path.resolve(candidate)
-      if (fs.existsSync(abs) && isExecutableFile(abs)) {
+      if (isRegularFile(abs)) {
         commandPath = abs
         break
       }
