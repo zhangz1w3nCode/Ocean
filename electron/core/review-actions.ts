@@ -85,6 +85,40 @@ export interface ReviewDetailFile {
   binary?: boolean
 }
 
+interface AtomicWriteOps {
+  writeFileSync: (file: string, data: string, encoding: 'utf-8') => void
+  renameSync: (oldPath: string, newPath: string) => void
+  existsSync: (file: string) => boolean
+  unlinkSync: (file: string) => void
+}
+
+const DEFAULT_ATOMIC_WRITE_OPS: AtomicWriteOps = {
+  writeFileSync: (file, data, encoding) => fs.writeFileSync(file, data, encoding),
+  renameSync: (oldPath, newPath) => fs.renameSync(oldPath, newPath),
+  existsSync: (file) => fs.existsSync(file),
+  unlinkSync: (file) => fs.unlinkSync(file),
+}
+
+/** 同目录 tmp + rename；测试可注入 rename 失败，原目标文件始终保持完整。 */
+export function atomicWriteTextFileSync(
+  target: string,
+  content: string,
+  ops: AtomicWriteOps = DEFAULT_ATOMIC_WRITE_OPS,
+): void {
+  const tmpPath = `${target}.${process.pid}.${Date.now()}.tmp`
+  try {
+    ops.writeFileSync(tmpPath, content, 'utf-8')
+    ops.renameSync(tmpPath, target)
+  } catch (e) {
+    try {
+      if (ops.existsSync(tmpPath)) ops.unlinkSync(tmpPath)
+    } catch {
+      // 清理失败不覆盖原始写入错误
+    }
+    throw e
+  }
+}
+
 function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string {
   return `chore(${kind}): ${name} ${ts}`
 }
@@ -252,12 +286,12 @@ export function approveEntry(
       if (!generatedPrimary) {
         return { success: false, error: 'reference 自动生成后找不到待审快照主 Markdown' }
       }
+      const queuePath = path.join(
+        reviewQueueEntryDir(root, kind, norm, ts),
+        ...generatedPrimary.relPath.split('/'),
+      )
       try {
-        const queuePath = path.join(
-          reviewQueueEntryDir(root, kind, norm, ts),
-          ...generatedPrimary.relPath.split('/'),
-        )
-        fs.writeFileSync(queuePath, generatedPrimary.content, 'utf-8')
+        atomicWriteTextFileSync(queuePath, generatedPrimary.content)
       } catch (e: any) {
         return { success: false, error: `写回待审快照 reference 失败: ${e?.message ?? String(e)}` }
       }

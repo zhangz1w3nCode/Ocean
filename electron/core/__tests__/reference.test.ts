@@ -190,6 +190,38 @@ describe('reference parser', () => {
     expect(parsed[0].relation).toBe('任意 标签, 不推断')
   })
 
+  it('relation 可以包含单个 ]', () => {
+    const report = parseAssetReferencesDetailed('nodes', '[[`nodes/a.md`|依赖]强]]')
+    expect(refs(report.references)).toEqual([
+      { type: 'nodes', name: 'a', relation: '依赖]强' },
+    ])
+    expect(report.unresolved).toEqual([])
+  })
+
+  it('relation 含连续 ]] 时进入 unresolved 和 diagnostics，不静默截断', () => {
+    const content = '[[`nodes/a.md`|依赖]]强]]'
+    const report = parseAssetReferencesDetailed('nodes', content)
+    expect(report.references).toEqual([])
+    expect(report.unresolved).toEqual([
+      { raw: content, reason: 'malformed-wikilink' },
+    ])
+    expect(report.diagnostics).toContainEqual(expect.objectContaining({
+      code: 'malformed-wikilink',
+      severity: 'warning',
+    }))
+    const starts = (content.match(/\[\[/g) || []).length
+    expect(report.references.length + report.ignored.length + report.unresolved.length).toBe(starts)
+  })
+
+  it('未闭合的 [[ 由补偿扫描进入 unresolved', () => {
+    const content = '[[`nodes/a.md`]] 后文 [[`nodes/b.md`'
+    const report = parseAssetReferencesDetailed('nodes', content)
+    expect(refs(report.references)).toEqual([{ type: 'nodes', name: 'a' }])
+    expect(report.unresolved).toEqual([
+      { raw: '[[`nodes/b.md`', reason: 'malformed-wikilink' },
+    ])
+  })
+
   it('同名歧义候选顺序保持技能、工作流', () => {
     const report = parseAssetReferencesDetailed('nodes', '[[same]]', {
       skills: ['same'],

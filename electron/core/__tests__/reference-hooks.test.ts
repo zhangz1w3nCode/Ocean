@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { saveAsset } from '../asset-write'
-import { approveEntry } from '../review-actions'
+import { approveEntry, atomicWriteTextFileSync } from '../review-actions'
 import { initReviewGit, readReviewConfig, runGit, writeReviewConfig } from '../review-git'
 import { listQueue, readEntry } from '../review-queue'
 import { applyAssetSync } from '../review-sync'
@@ -173,6 +173,27 @@ describe('reference hooks', () => {
     const approved = approveEntry(root, 'nodes', 'source', saved.timestamp!)
     expect(approved.success).toBe(true)
     expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target }]')
+  })
+
+  it('queue 回填使用同目录 tmp+rename，rename 失败时原目标保持完整', () => {
+    const root = tmpRoot()
+    const target = path.join(root, 'queue-primary.md')
+    fs.writeFileSync(target, 'original', 'utf-8')
+
+    expect(() => atomicWriteTextFileSync(target, 'new', {
+      writeFileSync: (file, data, encoding) => fs.writeFileSync(file, data, encoding),
+      renameSync: () => { throw new Error('rename failed') },
+      existsSync: (file) => fs.existsSync(file),
+      unlinkSync: (file) => fs.unlinkSync(file),
+    })).toThrow('rename failed')
+    expect(fs.readFileSync(target, 'utf-8')).toBe('original')
+    expect(fs.readdirSync(root).some((name) => name.endsWith('.tmp'))).toBe(false)
+
+    atomicWriteTextFileSync(target, 'replacement')
+    expect(fs.readFileSync(target, 'utf-8')).toBe('replacement')
+
+    const source = fs.readFileSync(path.resolve(__dirname, '../review-actions.ts'), 'utf-8')
+    expect(source).toContain('atomicWriteTextFileSync(queuePath, generatedPrimary.content)')
   })
 
   it('旧工作流快照缺 reference 时按 flow.json nodeRefPath 生成后通过', () => {
