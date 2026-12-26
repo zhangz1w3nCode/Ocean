@@ -140,21 +140,69 @@ function resolvePathEnv(pathEnv) {
   return process.env.PATH || ''
 }
 
-// 用与用户命令解析一致的方式定位 `ocean`；pathEnv 仅供测试注入临时 PATH。
-function findCommandOnPath(name, pathEnv) {
+function isExecutableFile(filePath) {
   try {
-    const env = { ...process.env, PATH: resolvePathEnv(pathEnv) }
-    const out = child_process.execSync(`command -v ${name}`, {
-      encoding: 'utf-8',
-      env,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    if (!out) return null
-    const first = out.split(/\r?\n/)[0].trim()
-    return first ? path.resolve(first) : null
+    fs.accessSync(filePath, fs.constants.X_OK)
+    return true
   } catch {
-    return null
+    return false
   }
+}
+
+// 按 PATH 顺序解析命令，语义与 `command -v` 一致；pathEnv 仅供测试注入临时 PATH。
+function findCommandOnPath(name, pathEnv) {
+  const entries = resolvePathEnv(pathEnv).split(path.delimiter)
+  for (const entry of entries) {
+    const dir = entry || '.'
+    const candidate = path.resolve(dir, name)
+    if (isExecutableFile(candidate)) return candidate
+  }
+  return null
+}
+
+// 登录 shell 的 PATH 与 launchd 启动的 Electron 进程不同。先走 -ilc（加载用户配置），
+// 失败或无输出时再退到 -lc；两次都拿不到非空命令路径才算不可见。
+function findCommandInLoginShell(name, shellExecutable, timeoutMs) {
+  const shell = shellExecutable || process.env.SHELL || '/bin/zsh'
+  for (const mode of ['-ilc', '-lc']) {
+    try {
+      const result = child_process.spawnSync(shell, [mode, `command -v ${name}`], {
+        encoding: 'utf-8',
+        timeout: timeoutMs,
+        env: process.env,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      if (result.error || result.status !== 0) continue
+      const lines = String(result.stdout || '').trim().split(/\r?\n/).filter(Boolean)
+      const found = lines.length > 0 ? lines[lines.length - 1].trim() : ''
+      if (found) return path.resolve(found)
+    } catch {
+      // 继续尝试下一种登录 shell 参数
+    }
+  }
+  return null
+}
+
+// 将目录前置到 PATH；重复调用保持幂等，不会制造重复项。
+function prependPathDir(dir, currentPath = process.env.PATH || '') {
+  const abs = path.resolve(dir)
+  const rest = String(currentPath || '')
+    .split(path.delimiter)
+    .filter((entry) => entry && path.resolve(entry) !== abs)
+  return [abs, ...rest].join(path.delimiter)
+}
+
+// App 启动时恢复安装目录注入，保证后续 bashTool 子进程能直接解析 ocean。
+function restoreCliOnAppPath(options = {}) {
+  const homeDir = options.homeDir || os.homedir()
+  const pathEnv = resolvePathEnv(options.pathEnv)
+  const candidates = options.candidatePaths || defaultProbePaths(homeDir)
+  const visible = findCommandOnPath(BIN_NAME, pathEnv)
+  const installed = visible || candidates.map((p) => path.resolve(p)).find(isExecutableFile)
+  if (!installed) return null
+  const dir = path.dirname(installed)
+  process.env.PATH = prependPathDir(dir, pathEnv)
+  return { path: installed, dir }
 }
 
 function probeCli(commandPath, timeoutMs) {
@@ -302,13 +350,15 @@ function installCli(options = {}) {
     }
   }
 
-  const visibleCommand = findCommandOnPath(BIN_NAME, pathEnv)
-  const onPath = !!visibleCommand && path.resolve(visibleCommand) === path.resolve(installed.path)
+  // 安装完成后立刻把安装目录前置到 App 自身的 PATH。bashTool 通过 exec 起的子进程
+  // 继承 process.env，因此无需另行改 shell rc 也能解析到 ocean。
+  process.env.PATH = prependPathDir(installed.dir)
+  const appPath = !!findCommandOnPath(BIN_NAME, process.env.PATH)
 
   return {
     success: true,
     ...installed,
-    onPath,
+    appPath,
     cleaned,
     skipped,
   }
@@ -316,14 +366,16 @@ function installCli(options = {}) {
 
 /**
  * 探测 CLI 是否已安装且可运行。
- * 契约：优先以 `command -v ocean` 实际命中的命令为准；命中的命令执行失败时直接返回
- * working=false，不再回退扫描其它候选。只有 PATH 上找不到时才扫描已知安装位置，
- * 此时 onPath=false。判定仍用 `--version --json`，5 秒超时。
+ * 契约：分别记录用户登录 shell（shellPath）和当前 App 进程（appPath）能否解析 ocean。
+ * 登录 shell 优先使用 `$SHELL -ilc 'command -v ocean'`，失败再试 `-lc`。任一可见命令
+ * 执行失败时 working=false；两者都找不到时才扫描已知安装位置，working 仍按真实执行结果判定。
+ * 判定使用 `--version --json`，5 秒超时。
  * @param {object} options
  * @param {string} [options.homeDir]
  * @param {string[]} [options.candidatePaths] 覆盖探测路径（测试用）
  * @param {boolean} [options.usePathLookup] 是否先走 `command -v ocean`（默认 true）
  * @param {string} [options.pathEnv] 解析 PATH 的字符串（测试用）
+ * @param {string} [options.shellExecutable] 登录 shell 路径（测试用）
  * @param {string|null} [options.appVersion] 当前 app 版本，用于设置页提示更新
  * @param {number} [options.timeoutMs] 默认 5000
  */
@@ -334,27 +386,32 @@ function checkCliInstalled(options = {}) {
   const pathEnv = resolvePathEnv(options.pathEnv)
   const appVersion = options.appVersion || null
   const candidates = options.candidatePaths || defaultProbePaths(homeDir)
+  const shellCommandPath = usePathLookup
+    ? findCommandInLoginShell(BIN_NAME, options.shellExecutable, timeoutMs)
+    : null
+  const appCommandPath = usePathLookup ? findCommandOnPath(BIN_NAME, pathEnv) : null
+  const shellPath = !!shellCommandPath
+  const appPath = !!appCommandPath
 
-  // PATH 实际命中的命令就是用户 shell 会执行的 ocean：成功/失败均以它为准。
-  if (usePathLookup) {
-    const found = findCommandOnPath(BIN_NAME, pathEnv)
-    if (found) {
-      const probe = probeCli(found, timeoutMs)
-      return {
-        installed: true,
-        working: probe.working,
-        version: probe.version,
-        cliVersion: probe.version,
-        appVersion,
-        commandPath: found,
-        wrapperPath: found,
-        onPath: true,
-        error: probe.error,
-      }
+  // 登录 shell 是用户终端实际执行 ocean 的环境，优先探测它；未命中时再看 App PATH。
+  const visibleCommand = shellCommandPath || appCommandPath
+  if (visibleCommand) {
+    const probe = probeCli(visibleCommand, timeoutMs)
+    return {
+      installed: true,
+      working: probe.working,
+      version: probe.version,
+      cliVersion: probe.version,
+      appVersion,
+      commandPath: visibleCommand,
+      wrapperPath: visibleCommand,
+      shellPath,
+      appPath,
+      error: probe.error,
     }
   }
 
-  // PATH 上没有 ocean：回退扫描已知安装点，但明确标记 onPath=false。
+  // 两个运行环境都找不到 ocean：回退扫描已知安装点；探测结果不因 PATH 不可见而伪造。
   const ordered = []
   const seen = new Set()
   const push = (p) => {
@@ -381,7 +438,8 @@ function checkCliInstalled(options = {}) {
         appVersion,
         commandPath,
         wrapperPath: commandPath,
-        onPath: false,
+        shellPath,
+        appPath,
         error: null,
       }
     }
@@ -396,7 +454,8 @@ function checkCliInstalled(options = {}) {
     appVersion,
     commandPath: firstExisting,
     wrapperPath: firstExisting,
-    onPath: false,
+    shellPath,
+    appPath,
     error: firstExisting ? lastError : null,
   }
 }
@@ -408,6 +467,10 @@ module.exports = {
   defaultProbePaths,
   classifyExistingFile,
   isLegacyOceanWrapper,
+  findCommandOnPath,
+  findCommandInLoginShell,
+  prependPathDir,
+  restoreCliOnAppPath,
   installCli,
   checkCliInstalled,
 }

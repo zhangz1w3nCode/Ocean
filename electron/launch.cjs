@@ -157,7 +157,12 @@ function createWindow() {
   })
 }
 
-app.whenReady().then(createWindow)
+app.whenReady().then(() => {
+  // launchd/Finder 启动时 PATH 只有系统目录；恢复已安装 CLI 的目录注入，
+  // 保证 App 内 bashTool 子进程可以直接解析 ocean。
+  try { cliInstall.restoreCliOnAppPath({ homeDir: os.homedir() }) } catch {}
+  createWindow()
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
