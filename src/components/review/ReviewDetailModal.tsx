@@ -6,6 +6,7 @@ import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
 import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilters'
 import { loadReviewDetail } from '../../utils/storage'
+import { ReviewReferenceImpact } from '../reference/ReviewReferenceImpact'
 // 与 CLI 同一份实现（review-text 是纯文本模块，无 node 依赖才能进渲染进程；
 // review-diff 要读 git 历史，只能在主进程用）
 import { deletedFilesSummary, stripReviewFields } from '../../../electron/core/review-text'
@@ -340,6 +341,8 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      <ReviewReferenceImpact kind={entry.kind} name={entry.name} />
 
       {/* 多文件切换 */}
       {files.length > 1 && (

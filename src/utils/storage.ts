@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -187,6 +187,11 @@ declare global {
       // 知识模块模板文件 API
       saveKnowledgeTemplateFile: (templateType: 'agentic-create', content: string) => Promise<{ success: boolean; error?: string }>
       loadKnowledgeTemplateFile: (templateType: 'agentic-create') => Promise<{ success: boolean; content: string | null; error?: string }>
+      // 资产引用图（只读，读线上 .ocean，不缓存）
+      referenceIn: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceNode[]; error?: string }>
+      referenceOut: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceNode[]; error?: string }>
+      referenceGraph: (options?: { center?: { kind: AssetKind; name: string }; depth?: number }) => Promise<{ success: boolean; data?: ReferenceGraphData; error?: string }>
+      referenceImpact: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceImpactData; error?: string }>
     }
   }
 }

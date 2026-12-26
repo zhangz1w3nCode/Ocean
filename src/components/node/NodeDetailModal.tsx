@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { Square, UserCheck, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { NodeDefinition } from '../../types'
+import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface NodeDetailModalProps {
   isOpen: boolean
@@ -118,6 +119,8 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
             )}
           </div>
         </div>
+
+        <AssetReferencesPanel kind="nodes" name={node.name} />
 
         {/* 如果没有任何内容，显示空状态 */}
         {!node.description && !node.content && (

@@ -33,6 +33,7 @@ import {
   impact,
   readReferenceGraphConfig,
   readReferenceGraphDepth,
+  subgraphAround,
   whatRefs,
   whoRefs,
 } from '../../core/reference-graph'
@@ -48,6 +49,9 @@ import {
   rawOut,
   UsageError,
 } from './common'
+
+// 保持既有 CLI 模块导出面不变（单测与其它调用方仍从本模块取 subgraphAround）。
+export { subgraphAround } from '../../core/reference-graph'
 
 // ---------------------------------------------------------------------------
 // 公共文本
@@ -570,50 +574,6 @@ function printDoctorText(report: DoctorReport): void {
     '（无）',
   )
   section('配置 warning', ['提示'], report.warnings.map((warning) => [warning]), '（无）')
-}
-
-// ---------------------------------------------------------------------------
-// 以某资产为中心的子图（无向 BFS：同时沿入边与出边扩展）
-// ---------------------------------------------------------------------------
-
-/**
- * 以 `<kind>/<name>` 为中心，取 depth 层内的子图。
- * - 邻接按无向处理（出边 + 入边），这样 in/out 两侧的相关资产都会出现；
- * - 只保留两端都在子图内的边；depth 非法时按 1 处理；
- * - 中心不存在时返回空图（调用方应先做存在性检查）。
- */
-export function subgraphAround(graph: ReferenceGraph, kind: AssetKind, name: string, depth: number): ReferenceGraph {
-  const centerKey = `${kind}/${name}`
-  if (!graph.nodes.some((node) => nodeId(node) === centerKey)) return { nodes: [], edges: [] }
-
-  const adjacency = new Map<string, Set<string>>()
-  const link = (from: string, to: string): void => {
-    if (!adjacency.has(from)) adjacency.set(from, new Set())
-    adjacency.get(from)!.add(to)
-  }
-  for (const edge of graph.edges) {
-    link(edge.from, edge.to)
-    link(edge.to, edge.from)
-  }
-
-  const maxDepth = Number.isInteger(depth) && depth > 0 ? depth : 1
-  const visited = new Set<string>([centerKey])
-  let frontier = [centerKey]
-  for (let step = 0; step < maxDepth && frontier.length > 0; step += 1) {
-    const next: string[] = []
-    for (const key of frontier) {
-      for (const neighbor of adjacency.get(key) || []) {
-        if (visited.has(neighbor)) continue
-        visited.add(neighbor)
-        next.push(neighbor)
-      }
-    }
-    frontier = next
-  }
-  return {
-    nodes: graph.nodes.filter((node) => visited.has(nodeId(node))),
-    edges: graph.edges.filter((edge) => visited.has(edge.from) && visited.has(edge.to)),
-  }
 }
 
 function printGraph(graph: ReferenceGraph, format: GraphFormat): void {

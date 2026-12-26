@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { BookOpen, MessageSquare, FileText, Tag, FolderOpen } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { KnowledgeFile } from '../../types'
+import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface KnowledgeDetailModalProps {
   isOpen: boolean
@@ -143,6 +144,8 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
             )}
           </div>
         </div>
+
+        <AssetReferencesPanel kind="knowledges" name={knowledge.filepath || knowledge.name} />
       </div>
     </Modal>
   )

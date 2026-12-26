@@ -38,6 +38,13 @@ export interface ReferenceGraphNodeWithDepth extends ReferenceGraphNode {
   depth: number
 }
 
+export interface ReferenceGraphNeighbor extends ReferenceGraphNode {
+  // 从当前资产看邻居时，对应直接边的 relation。
+  relation?: string
+}
+
+export type ReferenceGraphDirection = 'in' | 'out'
+
 export interface ReferenceGraphConfigStatus {
   graphDepth: number
   warning?: string
@@ -154,6 +161,42 @@ export function whatRefs(graph: ReferenceGraph, kind: AssetKind, name: string): 
   return nodesForKeys(graph, graph.edges.filter((edge) => edge.from === key).map((edge) => edge.to))
 }
 
+/**
+ * 查询直接邻居并保留边上的 relation。
+ *
+ * - in：谁直接指向当前资产（edge.to === 当前资产）；
+ * - out：当前资产直接指向谁（edge.from === 当前资产）。
+ * 同一邻居只返回一次；返回值按 kind/name 稳定排序。
+ */
+export function referenceNeighbors(
+  graph: ReferenceGraph,
+  kind: AssetKind,
+  name: string,
+  direction: ReferenceGraphDirection,
+): ReferenceGraphNeighbor[] {
+  const anchor = findNode(graph, kind, name)
+  if (!anchor) return []
+  const anchorKey = nodeKey(anchor)
+  const nodeByKey = new Map(graph.nodes.map((node) => [nodeKey(node), node]))
+  const neighbors = new Map<string, ReferenceGraphNeighbor>()
+
+  for (const edge of graph.edges) {
+    const neighborKey = direction === 'in'
+      ? (edge.to === anchorKey ? edge.from : null)
+      : (edge.from === anchorKey ? edge.to : null)
+    if (!neighborKey || neighbors.has(neighborKey)) continue
+    const node = nodeByKey.get(neighborKey)
+    if (!node) continue
+    neighbors.set(neighborKey, {
+      ...node,
+      ...(edge.relation ? { relation: edge.relation } : {}),
+    })
+  }
+
+  return [...neighbors.values()].sort((a, b) =>
+    a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+}
+
 export function readReferenceGraphConfig(root: string): ReferenceGraphConfigStatus {
   const configPath = path.join(root, '.ocean', 'setting', 'general.json')
   if (!fs.existsSync(configPath)) return { graphDepth: DEFAULT_REFERENCE_GRAPH_DEPTH }
@@ -261,6 +304,49 @@ export function impact(
     frontier = next
   }
   return out.sort((a, b) => a.depth - b.depth || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+}
+
+/**
+ * 以 `<kind>/<name>` 为中心取 depth 层内的无向子图（入边 + 出边）。
+ * 只保留两端都在子图内的边；深度非法时按 1 处理；中心不存在时返回空图。
+ */
+export function subgraphAround(
+  graph: ReferenceGraph,
+  kind: AssetKind,
+  name: string,
+  depth: number,
+): ReferenceGraph {
+  const centerKey = referenceKey({ type: kind, name })
+  if (!graph.nodes.some((node) => nodeKey(node) === centerKey)) return { nodes: [], edges: [] }
+
+  const adjacency = new Map<string, Set<string>>()
+  const link = (from: string, to: string): void => {
+    if (!adjacency.has(from)) adjacency.set(from, new Set())
+    adjacency.get(from)!.add(to)
+  }
+  for (const edge of graph.edges) {
+    link(edge.from, edge.to)
+    link(edge.to, edge.from)
+  }
+
+  const maxDepth = Number.isInteger(depth) && depth > 0 ? depth : 1
+  const visited = new Set<string>([centerKey])
+  let frontier = [centerKey]
+  for (let step = 0; step < maxDepth && frontier.length > 0; step += 1) {
+    const next: string[] = []
+    for (const key of frontier) {
+      for (const neighbor of adjacency.get(key) || []) {
+        if (visited.has(neighbor)) continue
+        visited.add(neighbor)
+        next.push(neighbor)
+      }
+    }
+    frontier = next
+  }
+  return {
+    nodes: graph.nodes.filter((node) => visited.has(nodeKey(node))),
+    edges: graph.edges.filter((edge) => visited.has(edge.from) && visited.has(edge.to)),
+  }
 }
 
 /** doctor 用的汇总：忽略链接、无法解析链接、悬空节点、扫描忽略项和配置 warning。 */

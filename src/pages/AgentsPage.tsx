@@ -8,6 +8,7 @@ import { lazy, Suspense, useState, useEffect } from 'react'
 import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { useReviewStore } from '../stores/reviewStore'
+import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 // 弹窗（含 MarkdownRenderer / 编辑器 / 历史 diff）只在真正打开时加载：
 // 它们不属于首屏卡片内容，留在页面 chunk 里会把默认页内容渲染推迟 200 ms 以上。
@@ -16,7 +17,7 @@ const AgentDetailModal = lazy(() => import('../components/agent/AgentDetailModal
 const AssetHistoryModal = lazy(() => import('../components/review/AssetHistoryModal').then((m) => ({ default: m.AssetHistoryModal })))
 
 export const AgentsPage: FC = () => {
-  const { agentFiles, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
+  const { agentFiles, isLoaded, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
     useAgentStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -53,6 +54,8 @@ export const AgentsPage: FC = () => {
     setViewingAgent(agent)
     setIsDetailOpen(true)
   }
+
+  useRequestedAssetDetail('agents', isLoaded, agentFiles, handleCardClick)
 
   // 关闭详情弹窗
   const handleDetailClose = () => {

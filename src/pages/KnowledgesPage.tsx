@@ -11,9 +11,10 @@ import { useState, useEffect, useMemo } from 'react'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
 import { filterKnowledgeFiles } from '../utils/knowledgeFilters'
+import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
-  const { knowledgeFiles, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
+  const { knowledgeFiles, isLoaded, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -93,6 +94,14 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     setViewingKnowledge(knowledge)
     setIsDetailOpen(true)
   }
+
+  useRequestedAssetDetail(
+    'knowledges',
+    isLoaded,
+    knowledgeFiles,
+    handleCardClick,
+    (knowledge) => knowledge.filepath || knowledge.name,
+  )
 
   // 关闭详情弹窗
   const handleDetailClose = () => {
