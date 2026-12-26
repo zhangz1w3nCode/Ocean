@@ -419,14 +419,14 @@ describe('第二轮编辑不丢上一轮已通过的局部节点（草稿播种�
 
 describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
   const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-  const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+  const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
   const CLI_EXISTS = fs.existsSync(CLI)
   let proj = ''
 
   // 必须显式 --root：cwd 里没有 .ocean 时 CLI 会回退到 ~/.ocean/cli-root（真实项目），
   // 测试绝不能因为路径推断而写到沙盒外面
   const run = (args: string[]) => {
-    const r = spawnSync(process.execPath, [CLI, '--root', proj, ...args], {
+    const r = spawnSync(CLI, ['--root', proj, ...args], {
       cwd: proj,
       encoding: 'utf-8',
       input: '',

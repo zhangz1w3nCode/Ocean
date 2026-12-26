@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 /**
- * `ocean review show --diff` / `review diff` 的删除提示与 `show --json` 字段（真实子进程 + build:electron 产物）。
+ * `ocean review show --diff` / `review diff` 的删除提示与 `show --json` 字段（真实子进程 + build:cli 产物）。
  * 产物不存在时整组跳过（与 cli-review-diff.test.ts / cli-review-queue.test.ts 同一约定）。
  *
  * 缺陷（真实复现）：两条 pending 快照同 baseRef，先过新的、再打开旧的那条 —— 旧条目的
@@ -16,11 +16,11 @@ import { spawnSync } from 'node:child_process'
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
 const CLI_EXISTS = fs.existsSync(CLI)
 
 const run = (root: string, args: string[]) => {
-  const r = spawnSync(process.execPath, [CLI, '--root', root, ...args], {
+  const r = spawnSync(CLI, ['--root', root, ...args], {
     cwd: root,
     encoding: 'utf-8',
     input: '',

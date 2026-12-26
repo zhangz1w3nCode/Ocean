@@ -211,10 +211,10 @@ export const GeneralSettings: FC = () => {
 
             {/* 操作按钮 */}
             <div className="mt-3 flex items-center gap-2">
-              {!cliStatus?.installed && !installing && (
+              {(!cliStatus?.installed || !cliStatus?.working) && !installing && (
                 <Button variant="outline" size="sm" onClick={installCli}
                   className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400">
-                  安装 CLI
+                  {cliStatus?.installed && !cliStatus?.working ? '重新安装 CLI' : '安装 CLI'}
                 </Button>
               )}
               {installing && (

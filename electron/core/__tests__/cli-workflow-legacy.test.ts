@@ -6,15 +6,15 @@ import { spawnSync } from 'node:child_process'
 
 /**
  * CLI 层回归（P2-24）：旧单文件工作流检测提示 + migrate-legacy 迁移。
- * 用 build:electron 产物以子进程方式验证；产物不存在时整组跳过。
+ * 用 build:cli 产物以子进程方式验证；产物不存在时整组跳过。
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
 const CLI_EXISTS = fs.existsSync(CLI)
 
 const run = (cwd: string, args: string[]) => {
-  const r = spawnSync(process.execPath, [CLI, ...args], {
+  const r = spawnSync(CLI, [...args], {
     cwd,
     encoding: 'utf-8',
     input: '',

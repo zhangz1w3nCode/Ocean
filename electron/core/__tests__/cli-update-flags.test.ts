@@ -6,16 +6,16 @@ import { spawnSync } from 'node:child_process'
 
 /**
  * CLI 层回归：参数解析与 update 正文语义。
- * ocean.ts 末尾直接调用 main()，无法在 vitest 内 import，故用 build:electron 的产物以子进程方式验证。
+ * ocean.ts 末尾直接调用 main()，无法在 vitest 内 import，故用 build:cli 的产物以子进程方式验证。
  * 产物不存在时整组跳过（避免在未构建环境误报）。
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
 const CLI_EXISTS = fs.existsSync(CLI)
 
 const run = (cwd: string, args: string[], stdin?: string) => {
-  const r = spawnSync(process.execPath, [CLI, ...args], {
+  const r = spawnSync(CLI, [...args], {
     cwd,
     encoding: 'utf-8',
     input: stdin ?? '',

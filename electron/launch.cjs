@@ -3,8 +3,8 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
-const child_process = require('child_process')
 const os = require('os')
+const cliInstall = require('./cli-install.cjs')
 // 网页端宿主：自己注册 web-server-* IPC handler；在网页端子进程内自动禁用
 require('./server/webServerHost.cjs')
 
@@ -1525,166 +1525,32 @@ ipcMain.handle('test-executable-path', async (_, filePath) => {
 })
 
 /**
- * 检查 workflow-cli 是否已安装
+ * Ocean CLI 二进制路径。
+ * 打包后：Contents/Resources/cli/ocean（extraResources 只放这一枚二进制）；
+ * 开发环境：build:cli 产出的 electron/dist/cli/ocean。
+ */
+const getAppCliBinaryPath = () =>
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'cli', 'ocean')
+    : path.join(__dirname, 'dist', 'cli', 'ocean')
+
+/**
+ * 检查 ocean CLI 是否已安装且可用（--version --json 契约，5 秒超时）
  */
 ipcMain.handle('check-cli-installed', async () => {
-  const homeDir = os.homedir()
-
-  // 从 PATH 与已知安装位置找 ocean wrapper
-  // GUI 启动的 Electron App PATH 不含 /opt/homebrew/bin，不能只靠 command -v
-  const candidatePaths = [
-    path.join(homeDir, '.ocean', 'bin', 'ocean'),
-    '/usr/local/bin/ocean',
-    '/opt/homebrew/bin/ocean',
-  ]
-
-  let commandPath = null
-  try {
-    commandPath = child_process.execSync('command -v ocean', { encoding: 'utf-8' }).trim()
-  } catch {
-    // 不在 App 的 PATH 中，回退到已知安装位置
-  }
-  if (!commandPath) {
-    for (const p of candidatePaths) {
-      if (fs.existsSync(p)) {
-        commandPath = p
-        break
-      }
-    }
-  }
-
-  // 用找到的绝对路径验证可运行，不依赖 App 的 PATH
-  let working = false
-  let version = null
-  if (commandPath) {
-    try {
-      const out = child_process.execSync(`"${commandPath}" --version --json`, { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] })
-      // 解析 JSON 版本号，有 version 字段即认为 CLI 可用
-      const versionInfo = JSON.parse(out)
-      working = !!versionInfo.version
-      version = versionInfo.version || null
-    } catch (e) {
-      // 有 stderr 输出说明 wrapper 已启动，暂视为可运行
-      working = e?.stderr?.length > 0
-    }
-  }
-
-  return {
-    installed: !!commandPath,
-    working,
-    version,
-    commandPath,
-    wrapperPath: commandPath,
-  }
+  return cliInstall.checkCliInstalled({ homeDir: os.homedir() })
 })
 
 /**
- * 安装 ocean-cli wrapper 脚本到 ~/.ocean/bin/ocean
+ * 安装 ocean CLI：/usr/local/bin → /opt/homebrew/bin → ~/.ocean/bin
+ * 软链优先（随 app 更新），软链失败再复制；可识别并替换旧 ocean.js wrapper。
  */
 ipcMain.handle('install-cli', async () => {
-  const homeDir = os.homedir()
-  // 打包后 CLI 由 extraResources 复制到 Contents/Resources/cli/，系统 Node 读不到 asar 内路径
-  const oceanJsPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'cli', 'bin', 'ocean.js')
-    : path.join(__dirname, 'dist', 'bin', 'ocean.js')
-  if (!fs.existsSync(oceanJsPath)) {
-    return { success: false, error: `ocean.js 未找到: ${oceanJsPath}，请先编译 (tsc -p electron/tsconfig.json)` }
-  }
-
-  // 解析 node 绝对路径（NVM 安装的 node 不在 Electron 默认 PATH 中）
-  let nodePath = 'node'
-  try {
-    nodePath = child_process.execSync('which node', { encoding: 'utf-8' }).trim()
-  } catch {
-    // fallback: 尝试 nvm 默认路径
-    const nvmNode = path.join(homeDir, '.nvm', 'versions', 'node')
-    if (fs.existsSync(nvmNode)) {
-      const versions = fs.readdirSync(nvmNode)
-      if (versions.length > 0) {
-        nodePath = path.join(nvmNode, versions[0], 'bin', 'node')
-      }
-    }
-  }
-
-  // 写入当前项目路径作为 CLI 默认 root
-  if (currentProjectPath) {
-    try {
-      fs.mkdirSync(path.join(homeDir, '.ocean'), { recursive: true })
-      fs.writeFileSync(path.join(homeDir, '.ocean', 'cli-root'), currentProjectPath)
-    } catch {
-      // 忽略
-    }
-  }
-
-  const wrapperContent = `#!/bin/sh\nexec "${nodePath}" "${oceanJsPath}" "$@"\n`
-
-  // 1. 尝试 /usr/local/bin（macOS 默认在 PATH 上）
-  const globalBin = '/usr/local/bin'
-  if (fs.existsSync(globalBin)) {
-    try {
-      fs.writeFileSync(path.join(globalBin, 'ocean'), wrapperContent)
-      fs.chmodSync(path.join(globalBin, 'ocean'), 0o755)
-      return { success: true, path: path.join(globalBin, 'ocean'), note: '已全局安装，可直接使用 ocean 命令' }
-    } catch {
-      // 权限不足，尝试下一个
-    }
-  }
-
-  // 2. 尝试 /opt/homebrew/bin（Apple Silicon Homebrew）
-  const homebrewBin = '/opt/homebrew/bin'
-  if (fs.existsSync(homebrewBin)) {
-    try {
-      fs.writeFileSync(path.join(homebrewBin, 'ocean'), wrapperContent)
-      fs.chmodSync(path.join(homebrewBin, 'ocean'), 0o755)
-      return { success: true, path: path.join(homebrewBin, 'ocean'), note: '已全局安装，可直接使用 ocean 命令' }
-    } catch {
-      // 权限不足，尝试下一个
-    }
-  }
-
-  // 3. 回退到 ~/.ocean/bin 并自动写入 .zshrc / .bashrc
-  const binDir = path.join(homeDir, '.ocean', 'bin')
-  const wrapperPath = path.join(binDir, 'ocean')
-  try {
-    fs.mkdirSync(binDir, { recursive: true })
-    fs.writeFileSync(wrapperPath, wrapperContent)
-    fs.chmodSync(wrapperPath, 0o755)
-
-    // 自动添加 PATH 到 shell 配置
-    const zshrc = path.join(homeDir, '.zshrc')
-    const bashrc = path.join(homeDir, '.bashrc')
-    const exportLine = 'export PATH="$HOME/.ocean/bin:$PATH"'
-    let addedToShell = false
-
-    for (const rcFile of [zshrc, bashrc]) {
-      if (fs.existsSync(rcFile)) {
-        const content = fs.readFileSync(rcFile, 'utf-8')
-        if (!content.includes('.ocean/bin')) {
-          fs.appendFileSync(rcFile, `\n# Ocean ocean-cli\n${exportLine}\n`)
-          addedToShell = true
-        } else {
-          addedToShell = true // 已存在
-        }
-        break
-      }
-    }
-
-    // 如果没有 .zshrc 也没有 .bashrc，创建 .zshrc
-    if (!addedToShell) {
-      fs.writeFileSync(zshrc, `# Ocean ocean-cli\n${exportLine}\n`)
-      addedToShell = true
-    }
-
-    return {
-      success: true,
-      path: wrapperPath,
-      note: addedToShell
-        ? '已安装并自动配置 PATH，请重新打开终端后使用 ocean 命令'
-        : '已安装，请将 ~/.ocean/bin 添加到 PATH',
-    }
-  } catch (error) {
-    return { success: false, error: error.message || String(error) }
-  }
+  return cliInstall.installCli({
+    homeDir: os.homedir(),
+    binaryPath: getAppCliBinaryPath(),
+    currentProjectPath,
+  })
 })
 
 /**

@@ -5,16 +5,16 @@ import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 /**
- * CLI 层回归（一键同步资产 ocean review sync [--apply] [--json]）：用 build:electron 产物
+ * CLI 层回归（一键同步资产 ocean review sync [--apply] [--json]）：用 build:cli 产物
  * 以子进程方式验证参数、退出码与真实落盘。产物不存在时整组跳过。
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
 const CLI_EXISTS = fs.existsSync(CLI)
 
 const run = (root: string, args: string[]) => {
-  const r = spawnSync(process.execPath, [CLI, '--root', root, ...args], {
+  const r = spawnSync(CLI, ['--root', root, ...args], {
     cwd: root,
     encoding: 'utf-8',
     input: '',
