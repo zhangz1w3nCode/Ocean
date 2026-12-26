@@ -201,7 +201,7 @@ describe('reference parser', () => {
     ])
   })
 
-  it('工作流节点表 + flow.json 取并集，局部节点不计入', () => {
+  it('工作流只取 flow.json 全局节点；节点表、局部节点、流程文本和其它类型不计入', () => {
     const content = [
       '---',
       'name: w',
@@ -213,7 +213,7 @@ describe('reference parser', () => {
       '',
       '| 节点名称 | 执行内容 |',
       '|----------|----------|',
-      '| A | `nodes/a.md` |',
+      '| 表格独有 | `nodes/table-only.md` |',
       '| R | `resources/r.md` |',
       '| 局部 | `workflows/w/nodes/local.md` |',
       '| 过程 | `做一件普通的事` |',
@@ -222,12 +222,18 @@ describe('reference parser', () => {
       nodes: [
         { type: 'business', data: { nodeRefPath: 'nodes/a.md' } },
         { type: 'local', data: { nodeRefPath: 'workflows/w/nodes/local.md' } },
+        { type: 'business', data: { nodeRefPath: 'resources/r.md' } },
+        { type: 'process', data: { label: '流程文本', content: 'nodes/process-text.md' } },
       ],
     })
-    expect(refs(parseAssetReferences('workflows', content, { name: 'w', flowJson }))).toEqual([
+    const report = parseAssetReferencesDetailed('workflows', content, { name: 'w', flowJson })
+    expect(refs(report.references)).toEqual([
       { type: 'skills', name: 's' },
       { type: 'nodes', name: 'a' },
-      { type: 'resources', name: 'r' },
+    ])
+    expect(report.ignored).toEqual([
+      { raw: 'workflows/w/nodes/local.md', reason: 'local-workflow-node' },
+      { raw: 'resources/r.md', reason: 'non-asset' },
     ])
   })
 })
