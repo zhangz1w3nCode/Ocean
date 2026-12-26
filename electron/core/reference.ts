@@ -1,4 +1,4 @@
-import { parse as parseYaml } from 'yaml'
+import { parseDocument } from 'yaml'
 import { formatYamlScalar, patchFrontmatter, splitFrontmatter } from './frontmatter-patch'
 import { type AssetKind, isAssetKind } from './review-paths'
 
@@ -9,13 +9,34 @@ export interface AssetReference {
 }
 
 export interface ParsedAssetReference extends AssetReference {
-  // 裸名字同时命中同名技能与工作流时，按设计仍优先技能，但必须显式标记歧义。
-  ambiguous?: true
-  alternatives?: AssetReference[]
+  // 可解析引用永远是确定的 type+name；歧义裸名字进入 UnresolvedReferenceLink。
+}
+
+export type IgnoredReferenceReason = 'library' | 'codebase' | 'index' | 'local-workflow-node' | 'non-asset'
+
+export interface IgnoredReferenceLink {
+  raw: string
+  reason: IgnoredReferenceReason
+  relation?: string
+}
+
+export type UnresolvedReferenceReason = 'ambiguous-bare-name' | 'unknown-bare-name' | 'invalid-path'
+
+export interface UnresolvedReferenceLink {
+  raw: string
+  reason: UnresolvedReferenceReason
+  relation?: string
+  candidates?: AssetReference[]
+}
+
+export interface ReferenceParseReport {
+  references: ParsedAssetReference[]
+  ignored: IgnoredReferenceLink[]
+  unresolved: UnresolvedReferenceLink[]
+  diagnostics: ReferenceDiagnostic[]
 }
 
 export type ReferenceDiagnosticCode =
-  | 'ambiguous-bare-reference'
   | 'invalid-flow-json'
   | 'invalid-reference-field'
 
@@ -63,6 +84,8 @@ export interface ReferenceRewriteResult {
   references: ParsedAssetReference[]
   validation: ReferenceValidation
   diagnostics: ReferenceDiagnostic[]
+  ignored: IgnoredReferenceLink[]
+  unresolved: UnresolvedReferenceLink[]
   error?: string
 }
 
@@ -77,12 +100,24 @@ export interface ReferenceFilesRewriteResult {
   primaryPath: string | null
   references: ParsedAssetReference[]
   diagnostics: ReferenceDiagnostic[]
+  ignored: IgnoredReferenceLink[]
+  unresolved: UnresolvedReferenceLink[]
   missing: AssetReference[]
   extra: AssetReference[]
   error?: string
 }
 
 const refKey = (reference: Pick<AssetReference, 'type' | 'name'>): string => `${reference.type}/${reference.name}`
+
+export const referenceKey = (reference: Pick<AssetReference, 'type' | 'name'>): string => refKey(reference)
+
+/** 引用目标在 .ocean/ 下的规范主文档路径；用于图中 missing 节点。 */
+export function referenceAssetPath(reference: Pick<AssetReference, 'type' | 'name'>): string {
+  if (reference.type === 'skills') return `skills/${reference.name}/SKILL.md`
+  if (reference.type === 'workflows') return `workflows/${reference.name}/WORKFLOW.md`
+  if (reference.type === 'knowledges') return `knowledges/${reference.name}.md`
+  return `${reference.type}/${reference.name}.md`
+}
 
 function cleanRelation(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -103,69 +138,87 @@ function normalizeLegacyPrefix(rawPath: string): string {
   return rawPath
 }
 
-function referenceFromPath(rawPath: string): AssetReference | null {
+type PathResolution =
+  | { status: 'resolved'; reference: AssetReference }
+  | { status: 'ignored'; reason: IgnoredReferenceReason }
+  | { status: 'unresolved'; reason: UnresolvedReferenceReason; candidates?: AssetReference[] }
+
+function resolveReferencePath(rawPath: string): PathResolution {
   let value = String(rawPath ?? '').trim()
-  if (!value || value.startsWith('/') || value.includes('\\')) return null
+  if (!value || value.startsWith('/') || value.includes('\\')) {
+    return { status: 'unresolved', reason: 'invalid-path' }
+  }
   value = value.replace(/^\.\//, '')
   value = normalizeLegacyPrefix(value)
   const hasTrailingSlash = value.endsWith('/')
   value = value.replace(/\/+$/, '')
   const segs = value.split('/')
-  if (segs.length < 2 || !segs.every((seg) => !!seg && seg !== '.' && seg !== '..')) return null
+  if (!segs.every((seg) => !!seg && seg !== '.' && seg !== '..')) {
+    return { status: 'unresolved', reason: 'invalid-path' }
+  }
 
   const kind = segs[0]
+  if (kind === 'codebases') return { status: 'ignored', reason: 'codebase' }
+  if (isAssetKind(kind) && segs.length === 1) return { status: 'ignored', reason: 'library' }
   // codebases 与库引用不在六类资产引用关系中；它们既没有声明 type，也没有可定位的资产名。
-  if (!isAssetKind(kind)) return null
-  if (hasTrailingSlash && segs.length !== 2) return null
+  if (!isAssetKind(kind)) return { status: 'ignored', reason: 'non-asset' }
+  if (hasTrailingSlash && segs.length !== 2) return { status: 'ignored', reason: 'non-asset' }
 
   if (kind === 'skills' || kind === 'workflows') {
     const primary = kind === 'skills' ? 'SKILL.md' : 'WORKFLOW.md'
-    if (segs.length !== 2 && !(segs.length === 3 && segs[2] === primary)) return null
+    if (segs.length !== 2 && !(segs.length === 3 && segs[2] === primary)) {
+      return {
+        status: 'ignored',
+        reason: kind === 'workflows' && segs[2] === 'nodes' ? 'local-workflow-node' : 'non-asset',
+      }
+    }
     // PR #138 之前选择器曾写入 skills/x.md / workflows/x.md；按目录型资产名归一到 x。
     const name = segs[1].replace(/\.md$/i, '')
-    return validName(name) ? { type: kind, name } : null
+    return validName(name)
+      ? { status: 'resolved', reference: { type: kind, name } }
+      : { status: 'unresolved', reason: 'invalid-path' }
   }
 
   if (kind === 'knowledges') {
-    if (!segs[segs.length - 1].toLowerCase().endsWith('.md')) return null
+    if (segs.length < 2 || !segs[segs.length - 1].toLowerCase().endsWith('.md')) {
+      return { status: 'ignored', reason: 'non-asset' }
+    }
     const name = segs.slice(1).join('/').replace(/\.md$/i, '')
-    return validName(name) ? { type: kind, name } : null
+    if (name.toLowerCase() === 'index') return { status: 'ignored', reason: 'index' }
+    return validName(name)
+      ? { status: 'resolved', reference: { type: kind, name } }
+      : { status: 'unresolved', reason: 'invalid-path' }
   }
 
-  if (segs.length !== 2 || !segs[1].toLowerCase().endsWith('.md')) return null
+  if (segs.length !== 2 || !segs[1].toLowerCase().endsWith('.md')) {
+    return { status: 'ignored', reason: 'non-asset' }
+  }
   const name = segs[1].replace(/\.md$/i, '')
-  return validName(name) ? { type: kind, name } : null
+  return validName(name)
+    ? { status: 'resolved', reference: { type: kind, name } }
+    : { status: 'unresolved', reason: 'invalid-path' }
 }
 
-function bareNameReference(rawName: string, options: ReferenceNameIndex): ParsedAssetReference | null {
+type BareResolution =
+  | { status: 'resolved'; reference: AssetReference }
+  | { status: 'unresolved'; reason: UnresolvedReferenceReason; candidates?: AssetReference[] }
+
+function resolveBareName(rawName: string, options: ReferenceNameIndex): BareResolution {
   const name = String(rawName ?? '').trim()
-  if (!name || name.includes('/') || name.includes('\\') || /\.md$/i.test(name)) return null
+  if (!name || name.includes('/') || name.includes('\\') || /\.md$/i.test(name)) {
+    return { status: 'unresolved', reason: 'invalid-path' }
+  }
   const isSkill = !!options.skills?.includes(name)
   const isWorkflow = !!options.workflows?.includes(name)
-  if (!isSkill && !isWorkflow) return null
-  // 设计口径：按名字先查技能、再查工作流；同名时技能胜出，但标记 ambiguous 供调用方报告。
-  if (isSkill) {
+  if (!isSkill && !isWorkflow) return { status: 'unresolved', reason: 'unknown-bare-name' }
+  if (isSkill && isWorkflow) {
     return {
-      type: 'skills',
-      name,
-      ...(isWorkflow
-        ? {
-            ambiguous: true as const,
-            alternatives: [
-              { type: 'skills' as const, name },
-              { type: 'workflows' as const, name },
-            ],
-          }
-        : {}),
+      status: 'unresolved',
+      reason: 'ambiguous-bare-name',
+      candidates: [{ type: 'skills', name }, { type: 'workflows', name }],
     }
   }
-  return { type: 'workflows', name }
-}
-
-function parseWikiReference(raw: string, options: ReferenceNameIndex): ParsedAssetReference | null {
-  const pathReference = referenceFromPath(raw)
-  if (pathReference) return pathReference
-  return bareNameReference(raw, options)
+  return { status: 'resolved', reference: { type: isSkill ? 'skills' : 'workflows', name } }
 }
 
 const WIKI_LINK_RE = /\[\[(?:`([^`\n]+)`|([^\]|\n]+?))(?:\|([^\]\n]*))?\]\]/g
@@ -190,20 +243,30 @@ function stripFencedCode(body: string): string {
   return out.join('\n')
 }
 
-function collectBodyReferences(body: string, options: ReferenceNameIndex): ParsedAssetReference[] {
-  const out: ParsedAssetReference[] = []
+function collectBodyReferences(body: string, options: ReferenceNameIndex): ReferenceParseReport {
+  const report: ReferenceParseReport = { references: [], ignored: [], unresolved: [], diagnostics: [] }
   WIKI_LINK_RE.lastIndex = 0
   let match: RegExpExecArray | null
   const searchable = stripFencedCode(body)
   while ((match = WIKI_LINK_RE.exec(searchable)) !== null) {
     const raw = (match[1] ?? match[2] ?? '').trim()
-    // path 必须由反引号包住；无 backtick 的 [[...]] 只保留“裸技能/流程名”这一种存量语法。
-    const parsed = match[1] !== undefined ? parseWikiReference(raw, options) : bareNameReference(raw, options)
-    if (!parsed) continue
     const relation = cleanRelation(match[3])
-    out.push(relation ? { ...parsed, relation } : parsed)
+    // path 必须由反引号包住；无 backtick 的 [[...]] 只保留存量裸技能/流程名。
+    const resolved = match[1] !== undefined ? resolveReferencePath(raw) : resolveBareName(raw, options)
+    if (resolved.status === 'resolved') {
+      report.references.push(relation ? { ...resolved.reference, relation } : resolved.reference)
+    } else if (resolved.status === 'ignored') {
+      report.ignored.push({ raw, reason: resolved.reason, ...(relation ? { relation } : {}) })
+    } else {
+      report.unresolved.push({
+        raw,
+        reason: resolved.reason,
+        ...(relation ? { relation } : {}),
+        ...(resolved.candidates ? { candidates: resolved.candidates } : {}),
+      })
+    }
   }
-  return out
+  return report
 }
 
 function sectionBody(body: string, heading: string): string {
@@ -225,10 +288,10 @@ function tableCells(line: string): string[] {
   return trimmed.slice(1, -1).split('|').map((cell) => cell.trim())
 }
 
-function collectWorkflowTableReferences(body: string): ParsedAssetReference[] {
+function collectWorkflowTableReferences(body: string): ReferenceParseReport {
+  const report: ReferenceParseReport = { references: [], ignored: [], unresolved: [], diagnostics: [] }
   const section = sectionBody(body, '节点')
-  if (!section) return []
-  const out: ParsedAssetReference[] = []
+  if (!section) return report
   for (const line of section.split(/\r?\n/)) {
     const cells = tableCells(line)
     if (cells.length < 2) continue
@@ -236,30 +299,40 @@ function collectWorkflowTableReferences(body: string): ParsedAssetReference[] {
     const code = /`([^`\n]+)`/g
     let match: RegExpExecArray | null
     while ((match = code.exec(cells[1])) !== null) {
-      const parsed = referenceFromPath(match[1].trim())
-      if (parsed) out.push(parsed)
+      const raw = match[1].trim()
+      const resolved = resolveReferencePath(raw)
+      if (resolved.status === 'resolved') report.references.push(resolved.reference)
+      else if (resolved.status === 'ignored') report.ignored.push({ raw, reason: resolved.reason })
+      else report.unresolved.push({ raw, reason: resolved.reason })
     }
   }
-  return out
+  return report
 }
 
 function collectFlowReferences(
   flowJson: string | null | undefined,
-): { references: AssetReference[]; diagnostics: ReferenceDiagnostic[] } {
-  if (flowJson === undefined || flowJson === null || flowJson.trim() === '') return { references: [], diagnostics: [] }
+): ReferenceParseReport {
+  if (flowJson === undefined || flowJson === null || flowJson.trim() === '') {
+    return { references: [], ignored: [], unresolved: [], diagnostics: [] }
+  }
   try {
     const flow = JSON.parse(flowJson)
-    const references: AssetReference[] = []
+    const report: ReferenceParseReport = { references: [], ignored: [], unresolved: [], diagnostics: [] }
     for (const node of Array.isArray(flow?.nodes) ? flow.nodes : []) {
       const raw = node?.data?.nodeRefPath
       if (typeof raw !== 'string' || !raw.trim()) continue
-      const parsed = referenceFromPath(raw.trim())
-      if (parsed) references.push(parsed)
+      const value = raw.trim()
+      const resolved = resolveReferencePath(value)
+      if (resolved.status === 'resolved') report.references.push(resolved.reference)
+      else if (resolved.status === 'ignored') report.ignored.push({ raw: value, reason: resolved.reason })
+      else report.unresolved.push({ raw: value, reason: resolved.reason })
     }
-    return { references, diagnostics: [] }
+    return report
   } catch (e: any) {
     return {
       references: [],
+      ignored: [],
+      unresolved: [],
       diagnostics: [
         {
           code: 'invalid-flow-json',
@@ -283,27 +356,64 @@ function dedupeReferences(references: readonly ParsedAssetReference[]): ParsedAs
   return out
 }
 
+function dedupeIgnored(links: readonly IgnoredReferenceLink[]): IgnoredReferenceLink[] {
+  const seen = new Set<string>()
+  return links.filter((link) => {
+    const key = `${link.reason}\0${link.raw}\0${link.relation || ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+function dedupeUnresolved(links: readonly UnresolvedReferenceLink[]): UnresolvedReferenceLink[] {
+  const seen = new Set<string>()
+  return links.filter((link) => {
+    const key = `${link.reason}\0${link.raw}\0${link.relation || ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /**
  * 解析一份资产主文档的正文出向引用。
  *
  * - 支持 [[`path`]] / [[`path`|relation]]；无 backtick 的 [[...]] 只接受存量裸技能/流程名；
- * - 裸名字按技能、工作流顺序解析，同名时技能胜出并标记 ambiguous；
+ * - 裸名字按技能、工作流顺序解析；同名歧义与未知裸名字进入 unresolved，不写入 reference；
  * - workflows 额外读取 WORKFLOW.md 的节点表与 meta-data/flow.json 的 nodeRefPath；
  * - 局部节点（workflows/<name>/nodes/*.md）不是六类资产，不会产生引用。
  */
+export function parseAssetReferencesDetailed(
+  kind: AssetKind,
+  content: string,
+  options: ParseReferenceOptions = {},
+): ReferenceParseReport {
+  const nameIndex: ReferenceNameIndex = { skills: options.skills, workflows: options.workflows }
+  const body = splitFrontmatter(String(content ?? '')).body
+  const report = collectBodyReferences(body, nameIndex)
+  if (kind === 'workflows') {
+    const table = collectWorkflowTableReferences(body)
+    const flow = collectFlowReferences(options.flowJson)
+    report.references.push(...table.references, ...flow.references)
+    report.ignored.push(...table.ignored, ...flow.ignored)
+    report.unresolved.push(...table.unresolved, ...flow.unresolved)
+    report.diagnostics.push(...flow.diagnostics)
+  }
+  return {
+    references: dedupeReferences(report.references),
+    ignored: dedupeIgnored(report.ignored),
+    unresolved: dedupeUnresolved(report.unresolved),
+    diagnostics: report.diagnostics,
+  }
+}
+
 export function parseAssetReferences(
   kind: AssetKind,
   content: string,
   options: ParseReferenceOptions = {},
 ): ParsedAssetReference[] {
-  const nameIndex: ReferenceNameIndex = { skills: options.skills, workflows: options.workflows }
-  const body = splitFrontmatter(String(content ?? '')).body
-  const references = collectBodyReferences(body, nameIndex)
-  if (kind === 'workflows') {
-    references.push(...collectWorkflowTableReferences(body))
-    references.push(...collectFlowReferences(options.flowJson).references)
-  }
-  return dedupeReferences(references)
+  return parseAssetReferencesDetailed(kind, content, options).references
 }
 
 function extractDeclaredField(raw: string): string | null {
@@ -359,7 +469,9 @@ export function readDeclaredReferences(content: string): {
   }
   let parsed: any
   try {
-    parsed = parseYaml(field)?.reference
+    const document = parseDocument(field)
+    if (document.errors.length > 0) throw document.errors[0]
+    parsed = (document.toJS() as any)?.reference
   } catch (e: any) {
     const message = `reference 字段不是合法 YAML: ${e?.message ?? String(e)}`
     return {
@@ -470,33 +582,22 @@ export function renderReferenceFrontmatter(content: string, references: readonly
  * flow.json 损坏等无法完整解析的情况返回 error，调用方可单项跳过。
  */
 export function rewriteAssetReferences(input: ReferenceRewriteInput): ReferenceRewriteResult {
-  const references = parseAssetReferences(input.kind, input.content, {
+  const report = parseAssetReferencesDetailed(input.kind, input.content, {
     name: input.name,
     flowJson: input.flowJson,
     skills: input.knownSkills,
     workflows: input.knownWorkflows,
   })
-  const flowDiagnostics = input.kind === 'workflows'
-    ? collectFlowReferences(input.flowJson).diagnostics
-    : []
-  const diagnostics: ReferenceDiagnostic[] = [
-    ...flowDiagnostics,
-    ...references
-      .filter((reference) => reference.ambiguous)
-      .map((reference) => ({
-        code: 'ambiguous-bare-reference' as const,
-        severity: 'warning' as const,
-        message: `裸名字 ${reference.name} 同时命中技能与工作流，已按设计优先技能`,
-        reference: { type: reference.type, name: reference.name },
-        alternatives: reference.alternatives,
-      })),
-  ]
+  const references = report.references
+  const diagnostics = report.diagnostics
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     return {
       content: input.content,
       references,
       validation: { valid: false, missing: [], extra: [], diagnostics },
       diagnostics,
+      ignored: report.ignored,
+      unresolved: report.unresolved,
       error: diagnostics.find((diagnostic) => diagnostic.severity === 'error')?.message,
     }
   }
@@ -507,6 +608,8 @@ export function rewriteAssetReferences(input: ReferenceRewriteInput): ReferenceR
     references,
     validation,
     diagnostics: [...diagnostics, ...validation.diagnostics],
+    ignored: report.ignored,
+    unresolved: report.unresolved,
     ...(validation.valid ? {} : { error: validation.error || 'reference 校验失败' }),
   }
 }
@@ -533,6 +636,8 @@ export function rewriteReferenceFiles(input: {
       primaryPath,
       references: [],
       diagnostics: [],
+      ignored: [],
+      unresolved: [],
       missing: [],
       extra: [],
       error: '没有可生成 reference 的主 Markdown',
@@ -556,6 +661,8 @@ export function rewriteReferenceFiles(input: {
     primaryPath,
     references: rewritten.references,
     diagnostics: rewritten.diagnostics,
+    ignored: rewritten.ignored,
+    unresolved: rewritten.unresolved,
     missing: rewritten.validation.missing,
     extra: rewritten.validation.extra,
     ...(rewritten.error ? { error: rewritten.error } : {}),
@@ -569,7 +676,11 @@ export function validateReferenceFiles(input: {
   files: readonly ReferenceFile[]
   knownSkills?: readonly string[]
   knownWorkflows?: readonly string[]
-}): ReferenceValidation & { references: ParsedAssetReference[] } {
+}): ReferenceValidation & {
+  references: ParsedAssetReference[]
+  ignored: IgnoredReferenceLink[]
+  unresolved: UnresolvedReferenceLink[]
+} {
   const primaryPath = primaryRelPathForFiles(input.kind, input.files)
   if (!primaryPath) {
     return {
@@ -578,6 +689,8 @@ export function validateReferenceFiles(input: {
       extra: [],
       diagnostics: [],
       references: [],
+      ignored: [],
+      unresolved: [],
       error: '没有可校验 reference 的主 Markdown',
     }
   }
@@ -585,23 +698,22 @@ export function validateReferenceFiles(input: {
   const flowJson = input.kind === 'workflows'
     ? input.files.find((file) => file.relPath === 'meta-data/flow.json')?.content
     : undefined
-  const references = parseAssetReferences(input.kind, primary.content, {
+  const report = parseAssetReferencesDetailed(input.kind, primary.content, {
     name: input.name,
     flowJson,
     skills: input.knownSkills,
     workflows: input.knownWorkflows,
   })
-  const flowDiagnostics = input.kind === 'workflows'
-    ? collectFlowReferences(flowJson).diagnostics
-    : []
-  const validation = validateAssetReferences(primary.content, references)
-  const diagnostics = [...flowDiagnostics, ...validation.diagnostics]
+  const validation = validateAssetReferences(primary.content, report.references)
+  const diagnostics = [...report.diagnostics, ...validation.diagnostics]
   const fatal = diagnostics.find((diagnostic) => diagnostic.severity === 'error')
   return {
     ...validation,
     valid: validation.valid && !fatal,
     diagnostics,
-    references,
+    references: report.references,
+    ignored: report.ignored,
+    unresolved: report.unresolved,
     ...(fatal ? { error: fatal.message } : validation.error ? { error: validation.error } : {}),
   }
 }

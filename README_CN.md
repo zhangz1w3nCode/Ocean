@@ -138,11 +138,11 @@ reference:
     relation: 可选自由文本标签
 ```
 
-声明的 `type` + `name` 集合必须与正文解析结果完全一致；`relation` 不推断、不枚举，也不参与集合比较。入向引用、`whoRefs` / `whatRefs` 与影响面每次全量扫描线上 `.ocean/` 目录现算，不落盘、不缓存，也不包含工作流实例或局部节点。
+声明的 `type` + `name` 集合必须与正文中的“可解析引用”完全一致；`relation` 不推断、不枚举，也不参与集合比较。空引用集合省略字段。路径语法可解析但目标资产不存在时仍写入 `reference`，图中对应节点标 `missing: true` 供 doctor 报告。
 
-存量裸名字（`[[name]]`）先解析技能、再解析工作流；技能与工作流同名时记录歧义告警，同时保持上述技能优先顺序。
+存量裸名字（`[[name]]`）先解析技能、再解析工作流；技能与工作流同名时视为歧义：不产生 `type`、不写入 `reference`，进入 unresolved 清单，但保存与审核不失败。
 
-`skills/` 等库引用和 `codebases/<name>/` 仍是合法的正文链接，但不属于六类资产引用，因此不会进入 `reference` 索引或引用图。
+`skills/` 等库引用和 `codebases/<name>/` 仍是合法的正文链接，但不属于六类资产引用，会进入 ignored 清单供 doctor 显示；被跳过的 symlink 与生成的 `knowledges/INDEX.md` 也进入扫描忽略清单。图节点为 `{ kind, name, path }`，边 `from` / `to` 使用稳定的 `<kind>/<name>` 标识。`reference.graphDepth` 位于 `.ocean/setting/general.json`，非正整数会回落为 1 并产生 doctor warning。
 
 每份内容只存在于一个位置：不会出现版本漂移，不会有陈旧副本。对一个共享资产的每次改进，都会在整个系统中产生复利效应：引用越多，收益越大。
 

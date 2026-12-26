@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   diffReferenceSets,
   parseAssetReferences,
+  parseAssetReferencesDetailed,
   readDeclaredReferences,
   renderReferenceFrontmatter,
   rewriteAssetReferences,
@@ -32,7 +33,7 @@ describe('reference parser', () => {
     ])
   })
 
-  it('支持带 label 与不带 label，反引号外的 library/codebase 和 @ 裸反引号不进入索引', () => {
+  it('支持带 label 与不带 label；library/codebase 进入 ignored，@ 裸反引号不进入索引', () => {
     const body = [
       '[[`nodes/a.md`]]',
       '[[`nodes/b.md`|依赖]]',
@@ -40,12 +41,24 @@ describe('reference parser', () => {
       '`nodes/not-a-reference.md`',
       '[[nodes/not-a-reference-either.md]]',
       '[[`skills/`]]',
+      '[[`nodes/`]]',
       '[[`codebases/repo/`]]',
+      '[[`knowledges/INDEX.md`]]',
     ].join('\n')
-    expect(refs(parseAssetReferences('nodes', body))).toEqual([
+    const report = parseAssetReferencesDetailed('nodes', body)
+    expect(refs(report.references)).toEqual([
       { type: 'nodes', name: 'a' },
       { type: 'nodes', name: 'b', relation: '依赖' },
       { type: 'skills', name: 's', relation: '调用技能' },
+    ])
+    expect(report.ignored).toEqual([
+      { raw: 'skills/', reason: 'library' },
+      { raw: 'nodes/', reason: 'library' },
+      { raw: 'codebases/repo/', reason: 'codebase' },
+      { raw: 'knowledges/INDEX.md', reason: 'index' },
+    ])
+    expect(report.unresolved).toEqual([
+      { raw: 'nodes/not-a-reference-either.md', reason: 'invalid-path' },
     ])
   })
 
@@ -71,22 +84,121 @@ describe('reference parser', () => {
     ])
   })
 
-  it('裸名字先查技能再查工作流，同名时标记 ambiguous 且技能胜出', () => {
-    const parsed = parseAssetReferences('nodes', '[[同名]] [[只有流程]] [[未知]]', {
+  it('裸名字先查技能再查工作流；同名歧义不进入 reference 而进入 unresolved', () => {
+    const report = parseAssetReferencesDetailed('nodes', '[[同名]] [[只有流程]] [[未知]]', {
       skills: ['同名'],
       workflows: ['同名', '只有流程'],
     })
-    expect(refs(parsed)).toEqual([
-      { type: 'skills', name: '同名' },
+    expect(refs(report.references)).toEqual([
       { type: 'workflows', name: '只有流程' },
     ])
-    expect(parsed[0]).toMatchObject({
-      ambiguous: true,
-      alternatives: [
-        { type: 'skills', name: '同名' },
-        { type: 'workflows', name: '同名' },
-      ],
+    expect(report.unresolved).toEqual([
+      {
+        raw: '同名',
+        reason: 'ambiguous-bare-name',
+        candidates: [
+          { type: 'skills', name: '同名' },
+          { type: 'workflows', name: '同名' },
+        ],
+      },
+      { raw: '未知', reason: 'unknown-bare-name' },
+    ])
+  })
+
+  it('可解析的路径即使目标不存在也照常产生引用', () => {
+    expect(refs(parseAssetReferences('nodes', '[[`nodes/missing.md`]]'))).toEqual([
+      { type: 'nodes', name: 'missing' },
+    ])
+  })
+
+  it('局部节点路径进入 ignored，而不是 workflow 自身引用', () => {
+    const report = parseAssetReferencesDetailed('workflows', '[[`workflows/w/nodes/local.md`]]')
+    expect(report.references).toEqual([])
+    expect(report.ignored).toEqual([
+      {
+        raw: 'workflows/w/nodes/local.md',
+        reason: 'local-workflow-node',
+      },
+    ])
+  })
+
+  it('空引用删除字段，缺失字段与空集合校验等价', () => {
+    const content = '---\nname: n\n---\n\n正文\n'
+    expect(validateAssetReferences(content, []).valid).toBe(true)
+    expect(renderReferenceFrontmatter(content, [])).toBe(content)
+    const withEmpty = '---\nname: n\nreference: []\n---\n\n正文\n'
+    expect(renderReferenceFrontmatter(withEmpty, [])).toBe('---\nname: n\n---\n\n正文\n')
+  })
+
+  it('歧义裸引用重算后不写 reference，也不报错', () => {
+    const rewritten = rewriteAssetReferences({
+      kind: 'nodes',
+      name: 'n',
+      content: '---\nname: n\nreference: [{ type: skills, name: same }]\n---\n\n[[same]]\n',
+      knownSkills: ['same'],
+      knownWorkflows: ['same'],
     })
+    expect(rewritten.error).toBeUndefined()
+    expect(rewritten.references).toEqual([])
+    expect(rewritten.content).not.toContain('reference:')
+    expect(rewritten.unresolved).toEqual([
+      {
+        raw: 'same',
+        reason: 'ambiguous-bare-name',
+        candidates: [
+          { type: 'skills', name: 'same' },
+          { type: 'workflows', name: 'same' },
+        ],
+      },
+    ])
+  })
+
+  it('悬空目标是可解析引用，照常写入 reference', () => {
+    const rewritten = rewriteAssetReferences({
+      kind: 'nodes',
+      name: 'n',
+      content: '---\nname: n\n---\n\n[[`nodes/missing.md`]]\n',
+    })
+    expect(rewritten.error).toBeUndefined()
+    expect(rewritten.content).toContain('reference: [{ type: nodes, name: missing }]')
+    expect(rewritten.references).toEqual([{ type: 'nodes', name: 'missing' }])
+  })
+
+  it('无前导分类的裸名字不再被误判为技能', () => {
+    expect(parseAssetReferences('nodes', '[[unknown]]', {
+      skills: ['known'],
+      workflows: [],
+    })).toEqual([])
+  })
+
+  it('parseDocument 读取重复 key 前已由重复字段闸门拦截', () => {
+    const duplicated = '---\nreference: []\nreference: []\n---\n\n正文\n'
+    expect(readDeclaredReferences(duplicated).error).toContain('重复')
+  })
+
+  it('flow mapping 中合法 type/name 的悬空引用可以读回', () => {
+    const rendered = renderReferenceFrontmatter('---\nname: n\n---\n\n正文\n', [
+      { type: 'skills', name: 'missing' },
+    ])
+    expect(readDeclaredReferences(rendered).references).toEqual([
+      { type: 'skills', name: 'missing' },
+    ])
+  })
+
+  it('保留旧的 relation 自由文本行为', () => {
+    const parsed = parseAssetReferences('nodes', '[[`nodes/a.md`|任意 标签, 不推断]]')
+    expect(parsed[0].relation).toBe('任意 标签, 不推断')
+  })
+
+  it('同名歧义候选顺序保持技能、工作流', () => {
+    const report = parseAssetReferencesDetailed('nodes', '[[same]]', {
+      skills: ['same'],
+      workflows: ['same'],
+    })
+    expect(report.unresolved[0].candidates).toEqual([
+      { type: 'skills', name: 'same' },
+      { type: 'workflows', name: 'same' },
+    ])
   })
 
   it('工作流节点表 + flow.json 取并集，局部节点不计入', () => {

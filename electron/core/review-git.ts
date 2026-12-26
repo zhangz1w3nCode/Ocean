@@ -10,8 +10,12 @@ import {
   isSnapshotRelPath,
   normalizeAssetName,
 } from './review-paths'
-import { assetNameIndex, scanAssets } from './asset-scan'
-import { rewriteAssetReferences } from './reference'
+import { assetNameIndex, scanAssets, type AssetScanIgnored } from './asset-scan'
+import {
+  type IgnoredReferenceLink,
+  type UnresolvedReferenceLink,
+  rewriteAssetReferences,
+} from './reference'
 
 // 托管仓库根 = <project>/.ocean，默认托管分支
 export const DEFAULT_BRANCH = 'ocean-assets'
@@ -702,6 +706,9 @@ export function initReviewGit(root: string): {
   initialCommit?: string
   referenceFiles?: string[]
   referenceSkipped?: { path: string; error: string }[]
+  referenceIgnored?: IgnoredReferenceLink[]
+  referenceUnresolved?: UnresolvedReferenceLink[]
+  scanIgnored?: AssetScanIgnored[]
   error?: string
 } {
   const config = readReviewConfig(root)
@@ -726,6 +733,9 @@ export function initReviewGit(root: string): {
       hasCommits: hasCommits(root),
       referenceFiles: [],
       referenceSkipped: [],
+      referenceIgnored: [],
+      referenceUnresolved: [],
+      scanIgnored: [],
       ...(initialCommit ? { initialCommit } : {}),
     }
   }
@@ -768,6 +778,8 @@ export function initReviewGit(root: string): {
   const names = assetNameIndex(scan)
   const referenceFiles: string[] = []
   const referenceSkipped: { path: string; error: string }[] = scan.issues.map((issue) => ({ ...issue }))
+  const referenceIgnored: IgnoredReferenceLink[] = []
+  const referenceUnresolved: UnresolvedReferenceLink[] = []
   for (const asset of scan.assets) {
     const rewritten = rewriteAssetReferences({
       kind: asset.kind,
@@ -781,6 +793,8 @@ export function initReviewGit(root: string): {
       referenceSkipped.push({ path: asset.path, error: rewritten.error })
       continue
     }
+    referenceIgnored.push(...rewritten.ignored)
+    referenceUnresolved.push(...rewritten.unresolved)
     if (rewritten.content === asset.content) continue
     try {
       fs.writeFileSync(path.join(root, '.ocean', ...asset.path.split('/')), rewritten.content, 'utf-8')
@@ -816,6 +830,9 @@ export function initReviewGit(root: string): {
     hasCommits: hasCommits(root),
     referenceFiles,
     referenceSkipped,
+    referenceIgnored,
+    referenceUnresolved,
+    scanIgnored: scan.ignored,
     ...(initialCommit ? { initialCommit } : {}),
   }
 }

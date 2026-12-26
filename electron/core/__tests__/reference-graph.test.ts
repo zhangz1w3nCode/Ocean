@@ -3,7 +3,16 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { scanAssets } from '../asset-scan'
-import { buildReferenceGraph, impact, readReferenceGraphDepth, whatRefs, whoRefs } from '../reference-graph'
+import {
+  buildReferenceGraph,
+  buildReferenceGraphReport,
+  impact,
+  readReferenceGraphConfig,
+  readReferenceGraphDepth,
+  whatRefs,
+  whoRefs,
+  writeReferenceGraphDepth,
+} from '../reference-graph'
 import { renderReferenceFrontmatter } from '../reference'
 
 const roots: string[] = []
@@ -38,7 +47,7 @@ const fixture = (): string => {
 }
 
 describe('buildReferenceGraph', () => {
-  it('nodes/edges 形状固定，边端点使用相对 .ocean 的主文档 path', () => {
+  it('nodes/edges 形状固定，边端点使用 <kind>/<name> 稳定标识', () => {
     const graph = buildReferenceGraph(scanAssets(fixture()))
     expect(graph.nodes).toEqual([
       { kind: 'agents', name: 'x', path: 'agents/x.md' },
@@ -47,9 +56,25 @@ describe('buildReferenceGraph', () => {
       { kind: 'workflows', name: 'w', path: 'workflows/w/WORKFLOW.md' },
     ])
     expect(graph.edges).toEqual([
-      { from: 'agents/x.md', to: 'workflows/w/WORKFLOW.md' },
-      { from: 'nodes/a.md', to: 'skills/base/SKILL.md', relation: 'uses' },
-      { from: 'workflows/w/WORKFLOW.md', to: 'nodes/a.md' },
+      { from: 'agents/x', to: 'workflows/w' },
+      { from: 'nodes/a', to: 'skills/base', relation: 'uses' },
+      { from: 'workflows/w', to: 'nodes/a' },
+    ])
+  })
+
+  it('悬空目标写入图节点并标 missing: true，边仍存在', () => {
+    const root = fixture()
+    write(root, 'nodes/dangling.md', withRefs('dangling', [{ type: 'nodes', name: 'missing' }]))
+    const graph = buildReferenceGraph(scanAssets(root))
+    expect(graph.nodes).toContainEqual({
+      kind: 'nodes',
+      name: 'missing',
+      path: 'nodes/missing.md',
+      missing: true,
+    })
+    expect(graph.edges).toContainEqual({ from: 'nodes/dangling', to: 'nodes/missing' })
+    expect(whoRefs(graph, 'nodes', 'missing')).toEqual([
+      { kind: 'nodes', name: 'dangling', path: 'nodes/dangling.md' },
     ])
   })
 
@@ -98,5 +123,59 @@ describe('buildReferenceGraph', () => {
       'nodes/a',
       'workflows/w',
     ])
+  })
+
+  it('depth 非整数、<=0、NaN 或配置损坏时回落 1 并给 warning', () => {
+    const cases = ['{"reference":{"graphDepth":0}}', '{"reference":{"graphDepth":-1}}', '{"reference":{"graphDepth":1.5}}', '{broken']
+    for (const raw of cases) {
+      const root = fixture()
+      write(root, 'setting/general.json', raw)
+      expect(readReferenceGraphConfig(root)).toMatchObject({ graphDepth: 1 })
+      expect(readReferenceGraphConfig(root).warning).toContain('回落')
+      const graph = buildReferenceGraph(scanAssets(root))
+      expect(impact(graph, 'skills', 'base').map((node) => `${node.kind}/${node.name}@${node.depth}`)).toEqual([
+        'nodes/a@1',
+      ])
+    }
+    const root = fixture()
+    write(root, 'setting/general.json', 'reference:\n  graphDepth: .nan\n')
+    expect(readReferenceGraphConfig(root)).toMatchObject({ graphDepth: 1 })
+    expect(readReferenceGraphConfig(root).warning).toContain('回落')
+  })
+
+  it('general.json 读写保留其它字段，写入值可被 impact 使用', () => {
+    const root = fixture()
+    write(root, 'setting/general.json', JSON.stringify({ webServerEnabled: true, reference: { other: 'keep' } }))
+    expect(readReferenceGraphConfig(root)).toEqual({ graphDepth: 1 })
+    expect(writeReferenceGraphDepth(root, 3)).toEqual({ success: true })
+    expect(JSON.parse(fs.readFileSync(path.join(root, '.ocean/setting/general.json'), 'utf-8'))).toEqual({
+      webServerEnabled: true,
+      reference: { other: 'keep', graphDepth: 3 },
+    })
+    expect(readReferenceGraphDepth(root)).toBe(3)
+    expect(writeReferenceGraphDepth(root, 0).success).toBe(false)
+  })
+
+  it('doctor 汇总忽略链接、无法解析引用、悬空节点、扫描忽略项和配置 warning', () => {
+    const root = tmpRoot()
+    write(root, 'skills/same/SKILL.md', withRefs('same', []))
+    write(root, 'workflows/same/WORKFLOW.md', withRefs('same', []))
+    write(root, 'knowledges/INDEX.md', '---\nname: index\n---\n')
+    write(root, 'nodes/source.md', [
+      '---',
+      'name: source',
+      'reference: [{ type: nodes, name: missing }]',
+      '---',
+      '',
+      '[[`skills/`]] [[`codebases/repo/`]] [[`knowledges/INDEX.md`]] [[same]]',
+    ].join('\n'))
+    write(root, 'setting/general.json', '{"reference":{"graphDepth":0}}')
+
+    const report = buildReferenceGraphReport(scanAssets(root))
+    expect(report.ignored.map((link) => link.reason)).toEqual(['library', 'codebase', 'index'])
+    expect(report.unresolved[0]).toMatchObject({ raw: 'same', reason: 'ambiguous-bare-name' })
+    expect(report.missing).toContainEqual({ kind: 'nodes', name: 'missing', path: 'nodes/missing.md', missing: true })
+    expect(report.scanIgnored).toContainEqual({ path: 'knowledges/INDEX.md', reason: 'index' })
+    expect(report.warnings[0]).toContain('回落')
   })
 })

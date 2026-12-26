@@ -27,7 +27,13 @@ import { setFrontmatterFields } from './review-frontmatter'
 import { type DiffFileResult, diffReviewFiles } from './review-diff'
 import { generateKnowledgeIndex } from './knowledge-index'
 import { assetNameIndex, scanAssets } from './asset-scan'
-import { type AssetReference, type ReferenceDiagnostic, validateReferenceFiles } from './reference'
+import {
+  type AssetReference,
+  type IgnoredReferenceLink,
+  type ReferenceDiagnostic,
+  type UnresolvedReferenceLink,
+  validateReferenceFiles,
+} from './reference'
 
 export interface ApproveResult {
   success: boolean
@@ -51,6 +57,8 @@ export interface ApproveResult {
     extra: AssetReference[]
     diagnostics: ReferenceDiagnostic[]
   }
+  referenceIgnored?: IgnoredReferenceLink[]
+  referenceUnresolved?: UnresolvedReferenceLink[]
 }
 
 export interface RejectResult {
@@ -206,6 +214,8 @@ export function approveEntry(
 
   // 写盘前最后一处闸门：重新解析快照正文（工作流还含 flow.json），声明集合必须与实际集合一致。
   // 必须在 revertAssetWorktreeToHead 之前执行，校验失败时不能先破坏工作区手改。
+  let referenceIgnored: IgnoredReferenceLink[] = []
+  let referenceUnresolved: UnresolvedReferenceLink[] = []
   if (entry.primaryRelPath) {
     const names = assetNameIndex(scanAssets(root))
     const validation = validateReferenceFiles({
@@ -215,6 +225,8 @@ export function approveEntry(
       knownSkills: names.skills,
       knownWorkflows: names.workflows,
     })
+    referenceIgnored = validation.ignored
+    referenceUnresolved = validation.unresolved
     if (!validation.valid) {
       const message = `待审快照的 reference 声明与正文解析结果不一致，已拒绝通过: ${validation.error || '校验失败'}`
       return {
@@ -226,6 +238,8 @@ export function approveEntry(
           extra: validation.extra,
           diagnostics: validation.diagnostics,
         },
+        ...(validation.ignored.length > 0 ? { referenceIgnored: validation.ignored } : {}),
+        ...(validation.unresolved.length > 0 ? { referenceUnresolved: validation.unresolved } : {}),
       }
     }
   }
@@ -325,6 +339,8 @@ export function approveEntry(
     ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
     ...(force ? { forced: true } : {}),
     ...(forcedOverrides.length > 0 ? { forcedOverrides } : {}),
+    ...(referenceIgnored.length > 0 ? { referenceIgnored } : {}),
+    ...(referenceUnresolved.length > 0 ? { referenceUnresolved } : {}),
   }
 }
 
