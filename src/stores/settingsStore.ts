@@ -65,6 +65,8 @@ interface SettingsState {
 }
 
 const loadAssetRootSingleFlight = createSingleFlight<void>()
+// 用户切换资产来源的调用序：并发 setAssetRoot 时只有最新一次允许写入（后选者胜）
+let setAssetRootEpoch = 0
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   // LLM 提供商
@@ -342,16 +344,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   // 资产加载来源
   assetRoot: 'claude',
   setAssetRoot: async (root) => {
-    // 用户手动切换资产来源：先作废在飞的读盘请求，
-    // 否则旧响应 isCurrent() 仍为 true，会把用户的选择覆盖回旧值。
+    // 用户切换资产来源：取号，只有最新一次调用允许 set（并发时后选者胜）
+    const epoch = ++setAssetRootEpoch
+    // 先作废在飞的读盘请求，否则旧响应 isCurrent() 仍为 true，会把用户的选择覆盖回旧值。
     loadAssetRootSingleFlight.invalidate()
     try {
+      // 注：saveAssetRootToProject 返回 false 时仍会 set（写盘失败提示由存储层负责），
+      // 这是既有语义，本次不改。
       await saveAssetRootToProject(root)
     } finally {
       // save 期间可能又启动了新的读盘请求（如设置页 mount）：
       // 再作废一次，保证它写盘完成后返回时不能把用户选择覆盖回去。
       loadAssetRootSingleFlight.invalidate()
     }
+    if (epoch !== setAssetRootEpoch) return
     set({ assetRoot: root })
   },
   loadAssetRoot: (options) => loadAssetRootSingleFlight(async ({ isCurrent }) => {

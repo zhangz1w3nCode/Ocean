@@ -104,4 +104,23 @@ describe('settingsStore.loadAssetRoot 代际', () => {
     await duringSave
     expect(useSettingsStore.getState().assetRoot).toBe('pi')
   })
+
+  it('并发 setAssetRoot：后选者胜（先选的 save 后完成也不覆盖）', async () => {
+    useSettingsStore.setState({ assetRoot: 'claude' })
+    const first = useSettingsStore.getState().setAssetRoot('pi')
+    await flush()
+    const second = useSettingsStore.getState().setAssetRoot('codex')
+    await flush()
+    expect(saveRequests).toHaveLength(2)
+
+    // 后选者先完成
+    saveRequests[1].resolve(true)
+    await second
+    expect(useSettingsStore.getState().assetRoot).toBe('codex')
+
+    // 先选的 save 后完成：epoch 已过期，丢弃
+    saveRequests[0].resolve(true)
+    await first
+    expect(useSettingsStore.getState().assetRoot).toBe('codex')
+  })
 })
