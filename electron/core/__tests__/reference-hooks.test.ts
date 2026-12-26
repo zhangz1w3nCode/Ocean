@@ -144,13 +144,35 @@ describe('reference hooks', () => {
       source: 'create',
     })
     const queueFile = oceanPath(root, `reviewQueue/nodes/source/${saved.timestamp}/source.md`)
-    fs.writeFileSync(queueFile, fs.readFileSync(queueFile, 'utf-8').replace(/^reference:.*\n/m, ''), 'utf-8')
+    fs.writeFileSync(
+      queueFile,
+      fs.readFileSync(queueFile, 'utf-8').replace(/^reference:.*\n/m, 'reference: []\n'),
+      'utf-8',
+    )
 
     const approved = approveEntry(root, 'nodes', 'source', saved.timestamp!)
     expect(approved.success).toBe(false)
     expect(approved.error).toContain('reference')
     expect(approved.referenceError?.missing).toEqual([{ type: 'nodes', name: 'target' }])
     expect(fs.existsSync(oceanPath(root, 'nodes/source.md'))).toBe(false)
+  })
+
+  it('旧待审快照没有 reference 字段时先按正文生成再通过，不直接拒绝', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n')
+    expect(initReviewGit(root).success).toBe(true)
+    const saved = saveAsset(root, {
+      kind: 'nodes',
+      name: 'source',
+      files: [{ relPath: 'source.md', content: '---\nname: source\n---\n\n[[`nodes/target.md`]]\n' }],
+      source: 'create',
+    })
+    const queueFile = oceanPath(root, `reviewQueue/nodes/source/${saved.timestamp}/source.md`)
+    fs.writeFileSync(queueFile, fs.readFileSync(queueFile, 'utf-8').replace(/^reference:.*\n/m, ''), 'utf-8')
+
+    const approved = approveEntry(root, 'nodes', 'source', saved.timestamp!)
+    expect(approved.success).toBe(true)
+    expect(read(root, 'nodes/source.md')).toContain('reference: [{ type: nodes, name: target }]')
   })
 
   it('review init 在基线提交前生成 reference，单项 flow.json 损坏只记录跳过', () => {
