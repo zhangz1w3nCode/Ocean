@@ -32,7 +32,15 @@
     ],
     "files": [
       "dist/**/*",
-      "electron/**/*"
+      "electron/launch.cjs",
+      "electron/preload.dev.cjs",
+      "electron/server/**/*.cjs",
+      "electron/tools/**/*.cjs",
+      "electron/dist/core/**/*.js",
+      "electron/dist/source/desktop/**/*.js",
+      "electron/dist/package.json",
+      "!electron/dist/**/__tests__/**",
+      "!electron/dist/**/*.test.js"
     ],
     "extraResources": [
       {
@@ -82,6 +90,11 @@
   "license": "MIT",
   "packageManager": "pnpm@10.19.0",
   "dependencies": {
+    "fflate": "^0.8.3",
+    "get-east-asian-width": "^1.7.0",
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
     "@atomic-editor/editor": "0.6.2",
     "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.10.2",
@@ -98,17 +111,29 @@
     "@lezer/common": "^1.5.2",
     "@lezer/highlight": "^1.2.3",
     "@lezer/markdown": "^1.7.2",
+    "@tailwindcss/typography": "^0.5.19",
+    "@types/d3-force": "^3.0.10",
+    "@types/dagre": "^0.7.54",
+    "@types/node": "^26.4.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
     "@uiw/codemirror-extensions-mentions": "^4.25.5",
     "@uiw/codemirror-themes-all": "^4.25.5",
     "@uiw/react-codemirror": "^4.25.4",
+    "@vitejs/plugin-react": "^5.1.4",
     "@xyflow/react": "^12.10.0",
+    "autoprefixer": "^10.4.24",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
     "d3-force": "^3.0.0",
-    "fflate": "^0.8.3",
+    "electron": "40.4.0",
+    "electron-builder": "^26.7.0",
+    "esbuild": "^0.28.2",
     "framer-motion": "^12.34.0",
-    "get-east-asian-width": "^1.7.0",
     "highlight.js": "^11.11.1",
     "lucide-react": "^0.563.0",
     "mermaid": "^11.12.3",
+    "postcss": "^8.5.6",
     "react": "^19.2.4",
     "react-diff-viewer-continued": "^4.4.0",
     "react-dom": "^19.2.4",
@@ -117,29 +142,12 @@
     "rehype-highlight": "^7.0.2",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
-    "yaml": "^2.9.0",
-    "zustand": "^5.0.11"
-  },
-  "devDependencies": {
-    "@tailwindcss/typography": "^0.5.19",
-    "@types/d3-force": "^3.0.10",
-    "@types/dagre": "^0.7.54",
-    "@types/node": "^26.4.0",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^5.1.4",
-    "autoprefixer": "^10.4.24",
-    "concurrently": "^9.2.1",
-    "cross-env": "^10.1.0",
-    "electron": "40.4.0",
-    "electron-builder": "^26.7.0",
-    "esbuild": "^0.28.2",
-    "postcss": "^8.5.6",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vitest": "^2.1.9",
-    "wait-on": "^9.0.4"
+    "wait-on": "^9.0.4",
+    "zustand": "^5.0.11"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
