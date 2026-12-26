@@ -8,6 +8,7 @@ const deferred = <T>(): Deferred<T> => {
 }
 
 const rootRequests: Deferred<'claude' | 'pi' | 'codex'>[] = []
+const saveRequests: Deferred<boolean>[] = []
 vi.mock('../utils/storage', () => ({
   loadLLMProvidersFromFile: vi.fn(async () => []),
   addLLMProviderToFile: vi.fn(),
@@ -25,7 +26,11 @@ vi.mock('../utils/storage', () => ({
     rootRequests.push(request)
     return request.promise
   }),
-  saveAssetRootToProject: vi.fn(async () => true),
+  saveAssetRootToProject: vi.fn(() => {
+    const request = deferred<boolean>()
+    saveRequests.push(request)
+    return request.promise as Promise<boolean>
+  }),
 }))
 vi.mock('../utils/asset-config', () => ({ updateCachedAssetRoot: vi.fn() }))
 
@@ -35,8 +40,12 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
   rootRequests.length = 0
+  saveRequests.length = 0
   useSettingsStore.setState({ assetRoot: 'claude' })
 })
+
+// save 立即完成（供不关心 save 窗口的用例使用）
+const resolveSaveNow = () => saveRequests.forEach((request) => request.resolve(true))
 
 describe('settingsStore.loadAssetRoot 代际', () => {
   it('项目切换后旧响应不写回 assetRoot', async () => {
@@ -63,12 +72,36 @@ describe('settingsStore.loadAssetRoot 代际', () => {
     await flush()
     expect(rootRequests).toHaveLength(1)
 
-    await useSettingsStore.getState().setAssetRoot('pi')
+    const setting = useSettingsStore.getState().setAssetRoot('pi')
+    await flush()
+    resolveSaveNow()
+    await setting
     expect(useSettingsStore.getState().assetRoot).toBe('pi')
 
     // 旧请求后完成：必须被丢弃（用户选择优先）
     rootRequests[0].resolve('claude')
     await pendingLoad
+    expect(useSettingsStore.getState().assetRoot).toBe('pi')
+  })
+
+  it('save 期间启动的 load 也不能覆盖用户选择（窄窗口）', async () => {
+    useSettingsStore.setState({ assetRoot: 'claude' })
+    const setting = useSettingsStore.getState().setAssetRoot('pi')
+    await flush()
+    expect(saveRequests).toHaveLength(1)
+
+    // save 还没完成时，设置页 mount 触发了新的读盘
+    const duringSave = useSettingsStore.getState().loadAssetRoot()
+    await flush()
+    expect(rootRequests).toHaveLength(1)
+
+    saveRequests[0].resolve(true)
+    await setting
+    expect(useSettingsStore.getState().assetRoot).toBe('pi')
+
+    // 这个读盘请求返回旧值：必须被 save 完成后的二次 invalidate 作废
+    rootRequests[0].resolve('claude')
+    await duringSave
     expect(useSettingsStore.getState().assetRoot).toBe('pi')
   })
 })
