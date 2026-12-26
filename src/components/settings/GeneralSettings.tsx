@@ -11,8 +11,12 @@ interface CliCheckResult {
   installed: boolean
   working: boolean
   version: string | null
+  cliVersion: string | null
+  appVersion: string | null
   commandPath: string | null
   wrapperPath: string | null
+  onPath: boolean
+  error: string | null
 }
 
 export const GeneralSettings: FC = () => {
@@ -73,6 +77,9 @@ export const GeneralSettings: FC = () => {
   const [skillInstalled, setSkillInstalled] = useState<boolean | null>(null)
   const [checkingSkill, setCheckingSkill] = useState(false)
   const [installingSkill, setInstallingSkill] = useState(false)
+  const cliUsable = !!cliStatus?.installed && !!cliStatus?.working && cliStatus?.onPath === true
+  const cliNeedsUpdate = cliUsable && !!cliStatus?.cliVersion && !!cliStatus?.appVersion &&
+    cliStatus?.cliVersion !== cliStatus?.appVersion
 
   const checkCli = useCallback(async (showToast = false) => {
     setChecking(true)
@@ -80,8 +87,10 @@ export const GeneralSettings: FC = () => {
       const result = await window.electronAPI?.checkCliInstalled()
       setCliStatus(result ?? null)
       if (showToast) {
-        if (result?.installed && result?.working) {
+        if (result?.installed && result?.working && result?.onPath) {
           addToast('CLI 已安装且可用', 'success')
+        } else if (result?.installed && result?.onPath === false) {
+          addToast('CLI 已安装但不在 PATH', 'warning')
         } else if (result?.installed && !result?.working) {
           addToast('CLI 已安装但无法正常运行', 'warning')
         } else {
@@ -181,25 +190,32 @@ export const GeneralSettings: FC = () => {
                   <Loader2 size={14} className="animate-spin text-macos-text-tertiary" />
                   <span className="text-macos-text-tertiary">检测中...</span>
                 </>
-              ) : cliStatus?.installed && cliStatus?.working ? (
+              ) : cliUsable ? (
                 <>
                   <CheckCircle2 size={14} className="text-green-500" />
                   <span className="text-macos-text">已安装且可用</span>
-                  {cliStatus.version && (
+                  {cliStatus?.version && (
                     <span className="px-2 py-0.5 bg-green-50 rounded font-mono text-green-600 text-xs">
-                      v{cliStatus.version}
+                      v{cliStatus?.version}
                     </span>
                   )}
-                  {cliStatus.commandPath && (
+                  {cliNeedsUpdate && (
+                    <span className="px-2 py-0.5 bg-amber-50 rounded text-amber-600 text-xs">
+                      需要更新（app v{cliStatus?.appVersion}）
+                    </span>
+                  )}
+                  {cliStatus?.commandPath && (
                     <span className="px-2 py-0.5 bg-gray-50 rounded font-mono text-macos-text-tertiary">
-                      {cliStatus.commandPath}
+                      {cliStatus?.commandPath}
                     </span>
                   )}
                 </>
-              ) : cliStatus?.installed && !cliStatus?.working ? (
+              ) : cliStatus?.installed ? (
                 <>
                   <AlertCircle size={14} className="text-amber-500" />
-                  <span className="text-macos-text-secondary">已安装但无法正常运行，请重新安装</span>
+                  <span className="text-macos-text-secondary">
+                    {cliStatus.onPath === false ? '已安装但不在 PATH，请重新安装' : '已安装但无法正常运行，请重新安装'}
+                  </span>
                 </>
               ) : (
                 <>
@@ -211,10 +227,10 @@ export const GeneralSettings: FC = () => {
 
             {/* 操作按钮 */}
             <div className="mt-3 flex items-center gap-2">
-              {(!cliStatus?.installed || !cliStatus?.working) && !installing && (
+              {!cliUsable && !installing && (
                 <Button variant="outline" size="sm" onClick={installCli}
                   className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400">
-                  {cliStatus?.installed && !cliStatus?.working ? '重新安装 CLI' : '安装 CLI'}
+                  {cliStatus?.installed ? '重新安装 CLI' : '安装 CLI'}
                 </Button>
               )}
               {installing && (

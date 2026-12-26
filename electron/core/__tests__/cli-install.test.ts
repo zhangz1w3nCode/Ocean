@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url)
 const cliInstall = require('../../cli-install.cjs') as {
   installCli: (o: any) => any
   checkCliInstalled: (o: any) => any
-  classifyExistingFile: (target: string, appBinaryPath?: string) => any
+  classifyExistingFile: (target: string) => any
 }
 
 const tmpDirs: string[] = []
@@ -50,7 +50,12 @@ describe('installCli 安装链路（临时目录）', () => {
   it('软链安装到首个可写候选目录', () => {
     const dir1 = path.join(mkTmp('ocean-cliinstall-cand-'), 'bin1')
     const dir2 = path.join(mkTmp('ocean-cliinstall-cand-'), 'bin2')
-    const r = cliInstall.installCli({ homeDir: home, binaryPath: binSource, candidateDirs: [dir1, dir2] })
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [dir1, dir2],
+      usePathLookup: false,
+    })
     expect(r.success).toBe(true)
     expect(r.method).toBe('symlink')
     expect(r.path).toBe(path.join(dir1, 'ocean'))
@@ -64,10 +69,18 @@ describe('installCli 安装链路（临时目录）', () => {
   it('识别并替换旧的 ocean.js shell wrapper', () => {
     const cand = path.join(mkTmp('ocean-cliinstall-mig-'), 'bin')
     const target = path.join(cand, 'ocean')
-    writeExecutable(target, '#!/bin/sh\nexec "/usr/bin/node" "/somewhere/cli/bin/ocean.js" "$@"\n')
+    writeExecutable(
+      target,
+      '#!/bin/sh\nexec "/usr/bin/node" "/Applications/Ocean.app/Contents/Resources/cli/bin/ocean.js" "$@"\n',
+    )
     // 迁移前：被判定为 Ocean 旧 wrapper
-    expect(cliInstall.classifyExistingFile(target, binSource).owned).toBe(true)
-    const r = cliInstall.installCli({ homeDir: home, binaryPath: binSource, candidateDirs: [cand] })
+    expect(cliInstall.classifyExistingFile(target).owned).toBe(true)
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [cand],
+      usePathLookup: false,
+    })
     expect(r.success).toBe(true)
     expect(fs.lstatSync(target).isSymbolicLink()).toBe(true)
     expect(fs.readlinkSync(target)).toBe(binSource)
@@ -80,7 +93,12 @@ describe('installCli 安装链路（临时目录）', () => {
     fs.mkdirSync(cand1, { recursive: true })
     fs.writeFileSync(foreign, 'this is some other tool named ocean\nnot a wrapper\n')
     const before = fs.readFileSync(foreign, 'utf-8')
-    const r = cliInstall.installCli({ homeDir: home, binaryPath: binSource, candidateDirs: [cand1, cand2] })
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [cand1, cand2],
+      usePathLookup: false,
+    })
     expect(r.success).toBe(true)
     expect(r.path).toBe(path.join(cand2, 'ocean'))
     expect(r.skipped.length).toBe(1)
@@ -94,7 +112,12 @@ describe('installCli 安装链路（临时目录）', () => {
     fs.mkdirSync(cand1, { recursive: true })
     fs.writeFileSync(foreign, '#!/bin/sh\necho another ocean\n')
     const before = fs.readFileSync(foreign, 'utf-8')
-    const r = cliInstall.installCli({ homeDir: home, binaryPath: binSource, candidateDirs: [cand1] })
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [cand1],
+      usePathLookup: false,
+    })
     expect(r.success).toBe(false)
     expect(fs.readFileSync(foreign, 'utf-8')).toBe(before)
   })
@@ -109,7 +132,12 @@ describe('installCli 安装链路（临时目录）', () => {
       throw e
     }
     try {
-      const r = cliInstall.installCli({ homeDir: home, binaryPath: binSource, candidateDirs: [cand] })
+      const r = cliInstall.installCli({
+        homeDir: home,
+        binaryPath: binSource,
+        candidateDirs: [cand],
+        usePathLookup: false,
+      })
       expect(r.success).toBe(true)
       expect(r.method).toBe('copy')
       expect(String(r.reason)).toContain('EPERM')
@@ -120,9 +148,132 @@ describe('installCli 安装链路（临时目录）', () => {
       ;(fsCjs as any).symlinkSync = originalSymlink
     }
   })
+
+  it('PATH 首位旧 wrapper、次位可写目录 -> 原位替换首位后再执行清理', () => {
+    const firstDir = path.join(mkTmp('ocean-cliinstall-path-first-'), 'bin')
+    const secondDir = path.join(mkTmp('ocean-cliinstall-path-second-'), 'bin')
+    const first = path.join(firstDir, 'ocean')
+    fs.mkdirSync(secondDir, { recursive: true })
+    writeExecutable(
+      first,
+      '#!/bin/sh\nexec "/usr/bin/node" "/Applications/Ocean.app/Contents/Resources/cli/bin/ocean.js" "$@"\n',
+    )
+
+    const pathEnv = [firstDir, secondDir].join(path.delimiter)
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [firstDir, secondDir],
+      pathEnv,
+    })
+
+    expect(r).toMatchObject({
+      success: true,
+      path: first,
+      method: 'symlink',
+      onPath: true,
+    })
+    expect(fs.lstatSync(first).isSymbolicLink()).toBe(true)
+    expect(fs.readlinkSync(first)).toBe(binSource)
+    expect(fs.readFileSync(first, 'utf-8')).toBe(VERSION_JSON_BIN)
+
+    const st = cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv,
+      candidatePaths: [first, path.join(secondDir, 'ocean')],
+      appVersion: '0.0.18',
+    })
+    expect(st).toMatchObject({
+      installed: true,
+      working: true,
+      cliVersion: '0.0.18',
+      appVersion: '0.0.18',
+      commandPath: first,
+      onPath: true,
+    })
+  })
+
+  it('安装后清理其它候选位置的 Ocean 旧 wrapper，但保留非 Ocean 同名文件', () => {
+    const installDir = path.join(mkTmp('ocean-cliinstall-clean-install-'), 'bin')
+    const staleDir = path.join(mkTmp('ocean-cliinstall-clean-stale-'), 'bin')
+    const foreignDir = path.join(mkTmp('ocean-cliinstall-clean-foreign-'), 'bin')
+    const stale = path.join(staleDir, 'ocean')
+    const foreign = path.join(foreignDir, 'ocean')
+    writeExecutable(
+      stale,
+      '#!/bin/sh\nexec "/usr/bin/node" "/Applications/Ocean.app/Contents/Resources/cli/bin/ocean.js" "$@"\n',
+    )
+    fs.mkdirSync(foreignDir, { recursive: true })
+    fs.writeFileSync(foreign, '#!/bin/sh\necho another ocean\n')
+
+    // staleDir 故意不放进 PATH：安装点落在 installDir，同时仍需清理 staleDir 的 Ocean 旧产物。
+    const r = cliInstall.installCli({
+      homeDir: home,
+      binaryPath: binSource,
+      candidateDirs: [installDir, staleDir, foreignDir],
+      pathEnv: installDir,
+    })
+
+    expect(r.success).toBe(true)
+    expect(r.path).toBe(path.join(installDir, 'ocean'))
+    expect(r.onPath).toBe(true)
+    expect(r.cleaned).toEqual([{ path: stale, kind: 'legacy-wrapper' }])
+    expect(fs.existsSync(stale)).toBe(false)
+    expect(fs.readFileSync(foreign, 'utf-8')).toBe('#!/bin/sh\necho another ocean\n')
+  })
 })
 
 describe('checkCliInstalled working 判定（--version --json 契约）', () => {
+  it.each([126, 127])('PATH 首位坏 wrapper（exit %i）、次位好软链 -> working=false 且 commandPath=首位', (exitCode) => {
+    const badDir = path.join(mkTmp('ocean-cliprobe-path-bad-'), 'bin')
+    const goodDir = path.join(mkTmp('ocean-cliprobe-path-good-'), 'bin')
+    const bad = path.join(badDir, 'ocean')
+    const good = path.join(goodDir, 'ocean')
+    writeExecutable(bad, `#!/bin/sh\necho "broken wrapper" 1>&2\nexit ${exitCode}\n`)
+    fs.mkdirSync(goodDir, { recursive: true })
+    fs.symlinkSync(binSource, good)
+
+    const st = cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv: [badDir, goodDir].join(path.delimiter),
+      candidatePaths: [bad, good],
+    })
+
+    expect(st).toMatchObject({
+      installed: true,
+      working: false,
+      version: null,
+      cliVersion: null,
+      commandPath: bad,
+      onPath: true,
+    })
+    expect(String(st.error)).toContain('broken wrapper')
+  })
+
+  it('PATH 找不到时回退候选扫描，并标记 onPath=false', () => {
+    const goodDir = path.join(mkTmp('ocean-cliprobe-offpath-'), 'bin')
+    const emptyDir = mkTmp('ocean-cliprobe-empty-path-')
+    const good = path.join(goodDir, 'ocean')
+    writeExecutable(good, VERSION_JSON_BIN)
+
+    const st = cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv: emptyDir,
+      candidatePaths: [good],
+      appVersion: '2.0.0',
+    })
+
+    expect(st).toMatchObject({
+      installed: true,
+      working: true,
+      version: '0.0.18',
+      cliVersion: '0.0.18',
+      appVersion: '2.0.0',
+      commandPath: good,
+      onPath: false,
+    })
+  })
+
   it('退出码非 0 且 stderr 非空 -> working=false（旧实现会误判 true）', () => {
     const p = path.join(mkTmp('ocean-cliprobe-bad-'), 'ocean')
     writeExecutable(p, '#!/bin/sh\necho "wrapper started but failed" 1>&2\nexit 1\n')

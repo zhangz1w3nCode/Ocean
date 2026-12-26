@@ -3,7 +3,7 @@
 //
 // 安装目标：把 app 内的自包含 CLI 二进制以「软链优先、复制兜底」的方式放到 PATH 目录。
 // 候选顺序：/usr/local/bin → /opt/homebrew/bin → ~/.ocean/bin（与旧实现保持一致）。
-// 只有能确认是 Ocean 自己留下的文件（旧 wrapper / 指向 ocean 二进制的软链 / 与当前二进制完全一致的副本）
+// 只有能确认是 Ocean 自己留下的文件（旧 ocean.js shell wrapper / 指向 Ocean CLI 产物的软链）
 // 才会被替换；其它同名文件一律跳过，绝不删除。
 
 const fs = require('fs')
@@ -43,47 +43,26 @@ function readHead(filePath, n) {
   }
 }
 
-function isMachO(head) {
-  if (!head || head.length < 4) return false
-  const be = head.readUInt32BE(0)
-  const le = head.readUInt32LE(0)
-  // MH_MAGIC / MH_MAGIC_64 / FAT_MAGIC / FAT_CIGAM，按大小端各取一次
-  const magics = [0xfeedface, 0xfeedfacf, 0xcafebabe, 0xbebafeca]
-  return magics.includes(be) || magics.includes(le)
-}
-
 function isLegacyOceanWrapper(head) {
   if (!head || head.length < 2) return false
   const text = head.toString('utf-8')
   // 旧实现写出的 shell 包装：`#!/bin/sh\nexec "<node>" "<...>/ocean.js" "$@"`
-  return text.startsWith('#!') && /ocean\.js/i.test(text) && /\bexec\b/.test(text)
+  return text.startsWith('#!') && /Resources[\/\\]cli[\/\\]bin[\/\\]ocean\.js/i.test(text) && /\bexec\b/.test(text)
 }
 
 function isOceanSymlinkTarget(link) {
   if (!link) return false
   const normalized = link.split(path.sep).join('/')
   return (
-    /\/Resources\/cli\/ocean$/.test(normalized) ||
-    /\/dist\/cli\/ocean$/.test(normalized) ||
     /\/Ocean\.app\/Contents\/Resources\/cli\/ocean$/.test(normalized) ||
-    /(^|\/)ocean\.js$/.test(normalized)
+    /\/Resources\/cli\/bin\/ocean\.js$/.test(normalized) ||
+    /\/electron\/dist\/cli\/ocean$/.test(normalized)
   )
-}
-
-function filesEqual(a, b) {
-  try {
-    const sa = fs.statSync(a)
-    const sb = fs.statSync(b)
-    if (sa.size !== sb.size) return false
-    return fs.readFileSync(a).equals(fs.readFileSync(b))
-  } catch {
-    return false
-  }
 }
 
 // 判断候选路径上已有的 `ocean` 是否由 Ocean 自己安装，决定能否安全替换。
 // 返回 { exists, kind, owned, target? }
-function classifyExistingFile(target, appBinaryPath) {
+function classifyExistingFile(target) {
   let st
   try {
     st = fs.lstatSync(target)
@@ -93,15 +72,13 @@ function classifyExistingFile(target, appBinaryPath) {
   if (st.isSymbolicLink()) {
     let link = ''
     try { link = fs.readlinkSync(target) } catch {}
-    return { exists: true, kind: 'symlink', owned: isOceanSymlinkTarget(link), target: link }
+    const resolvedLink = link && !path.isAbsolute(link) ? path.resolve(path.dirname(target), link) : link
+    return { exists: true, kind: 'symlink', owned: isOceanSymlinkTarget(resolvedLink), target: resolvedLink }
   }
   if (st.isFile()) {
     const head = readHead(target, 4096)
     if (isLegacyOceanWrapper(head)) {
       return { exists: true, kind: 'legacy-wrapper', owned: true }
-    }
-    if (appBinaryPath && isMachO(head) && filesEqual(target, appBinaryPath)) {
-      return { exists: true, kind: 'binary-copy', owned: true }
     }
     return { exists: true, kind: 'other', owned: false }
   }
@@ -158,6 +135,49 @@ function placeBinary(target, binaryPath) {
   }
 }
 
+function resolvePathEnv(pathEnv) {
+  if (typeof pathEnv === 'string') return pathEnv
+  return process.env.PATH || ''
+}
+
+// 用与用户命令解析一致的方式定位 `ocean`；pathEnv 仅供测试注入临时 PATH。
+function findCommandOnPath(name, pathEnv) {
+  try {
+    const env = { ...process.env, PATH: resolvePathEnv(pathEnv) }
+    const out = child_process.execSync(`command -v ${name}`, {
+      encoding: 'utf-8',
+      env,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    if (!out) return null
+    const first = out.split(/\r?\n/)[0].trim()
+    return first ? path.resolve(first) : null
+  } catch {
+    return null
+  }
+}
+
+function probeCli(commandPath, timeoutMs) {
+  try {
+    const out = child_process.execFileSync(commandPath, ['--version', '--json'], {
+      encoding: 'utf-8',
+      timeout: timeoutMs,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const info = JSON.parse(out)
+    if (info && info.version) {
+      return { working: true, version: String(info.version), error: null }
+    }
+    return { working: false, version: null, error: '--version --json 输出缺少 version 字段' }
+  } catch (e) {
+    const stderr = e && e.stderr ? e.stderr.toString().trim() : ''
+    const status = e && typeof e.status === 'number' ? `exit ${e.status}` : ''
+    const fallback = (e && e.message) || 'probe failed'
+    const error = stderr || (status ? `${status}: ${fallback}` : fallback)
+    return { working: false, version: null, error }
+  }
+}
+
 /**
  * 安装 CLI。
  * @param {object} options
@@ -165,11 +185,15 @@ function placeBinary(target, binaryPath) {
  * @param {string} [options.homeDir]    用户 home（默认 os.homedir()）
  * @param {string[]} [options.candidateDirs] 覆盖候选目录（测试用）
  * @param {string|null} [options.currentProjectPath] 写入 ~/.ocean/cli-root
+ * @param {string} [options.pathEnv]    解析 PATH 的字符串（测试用）
+ * @param {boolean} [options.usePathLookup] 是否优先处理 PATH 上实际生效的 Ocean 安装点（默认 true）
  */
 function installCli(options = {}) {
   const homeDir = options.homeDir || os.homedir()
   const binaryPath = options.binaryPath ? path.resolve(options.binaryPath) : ''
-  const candidateDirs = options.candidateDirs || defaultInstallDirs(homeDir)
+  const candidateDirs = [...new Set(
+    (options.candidateDirs || defaultInstallDirs(homeDir)).map((dir) => path.resolve(dir)),
+  )]
 
   if (!binaryPath || !fs.existsSync(binaryPath)) {
     return { success: false, error: `CLI 二进制未找到: ${binaryPath || '(未提供)'}，请先运行 build:cli` }
@@ -177,10 +201,30 @@ function installCli(options = {}) {
 
   writeCliRoot(homeDir, options.currentProjectPath)
 
+  const pathEnv = resolvePathEnv(options.pathEnv)
+  const pathCommand = options.usePathLookup === false ? null : findCommandOnPath(BIN_NAME, pathEnv)
+  const activeExisting = pathCommand ? classifyExistingFile(pathCommand) : null
+
+  // PATH 上实际生效的 Ocean 安装点优先；其次是默认候选目录。
+  const installDirs = []
+  const seenDirs = new Set()
+  const addDir = (dir) => {
+    if (!dir) return
+    const abs = path.resolve(dir)
+    if (seenDirs.has(abs)) return
+    seenDirs.add(abs)
+    installDirs.push(abs)
+  }
+  if (pathCommand && activeExisting && activeExisting.exists && activeExisting.owned) {
+    addDir(path.dirname(pathCommand))
+  }
+  for (const dir of candidateDirs) addDir(dir)
+
   const skipped = []
-  for (const dir of candidateDirs) {
+  let installed = null
+  for (const dir of installDirs) {
     const target = path.join(dir, BIN_NAME)
-    const existing = classifyExistingFile(target, binaryPath)
+    const existing = classifyExistingFile(target)
 
     if (existing.exists && !existing.owned) {
       skipped.push({ dir, reason: `已存在非 Ocean 的同名文件（${existing.kind}），已跳过` })
@@ -218,34 +262,99 @@ function installCli(options = {}) {
       ? '已安装（软链指向 app 内的 CLI 二进制，随 app 更新生效）'
       : `已安装（软链失败，已复制二进制；原因 ${placed.reason}）`
 
-    return {
-      success: true,
+    installed = {
+      dir,
       path: target,
       method: placed.method,
       reason: placed.reason,
       note,
-      skipped,
+    }
+    break
+  }
+
+  if (!installed) return { success: false, error: '所有候选目录安装失败', skipped }
+
+  // 安装成功后，清理其它候选位置上由 Ocean 自己留下的旧产物；非 Ocean 文件绝不删除。
+  const cleanupTargets = []
+  const seenTargets = new Set()
+  const addCleanupTarget = (target) => {
+    if (!target) return
+    const abs = path.resolve(target)
+    if (seenTargets.has(abs) || abs === path.resolve(installed.path)) return
+    seenTargets.add(abs)
+    cleanupTargets.push(abs)
+  }
+  if (pathCommand) addCleanupTarget(pathCommand)
+  for (const dir of installDirs) addCleanupTarget(path.join(dir, BIN_NAME))
+
+  const cleaned = []
+  for (const target of cleanupTargets) {
+    const existing = classifyExistingFile(target)
+    if (!existing.exists || !existing.owned) continue
+    try {
+      fs.rmSync(target, { force: true })
+      cleaned.push({ path: target, kind: existing.kind })
+    } catch (e) {
+      skipped.push({
+        dir: path.dirname(target),
+        reason: `无法清理旧 Ocean 产物 ${target}: ${(e && e.code) || (e && e.message) || e}`,
+      })
     }
   }
 
-  return { success: false, error: '所有候选目录安装失败', skipped }
+  const visibleCommand = findCommandOnPath(BIN_NAME, pathEnv)
+  const onPath = !!visibleCommand && path.resolve(visibleCommand) === path.resolve(installed.path)
+
+  return {
+    success: true,
+    ...installed,
+    onPath,
+    cleaned,
+    skipped,
+  }
 }
 
 /**
  * 探测 CLI 是否已安装且可运行。
- * 契约：用 `--version --json` 判定，5 秒超时；任何执行/解析失败都算 working=false。
+ * 契约：优先以 `command -v ocean` 实际命中的命令为准；命中的命令执行失败时直接返回
+ * working=false，不再回退扫描其它候选。只有 PATH 上找不到时才扫描已知安装位置，
+ * 此时 onPath=false。判定仍用 `--version --json`，5 秒超时。
  * @param {object} options
  * @param {string} [options.homeDir]
  * @param {string[]} [options.candidatePaths] 覆盖探测路径（测试用）
  * @param {boolean} [options.usePathLookup] 是否先走 `command -v ocean`（默认 true）
+ * @param {string} [options.pathEnv] 解析 PATH 的字符串（测试用）
+ * @param {string|null} [options.appVersion] 当前 app 版本，用于设置页提示更新
  * @param {number} [options.timeoutMs] 默认 5000
  */
 function checkCliInstalled(options = {}) {
   const homeDir = options.homeDir || os.homedir()
   const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 5000
   const usePathLookup = options.usePathLookup !== false
+  const pathEnv = resolvePathEnv(options.pathEnv)
+  const appVersion = options.appVersion || null
   const candidates = options.candidatePaths || defaultProbePaths(homeDir)
 
+  // PATH 实际命中的命令就是用户 shell 会执行的 ocean：成功/失败均以它为准。
+  if (usePathLookup) {
+    const found = findCommandOnPath(BIN_NAME, pathEnv)
+    if (found) {
+      const probe = probeCli(found, timeoutMs)
+      return {
+        installed: true,
+        working: probe.working,
+        version: probe.version,
+        cliVersion: probe.version,
+        appVersion,
+        commandPath: found,
+        wrapperPath: found,
+        onPath: true,
+        error: probe.error,
+      }
+    }
+  }
+
+  // PATH 上没有 ocean：回退扫描已知安装点，但明确标记 onPath=false。
   const ordered = []
   const seen = new Set()
   const push = (p) => {
@@ -255,15 +364,6 @@ function checkCliInstalled(options = {}) {
     seen.add(abs)
     ordered.push(abs)
   }
-
-  if (usePathLookup) {
-    try {
-      const found = child_process.execSync('command -v ocean', { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-      if (found) push(found)
-    } catch {
-      // App 的 PATH 里没有 ocean，回退到已知安装位置
-    }
-  }
   for (const p of candidates) push(p)
 
   let firstExisting = null
@@ -271,29 +371,32 @@ function checkCliInstalled(options = {}) {
   for (const commandPath of ordered) {
     if (!fs.existsSync(commandPath)) continue
     if (!firstExisting) firstExisting = commandPath
-    try {
-      const out = child_process.execSync(`"${commandPath}" --version --json`, {
-        encoding: 'utf-8',
-        timeout: timeoutMs,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-      const info = JSON.parse(out)
-      if (info && info.version) {
-        return { installed: true, working: true, version: info.version, commandPath, wrapperPath: commandPath, error: null }
+    const probe = probeCli(commandPath, timeoutMs)
+    if (probe.working) {
+      return {
+        installed: true,
+        working: true,
+        version: probe.version,
+        cliVersion: probe.version,
+        appVersion,
+        commandPath,
+        wrapperPath: commandPath,
+        onPath: false,
+        error: null,
       }
-      lastError = '--version --json 输出缺少 version 字段'
-    } catch (e) {
-      // 执行失败 / 超时 / 非 JSON：一律视为不可用（不再根据 stderr 猜测）
-      lastError = (e && e.stderr && e.stderr.toString().trim()) || (e && e.message) || 'probe failed'
     }
+    lastError = probe.error
   }
 
   return {
     installed: !!firstExisting,
     working: false,
     version: null,
+    cliVersion: null,
+    appVersion,
     commandPath: firstExisting,
     wrapperPath: firstExisting,
+    onPath: false,
     error: firstExisting ? lastError : null,
   }
 }

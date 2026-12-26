@@ -1538,7 +1538,10 @@ const getAppCliBinaryPath = () =>
  * 检查 ocean CLI 是否已安装且可用（--version --json 契约，5 秒超时）
  */
 ipcMain.handle('check-cli-installed', async () => {
-  return cliInstall.checkCliInstalled({ homeDir: os.homedir() })
+  return cliInstall.checkCliInstalled({
+    homeDir: os.homedir(),
+    appVersion: app.getVersion(),
+  })
 })
 
 /**
