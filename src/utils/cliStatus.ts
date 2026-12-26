@@ -12,6 +12,8 @@ export interface CliCheckResult {
   shellState?: 'found' | 'unknown'
   shellPathReason?: string | null
   appPath: boolean
+  /** 探测结果三态：'ok' 成功 / 'failed' 确定失败 / 'unknown' 超时或无法判定（不当作确定失败）。 */
+  workingState?: 'ok' | 'failed' | 'unknown'
   error: string | null
 }
 
@@ -34,6 +36,8 @@ export function getCliPathHint(status: CliCheckResult | null | undefined): strin
 export function getCliStatusText(status: CliCheckResult | null | undefined): string {
   if (!status?.installed) return '未安装'
   if (isCliUsable(status)) return '已安装且可用'
+  // 超时/无法判定属于 unknown：不误报「未安装」，也不提示「请重新安装」（避免误导用户重装修一个可能只是探测超时的 CLI）。
+  if (status.workingState === 'unknown') return '已安装，状态未知（探测超时）'
   return '已安装但无法正常运行，请重新安装'
 }
 

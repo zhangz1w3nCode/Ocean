@@ -217,6 +217,16 @@ export const GeneralSettings: FC = () => {
                     <span className="text-macos-text-tertiary">{getCliPathHint(cliStatus)}</span>
                   )}
                 </>
+              ) : cliStatus?.installed && cliStatus?.workingState === 'unknown' ? (
+                <>
+                  <AlertCircle size={14} className="text-macos-text-tertiary" />
+                  <span className="text-macos-text-secondary">{getCliStatusText(cliStatus)}</span>
+                  {cliStatus?.commandPath && (
+                    <span className="px-2 py-0.5 bg-gray-50 rounded font-mono text-macos-text-tertiary">
+                      {cliStatus?.commandPath}
+                    </span>
+                  )}
+                </>
               ) : cliStatus?.installed ? (
                 <>
                   <AlertCircle size={14} className="text-amber-500" />

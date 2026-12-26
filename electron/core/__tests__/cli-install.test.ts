@@ -577,3 +577,100 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
     expect(installEntries).not.toContain(path.join(installDir, 'ocean'))
   })
 })
+
+/**
+ * PR #142 第四轮复核新增回归（在 7fc55fa 上必须失败）：
+ * - P2-1：登录 shell 强校验出的自定义绝对路径（不在 App PATH 与候选里）必须被解析并探测 → installed/working=true
+ * - P2-2：探测挂起的 ocean 时异步 2s 硬超时 + 进程组 SIGKILL，不阻塞事件循环、不残留孙进程
+ * - P2-2：electron/cli-install.cjs 内不得再出现任何同步 spawn（execSync / execFileSync / spawnSync）
+ */
+describe('PR #142 第四轮复核回归', () => {
+  it('P2-1 登录 shell 强校验出的自定义绝对路径（App PATH 与候选都不含）→ installed=true working=true', async () => {
+    const customDir = mkTmp('ocean-cliinstall-shellonly-')
+    const customOcean = path.join(customDir, 'ocean')
+    writeExecutable(customOcean, VERSION_JSON_BIN)
+    // 模拟「用户只在 .zshrc 里把 ~/bin 加进 PATH」：App PATH 与默认候选都不含该目录。
+    const appPathDir = mkTmp('ocean-cliinstall-shellonly-apppath-')
+    const candidateMiss = path.join(mkTmp('ocean-cliinstall-shellonly-cand-'), 'ocean')
+    const shellOnly = path.join(mkTmp('ocean-cliinstall-shellonly-shell-'), 'shell')
+    writeExecutable(shellOnly, `#!/bin/sh\nprintf '%s\\n' '${customOcean}'\n`)
+
+    const st = await cliInstall.checkCliInstalled({
+      homeDir: home,
+      pathEnv: appPathDir,
+      candidatePaths: [candidateMiss],
+      shellExecutable: shellOnly,
+    })
+
+    expect(st).toMatchObject({
+      installed: true,
+      working: true,
+      version: '0.0.18',
+      commandPath: customOcean,
+      shellPath: true,
+      shellState: 'found',
+      appPath: false,
+    })
+    expect(isCliUsable(st)).toBe(true)
+  })
+
+  it('P2-2 探测挂起（sleep & wait）→ 总耗时≤2500ms、事件循环未阻塞、无残留 sleep', async () => {
+    const hangDir = mkTmp('ocean-cliprobe-hang2-')
+    const hang = path.join(hangDir, 'ocean')
+    const pidFile = path.join(mkTmp('ocean-cliprobe-hang2-pid-'), 'sleep.pid')
+    // 目标 ocean 挂起：后台 sleep 62 后 wait。脚本把后台 sleep 的 PID 写盘，便于检查是否残留。
+    writeExecutable(hang, `#!/bin/sh\nsleep 62 &\necho $! > '${pidFile}'\nwait\n`)
+
+    // 心跳：异步探测期间事件循环应持续运转；若用同步阻塞探测，心跳几乎不增长。
+    let beats = 0
+    const hb = setInterval(() => { beats += 1 }, 50)
+    const startedAt = Date.now()
+    let st
+    try {
+      st = await cliInstall.checkCliInstalled({
+        homeDir: home,
+        pathEnv: hangDir,
+        candidatePaths: [hang],
+        shellExecutable: emptyShell,
+        // 不传 timeoutMs，验证默认探测总预算已从旧的 5s 收紧到 2s
+      })
+    } finally {
+      clearInterval(hb)
+    }
+    const elapsed = Date.now() - startedAt
+
+    // 1) 2s 硬超时，总耗时不超过 2.5s（旧实现 execFileSync 默认 5s 会直接超时失败）
+    expect(elapsed).toBeLessThan(2500)
+    // 2) 主进程事件循环未被阻塞：约 2s 探测期间 50ms 心跳至少 3 次
+    expect(beats).toBeGreaterThanOrEqual(3)
+    // 3) 解析到路径即 installed=true；探测超时归为 unknown，不当作「未安装」
+    expect(st).toMatchObject({ installed: true, working: false, commandPath: hang, workingState: 'unknown' })
+    // 3b) unknown 不影响可用性显示：不显示「未安装」，也不误报「请重新安装」
+    expect(getCliStatusText(st)).not.toBe('未安装')
+    expect(getCliStatusText(st)).not.toContain('重新安装')
+
+    // 4) 无残留：超时整组 SIGKILL 后，后台 sleep 的 PID 必须消失（SIGKILL 异步投递，最多轮询 500ms）
+    const sleepPid = Number(fs.readFileSync(pidFile, 'utf-8').trim())
+    expect(Number.isInteger(sleepPid) && sleepPid > 0).toBe(true)
+    let dead = false
+    const waitStart = Date.now()
+    while (Date.now() - waitStart < 500) {
+      try {
+        process.kill(sleepPid, 0)
+        dead = false
+      } catch {
+        dead = true
+        break
+      }
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    expect(dead).toBe(true)
+  })
+
+  it('P2-2 静态断言：electron/cli-install.cjs 不再出现 execSync / execFileSync / spawnSync', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../electron/cli-install.cjs'), 'utf-8')
+    expect(src).not.toMatch(/\bexecSync\b/)
+    expect(src).not.toMatch(/\bexecFileSync\b/)
+    expect(src).not.toMatch(/\bspawnSync\b/)
+  })
+})
