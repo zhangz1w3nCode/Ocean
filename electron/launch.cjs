@@ -189,6 +189,29 @@ const reviewCore = () => ({
   sync: require('./dist/core/review-sync.js'),
 })
 
+// 引用查询全部读线上 .ocean 磁盘内容，每次请求重新扫描，不做任何缓存。
+const referenceCore = () => ({
+  scan: require('./dist/core/asset-scan.js'),
+  graph: require('./dist/core/reference-graph.js'),
+  paths: require('./dist/core/review-paths.js'),
+})
+
+const parseReferenceSelector = (kind, name) => {
+  const { paths } = referenceCore()
+  if (typeof kind !== 'string' || !paths.isAssetKind(kind)) {
+    return { error: `未知的资产类型 "${String(kind ?? '')}"` }
+  }
+  if (typeof name !== 'string') return { error: '资产名称不能为空' }
+  const normalized = paths.normalizeAssetNameForKind(kind, name)
+  if (!normalized) return { error: `非法的资产名 "${name}"` }
+  return { kind, name: normalized }
+}
+
+const buildLiveReferenceGraph = (root) => {
+  const { scan, graph } = referenceCore()
+  return graph.buildReferenceGraph(scan.scanAssets(root))
+}
+
 // 统一写入：托管开启时入队，未开启时直落盘。返回值带上 queued 供前端提示
 // source 不传时由 saveAsset 按线上是否存在推断（新建 = create / 更新 = update）。
 // extra 透传给 saveAsset（如 replaceScopes 表示这些目录的直接子文件以调用方为准）
@@ -3168,5 +3191,88 @@ ipcMain.handle('review-sync-apply', () => {
   } catch (error) {
     console.error('同步资产失败:', error)
     return emptySyncResult(String(error))
+  }
+})
+
+// ===== 资产引用图 IPC（只读，读线上 .ocean，不缓存）=====
+
+const emptyReferenceData = (error) => ({ success: false, error, data: [] })
+
+ipcMain.handle('reference-in', (_, kind, name) => {
+  try {
+    const selector = parseReferenceSelector(kind, name)
+    if (selector.error) return emptyReferenceData(selector.error)
+    const graph = buildLiveReferenceGraph(getProjectRoot())
+    return {
+      success: true,
+      data: referenceCore().graph.referenceNeighbors(graph, selector.kind, selector.name, 'in'),
+    }
+  } catch (error) {
+    console.error('读取入向引用失败:', error)
+    return emptyReferenceData(String(error))
+  }
+})
+
+ipcMain.handle('reference-out', (_, kind, name) => {
+  try {
+    const selector = parseReferenceSelector(kind, name)
+    if (selector.error) return emptyReferenceData(selector.error)
+    const graph = buildLiveReferenceGraph(getProjectRoot())
+    return {
+      success: true,
+      data: referenceCore().graph.referenceNeighbors(graph, selector.kind, selector.name, 'out'),
+    }
+  } catch (error) {
+    console.error('读取出向引用失败:', error)
+    return emptyReferenceData(String(error))
+  }
+})
+
+ipcMain.handle('reference-graph', (_, options) => {
+  try {
+    const root = getProjectRoot()
+    const { graph: graphCore } = referenceCore()
+    const request = options && typeof options === 'object' ? options : {}
+    const fullGraph = buildLiveReferenceGraph(root)
+
+    if (request.center === undefined) {
+      return { success: true, data: fullGraph }
+    }
+
+    const rawCenter = request.center
+    if (!rawCenter || typeof rawCenter !== 'object') {
+      return { success: false, error: 'center 必须是 { kind, name } 对象' }
+    }
+    const selector = parseReferenceSelector(rawCenter.kind, rawCenter.name)
+    if (selector.error) return { success: false, error: selector.error }
+
+    if (request.depth !== undefined && (!Number.isInteger(request.depth) || request.depth <= 0)) {
+      return { success: false, error: 'depth 必须是正整数' }
+    }
+    const depth = request.depth === undefined
+      ? graphCore.readReferenceGraphDepth(root)
+      : request.depth
+    return {
+      success: true,
+      data: graphCore.subgraphAround(fullGraph, selector.kind, selector.name, depth),
+    }
+  } catch (error) {
+    console.error('读取引用图失败:', error)
+    return { success: false, error: String(error), data: { nodes: [], edges: [] } }
+  }
+})
+
+ipcMain.handle('reference-impact', (_, kind, name) => {
+  try {
+    const selector = parseReferenceSelector(kind, name)
+    if (selector.error) {
+      return { success: false, error: selector.error, data: { count: 0, references: [] } }
+    }
+    const graph = buildLiveReferenceGraph(getProjectRoot())
+    const references = referenceCore().graph.referenceNeighbors(graph, selector.kind, selector.name, 'in')
+    return { success: true, data: { count: references.length, references } }
+  } catch (error) {
+    console.error('读取审核引用影响失败:', error)
+    return { success: false, error: String(error), data: { count: 0, references: [] } }
   }
 })

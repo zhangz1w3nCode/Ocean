@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -86,5 +86,49 @@ describe('handler 注册表', () => {
     const changed = await call('save-node-file', 'noop-demo', `${content}改过\n`)
     expect(changed).toMatchObject({ success: true, queued: true })
     expect(changed.unchanged).toBeUndefined()
+  })
+
+  it('引用图 IPC 读线上 .ocean，并返回 in/out/graph/impact 四个只读通道', async () => {
+    const project = join(tmp, 'proj-reference')
+    const ocean = join(project, '.ocean')
+    mkdirSync(join(ocean, 'nodes'), { recursive: true })
+    mkdirSync(join(ocean, 'resources'), { recursive: true })
+    writeFileSync(join(ocean, 'resources', 'base.md'), '---\nname: base\n---\n\n# base\n', 'utf-8')
+    writeFileSync(
+      join(ocean, 'nodes', 'consumer.md'),
+      '---\nname: consumer\nreference: [{ type: resources, name: base, relation: uses }]\n---\n\n[[`resources/base.md`|uses]]\n',
+      'utf-8',
+    )
+    expect((await call('set-project-path', project)).success).toBe(true)
+
+    const incoming = await call('reference-in', 'resources', 'base')
+    expect(incoming.success).toBe(true)
+    expect(incoming.data).toEqual([
+      { kind: 'nodes', name: 'consumer', path: 'nodes/consumer.md', relation: 'uses' },
+    ])
+
+    const outgoing = await call('reference-out', 'nodes', 'consumer')
+    expect(outgoing.success).toBe(true)
+    expect(outgoing.data).toEqual([
+      { kind: 'resources', name: 'base', path: 'resources/base.md', relation: 'uses' },
+    ])
+
+    const graph = await call('reference-graph', { center: { kind: 'nodes', name: 'consumer' }, depth: 1 })
+    expect(graph.success).toBe(true)
+    expect(graph.data.nodes).toHaveLength(2)
+    expect(graph.data.edges).toEqual([
+      { from: 'nodes/consumer', to: 'resources/base', relation: 'uses' },
+    ])
+
+    const impact = await call('reference-impact', 'resources', 'base')
+    expect(impact.success).toBe(true)
+    expect(impact.data.count).toBe(1)
+    expect(impact.data.references[0]).toMatchObject({ kind: 'nodes', name: 'consumer', relation: 'uses' })
+
+    // 下一次请求必须重新扫描线上 .ocean，不能复用上一次的图。
+    writeFileSync(join(ocean, 'nodes', 'consumer.md'), '---\nname: consumer\n---\n\n# no refs\n', 'utf-8')
+    const refreshed = await call('reference-impact', 'resources', 'base')
+    expect(refreshed.success).toBe(true)
+    expect(refreshed.data.count).toBe(0)
   })
 })

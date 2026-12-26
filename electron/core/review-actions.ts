@@ -9,6 +9,7 @@ import {
   isSnapshotTextFile,
   liveAssetBaseDir,
   normalizeAssetName,
+  reviewQueueEntryDir,
 } from './review-paths'
 import {
   ABSENT_ASSET_REF,
@@ -26,6 +27,16 @@ import { type QueueFile, newerPendingTimestamp, readEntry, removeEntry, setEntry
 import { setFrontmatterFields } from './review-frontmatter'
 import { type DiffFileResult, diffReviewFiles } from './review-diff'
 import { generateKnowledgeIndex } from './knowledge-index'
+import { assetNameIndex, scanAssets } from './asset-scan'
+import {
+  type AssetReference,
+  type IgnoredReferenceLink,
+  type ReferenceDiagnostic,
+  type UnresolvedReferenceLink,
+  hasDeclaredReferenceField,
+  rewriteReferenceFiles,
+  validateReferenceFiles,
+} from './reference'
 
 export interface ApproveResult {
   success: boolean
@@ -42,6 +53,15 @@ export interface ApproveResult {
   forced?: boolean
   // --force 实际放过的拦截项（基线过期 / 越序），空数组不输出
   forcedOverrides?: string[]
+  // reference 声明与正文解析集合不一致时的结构化明细
+  referenceError?: {
+    message: string
+    missing: AssetReference[]
+    extra: AssetReference[]
+    diagnostics: ReferenceDiagnostic[]
+  }
+  referenceIgnored?: IgnoredReferenceLink[]
+  referenceUnresolved?: UnresolvedReferenceLink[]
 }
 
 export interface RejectResult {
@@ -63,6 +83,40 @@ export interface ReviewDetailFile {
   snapshotContent: string
   // 快照内容不是合法 UTF-8 时置 true（正常链路不会出现：二进制不进快照）
   binary?: boolean
+}
+
+interface AtomicWriteOps {
+  writeFileSync: (file: string, data: string, encoding: 'utf-8') => void
+  renameSync: (oldPath: string, newPath: string) => void
+  existsSync: (file: string) => boolean
+  unlinkSync: (file: string) => void
+}
+
+const DEFAULT_ATOMIC_WRITE_OPS: AtomicWriteOps = {
+  writeFileSync: (file, data, encoding) => fs.writeFileSync(file, data, encoding),
+  renameSync: (oldPath, newPath) => fs.renameSync(oldPath, newPath),
+  existsSync: (file) => fs.existsSync(file),
+  unlinkSync: (file) => fs.unlinkSync(file),
+}
+
+/** 同目录 tmp + rename；测试可注入 rename 失败，原目标文件始终保持完整。 */
+export function atomicWriteTextFileSync(
+  target: string,
+  content: string,
+  ops: AtomicWriteOps = DEFAULT_ATOMIC_WRITE_OPS,
+): void {
+  const tmpPath = `${target}.${process.pid}.${Date.now()}.tmp`
+  try {
+    ops.writeFileSync(tmpPath, content, 'utf-8')
+    ops.renameSync(tmpPath, target)
+  } catch (e) {
+    try {
+      if (ops.existsSync(tmpPath)) ops.unlinkSync(tmpPath)
+    } catch {
+      // 清理失败不覆盖原始写入错误
+    }
+    throw e
+  }
 }
 
 function defaultCommitMessage(kind: AssetKind, name: string, ts: string): string {
@@ -175,7 +229,8 @@ function pruneLiveToSnapshot(
   return { deleted: deletable, preserved }
 }
 
-// 通过：快照写 approved → 按相对路径落盘（目录型资产与快照对齐）→ 该资产一条提交 → 删快照
+// 通过：先重解析校验 reference → 快照写 approved → 按相对路径落盘（目录型资产与快照对齐）
+// → 该资产一条提交 → 删快照
 export function approveEntry(
   root: string,
   kind: AssetKind,
@@ -193,6 +248,81 @@ export function approveEntry(
   const entry = readEntry(root, kind, norm, ts)
   if (!entry) return { success: false, error: '待审条目不存在' }
   if (entry.status !== 'pending') return { success: false, error: '该条目已被处理' }
+
+  // 写盘前最后一处闸门：重新解析快照正文（工作流还含 flow.json），声明集合必须与实际集合一致。
+  // 必须在 revertAssetWorktreeToHead 之前执行，校验失败时不能先破坏工作区手改。
+  let referenceIgnored: IgnoredReferenceLink[] = []
+  let referenceUnresolved: UnresolvedReferenceLink[] = []
+  if (entry.primaryRelPath) {
+    const names = assetNameIndex(scanAssets(root))
+
+    // 旧待审快照兼容：主 md 完全没有 reference 字段时视为“尚未生成”，先按正文生成再校验。
+    // 只有字段已存在但与正文不一致时才拒绝，避免上线前的历史条目被卡死。
+    const primary = entry.files.find((file) => file.relPath === entry.primaryRelPath)
+    if (primary && !hasDeclaredReferenceField(primary.content)) {
+      const generated = rewriteReferenceFiles({
+        kind,
+        name: norm,
+        files: entry.files,
+        knownSkills: names.skills,
+        knownWorkflows: names.workflows,
+      })
+      if (generated.error) {
+        const message = `待审快照的 reference 自动生成失败: ${generated.error}`
+        return {
+          success: false,
+          error: message,
+          referenceError: {
+            message: generated.error,
+            missing: generated.missing,
+            extra: generated.extra,
+            diagnostics: generated.diagnostics,
+          },
+          ...(generated.ignored.length > 0 ? { referenceIgnored: generated.ignored } : {}),
+          ...(generated.unresolved.length > 0 ? { referenceUnresolved: generated.unresolved } : {}),
+        }
+      }
+      const generatedPrimary = generated.files.find((file) => file.relPath === entry.primaryRelPath)
+      if (!generatedPrimary) {
+        return { success: false, error: 'reference 自动生成后找不到待审快照主 Markdown' }
+      }
+      const queuePath = path.join(
+        reviewQueueEntryDir(root, kind, norm, ts),
+        ...generatedPrimary.relPath.split('/'),
+      )
+      try {
+        atomicWriteTextFileSync(queuePath, generatedPrimary.content)
+      } catch (e: any) {
+        return { success: false, error: `写回待审快照 reference 失败: ${e?.message ?? String(e)}` }
+      }
+      entry.files = generated.files
+    }
+
+    const validation = validateReferenceFiles({
+      kind,
+      name: norm,
+      files: entry.files,
+      knownSkills: names.skills,
+      knownWorkflows: names.workflows,
+    })
+    referenceIgnored = validation.ignored
+    referenceUnresolved = validation.unresolved
+    if (!validation.valid) {
+      const message = `待审快照的 reference 声明与正文解析结果不一致，已拒绝通过: ${validation.error || '校验失败'}`
+      return {
+        success: false,
+        error: message,
+        referenceError: {
+          message: validation.error || '校验失败',
+          missing: validation.missing,
+          extra: validation.extra,
+          diagnostics: validation.diagnostics,
+        },
+        ...(validation.ignored.length > 0 ? { referenceIgnored: validation.ignored } : {}),
+        ...(validation.unresolved.length > 0 ? { referenceUnresolved: validation.unresolved } : {}),
+      }
+    }
+  }
 
   // 越序 / 基线拦截（两条都保留）：
   // - 越序：同资产还有更新的待审快照（两条都未通过时拦住，P2-6）
@@ -289,6 +419,8 @@ export function approveEntry(
     ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
     ...(force ? { forced: true } : {}),
     ...(forcedOverrides.length > 0 ? { forcedOverrides } : {}),
+    ...(referenceIgnored.length > 0 ? { referenceIgnored } : {}),
+    ...(referenceUnresolved.length > 0 ? { referenceUnresolved } : {}),
   }
 }
 

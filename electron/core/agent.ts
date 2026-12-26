@@ -6,6 +6,7 @@ import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { readAssetTextForUpdate } from './review-git'
 import { renderBodyBlock } from './frontmatter-patch'
+import type { ReferenceRelationOverrides } from './reference'
 
 export function dir(root: string): string {
   return assetDir(root, 'agents')
@@ -109,6 +110,7 @@ export function create(root: string, name: string, content: string, opts?: {
   systemPromptMode?: string
   inheritProjectContext?: boolean
   inheritSkills?: boolean
+  relationOverrides?: ReferenceRelationOverrides
 }): SaveAssetResult {
   const filePath = path.join(dir(root), `${name}.md`)
   if (fs.existsSync(filePath)) throw new Error(`智能体已存在: ${name}`)
@@ -144,6 +146,7 @@ export function create(root: string, name: string, content: string, opts?: {
     name,
     files: [{ relPath: `${name}.md`, content: renderAgentFile(doc, content) }],
     source: 'create',
+    relationOverrides: opts?.relationOverrides,
   }))
 }
 
@@ -155,6 +158,7 @@ export function update(root: string, name: string, content: string | null, opts?
   systemPromptMode?: string
   inheritProjectContext?: boolean
   inheritSkills?: boolean
+  relationOverrides?: ReferenceRelationOverrides
 }): SaveAssetResult {
   const filePath = path.join(dir(root), `${name}.md`)
   // 现有内容底稿：托管态优先读 HEAD（已通过版本），HEAD 不存在时回退磁盘（拷进来还没通过的新资产）
@@ -169,6 +173,7 @@ export function update(root: string, name: string, content: string | null, opts?
       name,
       files: [{ relPath: `${name}.md`, content }],
       source: 'update',
+      relationOverrides: opts?.relationOverrides,
     }))
   }
 
@@ -213,6 +218,7 @@ export function update(root: string, name: string, content: string | null, opts?
     name,
     files: [{ relPath: `${name}.md`, content: renderAgentFile(doc, content === null ? body : content) }],
     source: 'update',
+    relationOverrides: opts?.relationOverrides,
   }))
 }
 

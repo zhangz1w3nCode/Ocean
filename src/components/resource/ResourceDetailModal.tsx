@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { FileText, BookOpen, Wrench, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { ResourceFile, ResourceFileType } from '../../types'
+import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface ResourceDetailModalProps {
   isOpen: boolean
@@ -135,6 +136,8 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
             )}
           </div>
         </div>
+
+        <AssetReferencesPanel kind="resources" name={resource.name} />
       </div>
     </Modal>
   )

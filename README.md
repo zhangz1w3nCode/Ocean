@@ -100,7 +100,7 @@ Harnesses turned LLMs into agents, but nobody owns the agents' capabilities: ski
 
 Ocean fills this layer, turning those scattered Markdown files into a coherent, manageable system:
 
-- **Reference, not copy** -- Assets are linked through `@` references and `%` WikiLinks instead of being duplicated. A single source of truth means editing a shared asset or knowledge entry automatically reflects everywhere it is referenced.
+- **Reference, not copy** -- Assets are linked through path references and `%` WikiLinks instead of being duplicated. Only `[[...]]` links enter the asset reference graph; the standalone backtick path inserted by `@` is deliberately not indexed. A single source of truth means editing a shared asset or knowledge entry automatically reflects everywhere it is referenced.
 - **Knowledge as a graph** -- Knowledge entries are stored as individual Markdown files and connected via WikiLinks with labeled relationships. The entire knowledge network is rendered as an interactive force-directed graph where you can click any node to view details, and tune physics parameters like centripetal force and node distance.
 - **Zero data lock-in** -- All data is stored as standard Markdown files in the project's asset directories. You can edit them with any text editor, or manage them through Ocean's GUI or CLI.
 - **Fully local** -- No cloud services, no accounts, no data uploads. Your assets stay on your machine.
@@ -126,8 +126,23 @@ All assets live under `.ocean/`. The switchable asset source (Settings > Source:
 
 ### Asset Management & Cross-Asset References
 
-- **`@` reference** -- Type `@` in the Markdown editor to reference any asset. References are stored as file paths, not copies; when the source asset updates, every reference stays in sync.
-- **`%` WikiLink** -- Type `%` to insert a WikiLink (`[[file.md|relation]]`) that creates bidirectional links between knowledge entries, visualized in the knowledge graph.
+- **`@` reference** -- Type `@` in the Markdown editor to insert a standalone backtick path. By owner decision it does not enter the reference index and its behavior remains unchanged.
+- **`%` WikiLink** -- Type `%` to insert ``[[`path`]]`` or ``[[`path`|relation]]``. These links are indexed across the six managed asset kinds; workflow references come only from global-node `nodeRefPath` entries in `meta-data/flow.json`.
+
+For each saved asset, Ocean regenerates this outbound declaration in the asset's own frontmatter:
+
+```yaml
+reference:
+  - type: nodes
+    name: example
+    relation: optional free-text label
+```
+
+The declared `type` + `name` set must exactly match the resolvable links parsed from the body. `relation` is never inferred and is ignored by set comparison. An empty reference set omits the field. A resolvable path is still declared when its target asset does not exist; the graph exposes that node with `missing: true` for doctor reporting.
+
+Legacy bare names (`[[name]]`) resolve skills first, then workflows. A same-name skill/workflow pair is ambiguous: it gets no `type`, is omitted from `reference`, and is reported in the unresolved list without failing save or approval.
+
+Library links such as `skills/` and codebase links such as `codebases/<name>/` remain valid body links, but they are not six-kind asset references. They go to the ignored list for doctor reporting, as do skipped symlinks and the generated `knowledges/INDEX.md`. Graph nodes use `{ kind, name, path }`; edge `from` / `to` values are stable `<kind>/<name>` identifiers. `reference.graphDepth` lives in `.ocean/setting/general.json`; values that are not positive integers fall back to 1 and produce a doctor warning.
 
 Every piece of content exists in exactly one place: no version drift, no stale copies. Each improvement to a shared asset compounds across the whole system -- the more you reference, the greater the return.
 
@@ -189,6 +204,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `knowledge` | Knowledge CRUD, search, domain management |
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
+| `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -200,6 +216,23 @@ ocean workflow list --json
 ocean knowledge search "architecture"
 ocean task read <task-name>
 ```
+
+### Reference graph and `--reference`
+
+`ocean reference` always reads the live `.ocean/` on disk, rescans every call, and never caches:
+
+```bash
+ocean reference in nodes/example             # inbound / reverse: who points at this asset
+ocean reference out nodes/example --json     # outbound / forward: what this asset points at
+ocean reference impact skills/base --depth 2 # transitive reverse closure (design files only)
+ocean reference graph --format mermaid       # json (default) | dot | mermaid
+ocean reference graph --center nodes/a --depth 2   # local subgraph around nodes/a
+ocean reference doctor --json                # exit 1 when error-level issues exist
+```
+
+`impact` scans only the six design asset kinds, so workflow instances and run-time artifacts are excluded. Without `--depth` it reads `reference.graphDepth` from `.ocean/setting/general.json` (default 1); a non-positive or non-integer `--depth` falls back to that configured/default depth with a warning. `graph --format json` is exactly the core `{ nodes, edges }`; `dot` and `mermaid` only convert that graph. With `--center <kind>/<name>`, `graph` emits the local subgraph within `--depth` hops (undirected: inbound + outbound; default `reference.graphDepth`); without `--center` it emits the full graph, and passing `--depth` alone is a usage error (exit 2).
+
+`create` / `update` for the five single-asset namespaces and `workflow save` accept a repeatable `--reference <kind>:<name>[:<label>]`. It is a validation flag: the `kind` + `name` set must exactly match the references parsed from the body `[[...]]` links. A body link missing from `--reference`, a target supplied by `--reference` that the body does not contain, or `--reference` on a body with no links is a usage error (exit 2) and writes nothing. `label` is excluded from set comparison and, when present, overrides the persisted `relation` for that target (body `|old` becomes `relation: new`; a body link without a label gets the CLI label). The CLI does not rewrite the body. `doctor` exits 1 for error-level findings, including dangling targets (a reference to a missing asset); ambiguous bare names, malformed `[[`, legacy prefixes and ignored links are warnings.
 
 ## Web Mode (Personal, Local)
 

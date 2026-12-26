@@ -4,6 +4,7 @@ import { assetDir } from './paths'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { readAssetTextForUpdate } from './review-git'
 import { buildSkillMarkdown, patchFrontmatter } from './frontmatter-patch'
+import type { ReferenceRelationOverrides } from './reference'
 
 export function baseDir(root: string): string {
   return assetDir(root, 'skills')
@@ -23,7 +24,9 @@ export function read(root: string, name: string): string {
   return fs.readFileSync(filePath, 'utf-8')
 }
 
-export function create(root: string, name: string, content: string, description: string): SaveAssetResult {
+export function create(root: string, name: string, content: string, description: string, opts?: {
+  relationOverrides?: ReferenceRelationOverrides
+}): SaveAssetResult {
   if (!description || !description.trim()) {
     throw new Error('技能描述为必填项（与 GUI ApplyModal.tsx:148 验证一致）')
   }
@@ -37,6 +40,7 @@ export function create(root: string, name: string, content: string, description:
     name,
     files: [{ relPath: 'SKILL.md', content: skillMd }],
     source: 'create',
+    relationOverrides: opts?.relationOverrides,
   }))
 
   // 未托管时保持旧行为：建目录并补齐空的脚本/引用/示例目录
@@ -51,6 +55,7 @@ export function create(root: string, name: string, content: string, description:
 
 export function update(root: string, name: string, content: string | null, opts?: {
   description?: string
+  relationOverrides?: ReferenceRelationOverrides
 }): SaveAssetResult {
   const filePath = path.join(baseDir(root), name, 'SKILL.md')
   // 现有内容底稿：托管态优先读 HEAD（已通过版本），HEAD 不存在时回退磁盘（拷进来还没通过的新资产）
@@ -65,6 +70,7 @@ export function update(root: string, name: string, content: string | null, opts?
     name,
     files: [{ relPath: 'SKILL.md', content: updated }],
     source: 'update',
+    relationOverrides: opts?.relationOverrides,
   }))
 }
 

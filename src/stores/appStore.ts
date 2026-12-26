@@ -3,9 +3,9 @@ import { saveAppConfig } from '../utils/storage'
 import { applyWorkflowEditorTarget, isSameWorkflowEditorTarget, type WorkflowEditorTarget } from '../utils/workflowSession'
 import { useFlowEditorStore } from './flowEditorStore'
 import { useWorkflowStore } from './workflowStore'
-import type { AppConfig } from '../types'
+import type { AppConfig, AssetKind } from '../types'
 
-export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
+export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'reference-graph' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
 
 // 工作流区域二级导航子页面
 export type WorkflowSubPage = 'nodes' | 'workflows' | 'instances' | 'settings'
@@ -22,6 +22,12 @@ export interface NewWorkflowSession {
   description?: string
 }
 
+export interface AssetDetailRequest {
+  id: number
+  kind: AssetKind
+  name: string
+}
+
 // 任务区域二级导航子页面
 export type TaskSubPage = 'library'
 
@@ -29,7 +35,9 @@ export type TaskSubPage = 'library'
 export type CodebaseSubPage = 'manage' | 'settings'
 
 // 默认导航顺序
-const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
+const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'reference-graph', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
+
+let nextAssetDetailRequestId = 1
 
 /**
  * 合并用户保存的导航顺序与默认顺序：
@@ -49,6 +57,10 @@ export function mergeNavOrder(saved: PageType[], defaults: PageType[] = DEFAULT_
 interface AppState {
   currentPage: PageType
   setCurrentPage: (page: PageType) => void
+  // 跨页面打开某条资产详情：由目标页面消费，保证六个详情弹窗继续沿用各自现有机制。
+  assetDetailRequest: AssetDetailRequest | null
+  requestAssetDetail: (kind: AssetKind, name: string) => void
+  consumeAssetDetailRequest: (id: number) => void
   // 编辑器路由状态
   isEditing: boolean
   editingWorkflowId: string | null
@@ -91,6 +103,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 默认选中导航顺序的第一个页面
   currentPage: DEFAULT_NAV_ORDER[0],
   setCurrentPage: (page) => set({ currentPage: page }),
+  assetDetailRequest: null,
+  requestAssetDetail: (kind, name) => {
+    const request: AssetDetailRequest = { id: nextAssetDetailRequestId++, kind, name }
+    if (kind === 'nodes' || kind === 'workflows') {
+      set({ assetDetailRequest: request, currentPage: 'workflows', workflowSubPage: kind })
+      return
+    }
+    if (kind === 'knowledges') {
+      set({ assetDetailRequest: request, currentPage: 'knowledges', knowledgeSubPage: 'library' })
+      return
+    }
+    const page = kind === 'agents' || kind === 'resources' || kind === 'skills' ? kind : null
+    if (!page) return
+    set({ assetDetailRequest: request, currentPage: page })
+  },
+  consumeAssetDetailRequest: (id) => {
+    if (get().assetDetailRequest?.id === id) set({ assetDetailRequest: null })
+  },
   isEditing: false,
   editingWorkflowId: null,
   editingNewWorkflow: null,

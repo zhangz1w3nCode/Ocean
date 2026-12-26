@@ -21,6 +21,16 @@ import {
 } from './review-git'
 import { type DiffFileInput, diffReviewFiles, hasVisibleDiff } from './review-diff'
 import { type QueueFile, type QueueSource, enqueue } from './review-queue'
+import { assetNameIndex, scanAssets } from './asset-scan'
+import {
+  type AssetReference,
+  type IgnoredReferenceLink,
+  type ReferenceDiagnostic,
+  type ReferenceRelationOverrides,
+  type UnresolvedReferenceLink,
+  rewriteReferenceFiles,
+  validateReferenceFiles,
+} from './reference'
 
 export interface SaveAssetInput {
   kind: AssetKind
@@ -33,6 +43,8 @@ export interface SaveAssetInput {
   // - 未托管直写：保存时从磁盘删掉这些文件。
   // 只动直接子文件：草稿读不到的子目录内容（如 scripts/lib/*.mjs）与其它文件按线上保留，避免误删
   replaceScopes?: string[]
+  // CLI --reference 的 relation 覆盖（按 type/name）；不传时 reference 生成行为完全不变。
+  relationOverrides?: ReferenceRelationOverrides
 }
 
 export interface SaveAssetResult {
@@ -46,6 +58,17 @@ export interface SaveAssetResult {
   // 目录型资产里被丢弃的非文本文件（快照/审核 diff 只支持文本，二进制不参与写入但也不会被删除）
   // 包括：二进制扩展名（png/pdf…）与「扩展名是文本但内容不是合法 UTF-8」的文件（如 GBK 编码的 .md）
   skippedBinaryFiles?: string[]
+  // reference 生成/校验失败的结构化明细（error 仍保留可直接展示的稳定文案）
+  referenceError?: {
+    message: string
+    missing: AssetReference[]
+    extra: AssetReference[]
+    diagnostics: ReferenceDiagnostic[]
+  }
+  // 不阻断保存的诊断；歧义/未知引用另由 referenceUnresolved 返回
+  referenceWarnings?: ReferenceDiagnostic[]
+  referenceIgnored?: IgnoredReferenceLink[]
+  referenceUnresolved?: UnresolvedReferenceLink[]
 }
 
 // 是否已开启审核托管（未托管时写入直落盘，保持现有可用性）。
@@ -221,7 +244,7 @@ export function snapshotMatchesLive(
   return !hasVisibleDiff(diffReviewFiles(inputs).files)
 }
 
-// 统一写入入口：未托管直写；已托管先检查基线未被改动，再进审核队列
+// 统一写入入口：先从正文重算 reference；未托管直写；已托管先检查基线未被改动，再进审核队列
 // 有 .ocean/.git 但 git 不可用/仓库损坏时返回失败（带 git stderr），绝不直写线上（P1-2）
 export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult {
   const { kind, files } = input
@@ -296,11 +319,74 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     ? (files || []).filter((f) => !skippedSet.has(f.relPath))
     : (files || [])
   const skipped = skippedBinaryFiles.length > 0 ? { skippedBinaryFiles } : {}
+  const names = assetNameIndex(scanAssets(root))
+
+  const rewriteReferences = (sourceFiles: QueueFile[]): {
+    files: QueueFile[]
+    warnings: ReferenceDiagnostic[]
+    ignored: IgnoredReferenceLink[]
+    unresolved: UnresolvedReferenceLink[]
+    missingPrimary: boolean
+    error?: SaveAssetResult
+  } => {
+    const rewritten = rewriteReferenceFiles({
+      kind,
+      name,
+      files: sourceFiles,
+      knownSkills: names.skills,
+      knownWorkflows: names.workflows,
+      relationOverrides: input.relationOverrides,
+    })
+    const warnings = rewritten.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning')
+    if (rewritten.error) {
+      const message = `reference 生成/校验失败: ${rewritten.error}`
+      return {
+        files: sourceFiles,
+        warnings,
+        ignored: rewritten.ignored,
+        unresolved: rewritten.unresolved,
+        missingPrimary: rewritten.primaryPath === null,
+        error: {
+          success: false,
+          error: message,
+          ...skipped,
+          referenceError: {
+            message: rewritten.error,
+            missing: rewritten.missing,
+            extra: rewritten.extra,
+            diagnostics: rewritten.diagnostics,
+          },
+          ...(warnings.length > 0 ? { referenceWarnings: warnings } : {}),
+          ...(rewritten.ignored.length > 0 ? { referenceIgnored: rewritten.ignored } : {}),
+          ...(rewritten.unresolved.length > 0 ? { referenceUnresolved: rewritten.unresolved } : {}),
+        },
+      }
+    }
+    return {
+      files: rewritten.files,
+      warnings,
+      ignored: rewritten.ignored,
+      unresolved: rewritten.unresolved,
+      missingPrimary: false,
+    }
+  }
+
+  const prepared = rewriteReferences(writableFiles)
+  if (prepared.error && !prepared.missingPrimary) return prepared.error
+  const preparedFiles = prepared.missingPrimary ? writableFiles : prepared.files
 
   if (!isManagedWrite) {
     try {
-      writeLiveFiles(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
-      return { success: true, queued: false, ...skipped }
+      // 未托管的目录型资产允许历史式的部分文件直写；没有主 Markdown 时无从解析正文，保持原行为。
+      writeLiveFiles(root, kind, name, preparedFiles, { replaceScopes: input.replaceScopes })
+      return {
+        success: true,
+        queued: false,
+        ...skipped,
+        ...(prepared.warnings.length > 0 ? { referenceWarnings: prepared.warnings } : {}),
+        ...(prepared.ignored.length > 0 ? { referenceIgnored: prepared.ignored } : {}),
+        ...(prepared.unresolved.length > 0 ? { referenceUnresolved: prepared.unresolved } : {}),
+      }
     } catch (e: any) {
       return { success: false, error: `写入失败: ${e?.message ?? String(e)}` }
     }
@@ -309,9 +395,43 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   // 目录型资产：默认把线上（HEAD）现有文件合并进快照，避免"只带一个文件"的不完整快照；
   // replaceScopes 里的目录按草稿为准（草稿删掉的文件不进快照，通过时从线上删掉）
   const snapshot = isDirKind(kind)
-    ? mergeDirSnapshot(root, kind, name, writableFiles, { replaceScopes: input.replaceScopes })
-    : { files }
+    ? mergeDirSnapshot(root, kind, name, preparedFiles, { replaceScopes: input.replaceScopes })
+    : { files: preparedFiles }
   if (snapshot.error) return { success: false, error: snapshot.error }
+
+  // 目录型资产可能只提交 meta-data/flow.json，主 Markdown 由 mergeDirSnapshot 从 HEAD 补齐；
+  // 这种情况下在完整快照上生成一次，再对快照做统一校验。
+  let snapshotReferences = prepared
+  if (prepared.missingPrimary) {
+    snapshotReferences = rewriteReferences(snapshot.files || [])
+    if (snapshotReferences.error) return snapshotReferences.error
+    snapshot.files = snapshotReferences.files
+  }
+
+  const validation = validateReferenceFiles({
+    kind,
+    name,
+    files: snapshot.files || [],
+    knownSkills: names.skills,
+    knownWorkflows: names.workflows,
+  })
+  if (!validation.valid) {
+    const message = `reference 生成/校验失败: ${validation.error || '校验失败'}`
+    return {
+      success: false,
+      error: message,
+      ...skipped,
+      referenceError: {
+        message: validation.error || '校验失败',
+        missing: validation.missing,
+        extra: validation.extra,
+        diagnostics: validation.diagnostics,
+      },
+      ...(snapshotReferences.warnings.length > 0 ? { referenceWarnings: snapshotReferences.warnings } : {}),
+      ...(validation.ignored.length > 0 ? { referenceIgnored: validation.ignored } : {}),
+      ...(validation.unresolved.length > 0 ? { referenceUnresolved: validation.unresolved } : {}),
+    }
+  }
 
   // 入队前先把工作区已跟踪的手动变更回退到分支 HEAD（工作区变干净），再继续原逻辑，用户不感知。
   // 所有校验（validateFiles / 非 UTF-8 检查 / mergeDirSnapshot）都已在上面完成，失败时不会先回退；
@@ -325,7 +445,15 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
   // 否则「打开已通过资产、什么都不改直接保存」会入队，通过后留下一条只改 reviewStatus 的提交。
   // 这里的「线上」= HEAD 树（不读工作区），与 review diff 取的是同一份内容。
   if (snapshotMatchesLive(root, kind, name, snapshot.files!)) {
-    return { success: true, queued: false, unchanged: true, ...skipped }
+    return {
+      success: true,
+      queued: false,
+      unchanged: true,
+      ...skipped,
+      ...(snapshotReferences.warnings.length > 0 ? { referenceWarnings: snapshotReferences.warnings } : {}),
+      ...(validation.ignored.length > 0 ? { referenceIgnored: validation.ignored } : {}),
+      ...(validation.unresolved.length > 0 ? { referenceUnresolved: validation.unresolved } : {}),
+    }
   }
 
   const queued = enqueue(root, {
@@ -335,7 +463,15 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
     source: input.source || (assetExistsLive(root, kind, name) ? 'update' : 'create'),
   })
   if (!queued.queued) return { success: false, error: queued.error || '入队失败' }
-  return { success: true, queued: true, timestamp: queued.timestamp, ...skipped }
+  return {
+    success: true,
+    queued: true,
+    timestamp: queued.timestamp,
+    ...skipped,
+    ...(snapshotReferences.warnings.length > 0 ? { referenceWarnings: snapshotReferences.warnings } : {}),
+    ...(validation.ignored.length > 0 ? { referenceIgnored: validation.ignored } : {}),
+    ...(validation.unresolved.length > 0 ? { referenceUnresolved: validation.unresolved } : {}),
+  }
 }
 // 域模块用：写入失败直接抛错（CLI 的错误出口是异常，IPC 直接返回结果对象）
 export function assertSaved(res: SaveAssetResult): SaveAssetResult {
