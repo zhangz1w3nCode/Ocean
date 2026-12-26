@@ -26,6 +26,7 @@ import {
   type AssetReference,
   type IgnoredReferenceLink,
   type ReferenceDiagnostic,
+  type ReferenceRelationOverrides,
   type UnresolvedReferenceLink,
   rewriteReferenceFiles,
   validateReferenceFiles,
@@ -42,6 +43,8 @@ export interface SaveAssetInput {
   // - 未托管直写：保存时从磁盘删掉这些文件。
   // 只动直接子文件：草稿读不到的子目录内容（如 scripts/lib/*.mjs）与其它文件按线上保留，避免误删
   replaceScopes?: string[]
+  // CLI --reference 的 relation 覆盖（按 type/name）；不传时 reference 生成行为完全不变。
+  relationOverrides?: ReferenceRelationOverrides
 }
 
 export interface SaveAssetResult {
@@ -332,6 +335,7 @@ export function saveAsset(root: string, input: SaveAssetInput): SaveAssetResult 
       files: sourceFiles,
       knownSkills: names.skills,
       knownWorkflows: names.workflows,
+      relationOverrides: input.relationOverrides,
     })
     const warnings = rewritten.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning')
     if (rewritten.error) {

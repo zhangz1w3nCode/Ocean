@@ -16,6 +16,8 @@ import {
   parseGraphFormat,
   parseReferenceFlag,
   parseReferenceSelector,
+  relationOverridesFrom,
+  subgraphAround,
   validateReferenceArgs,
 } from '../../source/cli/reference'
 
@@ -135,6 +137,43 @@ describe('graph 格式转换', () => {
   })
 })
 
+describe('subgraphAround（graph --center）', () => {
+  const graph: ReferenceGraph = {
+    nodes: [
+      { kind: 'agents', name: 'x', path: 'agents/x.md' },
+      { kind: 'nodes', name: 'a', path: 'nodes/a.md' },
+      { kind: 'skills', name: 'base', path: 'skills/base/SKILL.md' },
+      { kind: 'workflows', name: 'w', path: 'workflows/w/WORKFLOW.md' },
+    ],
+    edges: [
+      { from: 'agents/x', to: 'workflows/w' },
+      { from: 'nodes/a', to: 'skills/base', relation: 'uses' },
+      { from: 'workflows/w', to: 'nodes/a' },
+    ],
+  }
+
+  const keys = (g: ReferenceGraph): string[] => g.nodes.map((node) => `${node.kind}/${node.name}`)
+
+  it('depth 1 只保留中心与直接邻居（入边 + 出边）', () => {
+    const sub = subgraphAround(graph, 'nodes', 'a', 1)
+    expect(keys(sub)).toEqual(['nodes/a', 'skills/base', 'workflows/w'])
+    expect(sub.edges).toEqual([
+      { from: 'nodes/a', to: 'skills/base', relation: 'uses' },
+      { from: 'workflows/w', to: 'nodes/a' },
+    ])
+  })
+
+  it('depth 2 沿无向邻接继续扩展到 agents/x', () => {
+    const sub = subgraphAround(graph, 'nodes', 'a', 2)
+    expect(keys(sub)).toEqual(['agents/x', 'nodes/a', 'skills/base', 'workflows/w'])
+    expect(sub.edges).toContainEqual({ from: 'agents/x', to: 'workflows/w' })
+  })
+
+  it('中心不存在时返回空图', () => {
+    expect(subgraphAround(graph, 'nodes', 'missing', 1)).toEqual({ nodes: [], edges: [] })
+  })
+})
+
 describe('depth / format 参数', () => {
   it('--depth 只接受正整数', () => {
     expect(parseDepthFlag('3')).toBe(3)
@@ -200,7 +239,7 @@ describe('buildDoctorReport', () => {
     write(root, 'nodes/amb.md', asset('amb', [], '[[same]]'))
     // 未闭合 [[ -> 畸形（warning）
     write(root, 'nodes/malformed.md', asset('malformed', [], '[[`skills/not-closed.md`'))
-    // 旧前缀 + 悬空目标（warning）
+    // 旧前缀（warning）+ 悬空目标（error）
     write(root, 'nodes/legacy.md', asset('legacy', [ref('knowledges', 'old')], '[[`.knowledges/old.md`]]'))
     // 库/codebase -> ignored（warning）
     write(root, 'nodes/ignored.md', asset('ignored', [], '[[`skills/`]] [[`codebases/repo/`]]'))
@@ -218,8 +257,21 @@ describe('buildDoctorReport', () => {
     expect(report.malformed.length).toBeGreaterThan(0)
     expect(report.legacyPrefixes.map((item) => item.prefix)).toContain('.knowledges/')
     expect(report.ignored.map((link) => link.reason)).toEqual(expect.arrayContaining(['library', 'codebase']))
-    expect(report.summary.errors).toBeGreaterThanOrEqual(2)
+    expect(report.summary.errors).toBeGreaterThanOrEqual(3)
     expect(report.summary.warnings).toBeGreaterThanOrEqual(4)
+  })
+
+  it('只有悬空目标时也按 error 处理（exit 1）', () => {
+    const root = tmpRoot()
+    // 声明与正文一致，但目标不存在：唯一问题就是悬空引用。
+    write(root, 'nodes/src.md', asset('src', [ref('nodes', 'missing')], '[[`nodes/missing.md`]]'))
+
+    const report = buildDoctorReport(root)
+    expect(report.ok).toBe(false)
+    expect(report.exitCode).toBe(1)
+    expect(report.dangling.map((node) => `${node.kind}/${node.name}`)).toEqual(['nodes/missing'])
+    expect(report.summary.errors).toBe(1)
+    expect(report.summary.warnings).toBe(0)
   })
 })
 
@@ -233,8 +285,23 @@ describe('validateReferenceArgs（create/update 入口）', () => {
     const root = tmpRoot()
     write(root, 'skills/base/SKILL.md', asset('base', [], 'base'))
     const flagsMulti = { reference: ['skills:base'] }
-    expect(() => validateReferenceArgs({ root, kind: 'nodes', name: 'n', content: '[[`skills/base/SKILL.md`]]', flagsMulti })).not.toThrow()
+    expect(validateReferenceArgs({ root, kind: 'nodes', name: 'n', content: '[[`skills/base/SKILL.md`]]', flagsMulti })).toBeUndefined()
     expect(() => validateReferenceArgs({ root, kind: 'nodes', name: 'n', content: 'no links', flagsMulti })).toThrow(UsageError)
+  })
+
+  it('带 label 的 --reference 返回 relation 覆盖（按 type/name）', () => {
+    const root = tmpRoot()
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base'))
+    expect(relationOverridesFrom([ref('skills', 'base', 'uses'), ref('nodes', 'x')])).toEqual({ 'skills/base': 'uses' })
+    expect(relationOverridesFrom([ref('skills', 'base')])).toBeUndefined()
+    const overrides = validateReferenceArgs({
+      root,
+      kind: 'nodes',
+      name: 'n',
+      content: '[[`skills/base/SKILL.md`|旧]]',
+      flagsMulti: { reference: ['skills:base:新'] },
+    })
+    expect(overrides).toEqual({ 'skills/base': '新' })
   })
 
   it('update --no-content 场景用 readContent 读当前正文', () => {

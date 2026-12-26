@@ -75,6 +75,10 @@ export interface ReferenceValidation {
   error?: string
 }
 
+// 按 `<type>/<name>` 键覆盖生成 reference 的 relation 标签。
+// CLI 的 --reference <kind>:<name>:<label> 用它把 label 落到 YAML（参数只做校验与关系覆盖）。
+export type ReferenceRelationOverrides = Readonly<Record<string, string>>
+
 export interface ReferenceRewriteInput {
   kind: AssetKind
   name: string
@@ -82,6 +86,7 @@ export interface ReferenceRewriteInput {
   flowJson?: string | null
   knownSkills?: readonly string[]
   knownWorkflows?: readonly string[]
+  relationOverrides?: ReferenceRelationOverrides
 }
 
 export interface ReferenceRewriteResult {
@@ -593,6 +598,24 @@ export function renderReferenceFrontmatter(content: string, references: readonly
 }
 
 /**
+ * 只按 type/name 覆盖 relation；未命中的 override 忽略（集合校验由调用方负责）。
+ * 空字符串表示清除 relation；未提供 label 的引用保持正文/flow 原样。
+ */
+function applyRelationOverrides(
+  references: readonly ParsedAssetReference[],
+  overrides: ReferenceRelationOverrides | undefined,
+): ParsedAssetReference[] {
+  if (!overrides) return [...references]
+  return references.map((reference) => {
+    const key = refKey(reference)
+    if (!Object.prototype.hasOwnProperty.call(overrides, key)) return reference
+    const relation = overrides[key]
+    if (!relation) return { type: reference.type, name: reference.name }
+    return { ...reference, relation }
+  })
+}
+
+/**
  * 从正文重算引用并覆盖 frontmatter；最后再读取声明做一次 round-trip 校验。
  * flow.json 损坏等无法完整解析的情况返回 error，调用方可单项跳过。
  */
@@ -603,7 +626,7 @@ export function rewriteAssetReferences(input: ReferenceRewriteInput): ReferenceR
     skills: input.knownSkills,
     workflows: input.knownWorkflows,
   })
-  const references = report.references
+  const references = applyRelationOverrides(report.references, input.relationOverrides)
   const diagnostics = report.diagnostics
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     return {
@@ -642,6 +665,7 @@ export function rewriteReferenceFiles(input: {
   files: readonly ReferenceFile[]
   knownSkills?: readonly string[]
   knownWorkflows?: readonly string[]
+  relationOverrides?: ReferenceRelationOverrides
 }): ReferenceFilesRewriteResult {
   const primaryPath = primaryRelPathForFiles(input.kind, input.files)
   if (!primaryPath) {
@@ -669,6 +693,7 @@ export function rewriteReferenceFiles(input: {
     flowJson,
     knownSkills: input.knownSkills,
     knownWorkflows: input.knownWorkflows,
+    relationOverrides: input.relationOverrides,
   })
   return {
     files: input.files.map((file) => file.relPath === primaryPath ? { ...file, content: rewritten.content } : file),

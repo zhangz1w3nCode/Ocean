@@ -226,12 +226,13 @@ ocean reference in nodes/example             # 入向 / 反向边：哪些资产
 ocean reference out nodes/example --json     # 出向 / 正向边：我指向哪些资产
 ocean reference impact skills/base --depth 2 # 传递反向闭包（只看设计文件）
 ocean reference graph --format mermaid       # json（默认）| dot | mermaid
+ocean reference graph --center nodes/a --depth 2   # 以 nodes/a 为中心的局部子图
 ocean reference doctor --json                # 有 error 级问题时 exit 1
 ```
 
-`impact` 只扫描六类设计资产，不含工作流实例与运行期产物。未给 `--depth` 时读取 `.ocean/setting/general.json` 的 `reference.graphDepth`（默认 1）；非正整数 `--depth` 会带提示回落到该配置/默认深度。`graph --format json` 就是 core 的 `{ nodes, edges }`；`dot` / `mermaid` 只做格式转换。`graph --depth` 只做正整数字符串校验，当前输出始终是完整图（不过滤节点/边）。
+`impact` 只扫描六类设计资产，不含工作流实例与运行期产物。未给 `--depth` 时读取 `.ocean/setting/general.json` 的 `reference.graphDepth`（默认 1）；非正整数 `--depth` 会带提示回落到该配置/默认深度。`graph --format json` 就是 core 的 `{ nodes, edges }`；`dot` / `mermaid` 只做格式转换。给了 `--center <kind>/<name>` 时，`graph` 输出以它为中心、`--depth` 层内的局部子图（无向：入边 + 出边；默认读 `reference.graphDepth`）；不给 `--center` 时输出完整图，此时单独传 `--depth` 是用法错误（exit 2）。
 
-五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；CLI 不改写正文，因此落库的 `relation` 仍来自正文的 `|relation`。
+五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；带 label 时会覆盖该目标落库的 `relation`（正文 `|旧` 变成 `relation: 新`；正文无 label 时补上 CLI 的 label）。CLI 不改写正文。`doctor` 对 error 级问题 exit 1，包括悬空目标（指向不存在的资产）；同名歧义裸名、畸形 `[[`、旧前缀与 ignored 链接按 warning 处理。
 
 ## 网页端（个人本机使用）
 

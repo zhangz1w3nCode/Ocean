@@ -19,6 +19,7 @@ import { splitFrontmatter } from '../../core/frontmatter-patch'
 import {
   type AssetReference,
   type ReferenceDiagnostic,
+  type ReferenceRelationOverrides,
   parseAssetReferencesDetailed,
   referenceKey,
   validateAssetReferences,
@@ -31,6 +32,7 @@ import {
   buildReferenceGraph,
   impact,
   readReferenceGraphConfig,
+  readReferenceGraphDepth,
   whatRefs,
   whoRefs,
 } from '../../core/reference-graph'
@@ -185,9 +187,20 @@ export function assertReferenceArgsMatch(
   throw new UsageError(lines.join('\n'))
 }
 
+/** 从 --reference 里带 label 的项构造 relation 覆盖（按 type/name）。 */
+export function relationOverridesFrom(provided: readonly AssetReference[]): ReferenceRelationOverrides | undefined {
+  const overrides: Record<string, string> = {}
+  for (const reference of provided) {
+    if (!reference.relation) continue
+    overrides[referenceKey(reference)] = reference.relation
+  }
+  return Object.keys(overrides).length > 0 ? overrides : undefined
+}
+
 /**
  * create/update 入口的统一校验：用了 --reference 才扫描；未用则零开销、行为不变。
  * content 必须是本次将要写入的正文（update 的 --no-content 由调用方传当前正文）。
+ * 返回 label 覆盖（按 type/name），由调用方透传给 saveAsset；无 label 时返回 undefined。
  */
 export function validateReferenceArgs(input: {
   root: string
@@ -198,9 +211,9 @@ export function validateReferenceArgs(input: {
   readContent?: () => string
   flowJson?: string | null
   flagsMulti?: Record<string, string[]>
-}): void {
+}): ReferenceRelationOverrides | undefined {
   const provided = parseReferenceFlags(input.flagsMulti?.reference)
-  if (provided === undefined) return
+  if (provided === undefined) return undefined
   const body = input.content ?? input.readContent?.()
   if (body === undefined) throw new UsageError('--reference 校验需要正文内容')
   const scan = scanAssets(input.root)
@@ -212,6 +225,7 @@ export function validateReferenceArgs(input: {
     workflows: names.workflows,
   })
   assertReferenceArgsMatch(parsed.references, provided)
+  return relationOverridesFrom(provided)
 }
 
 // ---------------------------------------------------------------------------
@@ -389,8 +403,9 @@ function sourceOf(asset: { kind: AssetKind; name: string; path: string }): Refer
 
 /**
  * 纯计算 doctor 报告（不输出、不退出），便于单测直接断言 exitCode。
- * error 级：扫描读取失败、flow.json 损坏、reference 声明非法、声明与正文不一致。
- * warning 级：悬空目标、同名歧义裸名、畸形 [[、旧前缀、ignored、配置 warning。
+ * error 级：扫描读取失败、flow.json 损坏、reference 声明非法、声明与正文不一致、悬空目标
+ *          （指向不存在资产 = 失效引用，必须让 doctor exit 1）。
+ * warning 级：同名歧义裸名、畸形 [[、旧前缀、ignored、配置 warning。
  */
 export function buildDoctorReport(root: string): DoctorReport {
   const scan: AssetScan = scanAssets(root)
@@ -441,9 +456,9 @@ export function buildDoctorReport(root: string): DoctorReport {
     scan.issues.length +
     flowErrors.length +
     invalidDeclarations.length +
-    declaredMismatches.length
+    declaredMismatches.length +
+    dangling.length
   const warnings =
-    dangling.length +
     ambiguous.length +
     malformed.length +
     legacyPrefixes.length +
@@ -519,7 +534,7 @@ function printDoctorText(report: DoctorReport): void {
     '（无）',
   )
   section(
-    '悬空目标（warning）',
+    '悬空目标（error）',
     ['类型', '名称', '规范路径'],
     report.dangling.map((node) => [node.kind, node.name, node.path]),
     '（无）',
@@ -555,6 +570,56 @@ function printDoctorText(report: DoctorReport): void {
     '（无）',
   )
   section('配置 warning', ['提示'], report.warnings.map((warning) => [warning]), '（无）')
+}
+
+// ---------------------------------------------------------------------------
+// 以某资产为中心的子图（无向 BFS：同时沿入边与出边扩展）
+// ---------------------------------------------------------------------------
+
+/**
+ * 以 `<kind>/<name>` 为中心，取 depth 层内的子图。
+ * - 邻接按无向处理（出边 + 入边），这样 in/out 两侧的相关资产都会出现；
+ * - 只保留两端都在子图内的边；depth 非法时按 1 处理；
+ * - 中心不存在时返回空图（调用方应先做存在性检查）。
+ */
+export function subgraphAround(graph: ReferenceGraph, kind: AssetKind, name: string, depth: number): ReferenceGraph {
+  const centerKey = `${kind}/${name}`
+  if (!graph.nodes.some((node) => nodeId(node) === centerKey)) return { nodes: [], edges: [] }
+
+  const adjacency = new Map<string, Set<string>>()
+  const link = (from: string, to: string): void => {
+    if (!adjacency.has(from)) adjacency.set(from, new Set())
+    adjacency.get(from)!.add(to)
+  }
+  for (const edge of graph.edges) {
+    link(edge.from, edge.to)
+    link(edge.to, edge.from)
+  }
+
+  const maxDepth = Number.isInteger(depth) && depth > 0 ? depth : 1
+  const visited = new Set<string>([centerKey])
+  let frontier = [centerKey]
+  for (let step = 0; step < maxDepth && frontier.length > 0; step += 1) {
+    const next: string[] = []
+    for (const key of frontier) {
+      for (const neighbor of adjacency.get(key) || []) {
+        if (visited.has(neighbor)) continue
+        visited.add(neighbor)
+        next.push(neighbor)
+      }
+    }
+    frontier = next
+  }
+  return {
+    nodes: graph.nodes.filter((node) => visited.has(nodeId(node))),
+    edges: graph.edges.filter((edge) => visited.has(edge.from) && visited.has(edge.to)),
+  }
+}
+
+function printGraph(graph: ReferenceGraph, format: GraphFormat): void {
+  if (format === 'dot') rawOut(formatDot(graph))
+  else if (format === 'mermaid') rawOut(formatMermaid(graph))
+  else printJson(graph)
 }
 
 // ---------------------------------------------------------------------------
@@ -650,18 +715,23 @@ export function handleReference(root: string, args: CliArgs): void {
     case 'graph': {
       if (args.positional.length !== 0) throw new UsageError('ocean reference graph 不接受位置参数')
       const format = parseGraphFormat(args.flags.format)
-      // --depth 与 impact 对齐做合法性检查；graph 始终输出完整图（json 即 core {nodes,edges}）。
-      if (args.flags.depth !== undefined && parseDepthFlag(args.flags.depth) === undefined) {
+      const center = args.flags.center
+      if (center === undefined) {
+        if (args.flags.depth !== undefined) {
+          throw new UsageError('--depth 需要与 --center 一起使用：ocean reference graph --center <kind>/<name> --depth <n>')
+        }
+        printGraph(buildReferenceGraph(scanAssets(root)), format)
+        break
+      }
+      if (center === true) throw new UsageError('--center 缺少 <kind>/<name> 取值')
+      const selector = parseReferenceSelector(String(center), 'ocean reference graph --center <kind>/<name>')
+      const graph = buildReferenceGraph(scanAssets(root))
+      requireGraphNode(graph, selector.kind, selector.name)
+      const depth = parseDepthFlag(args.flags.depth)
+      if (args.flags.depth !== undefined && depth === undefined) {
         process.stderr.write(INVALID_DEPTH_WARNING + '\n')
       }
-      const graph = buildReferenceGraph(scanAssets(root))
-      if (format === 'dot') {
-        rawOut(formatDot(graph))
-      } else if (format === 'mermaid') {
-        rawOut(formatMermaid(graph))
-      } else {
-        printJson(graph)
-      }
+      printGraph(subgraphAround(graph, selector.kind, selector.name, depth ?? readReferenceGraphDepth(root)), format)
       break
     }
 
@@ -691,7 +761,7 @@ export function referenceHelp(): string {
   ocean reference in <kind>/<name>                  哪些资产指向当前资产（入向 / 反向边）
   ocean reference out <kind>/<name>                 当前资产指向哪些资产（出向 / 正向边）
   ocean reference impact <kind>/<name> [--depth n]  传递闭包影响面（反向边；只看设计文件）
-  ocean reference graph [--format json|dot|mermaid] [--depth n]
+  ocean reference graph [--center <kind>/<name>] [--depth n] [--format json|dot|mermaid]
   ocean reference doctor [--json]                   自检；有 error 级问题 exit 1
 
 说明:
@@ -699,10 +769,13 @@ export function referenceHelp(): string {
   impact 未给 --depth 时读 .ocean/setting/general.json 的 reference.graphDepth（默认 1）；
   非法 --depth 回落为配置/默认深度。
   graph 的 json 即 core 的 { nodes, edges }；dot/mermaid 只做格式转换。
-  graph 的 --depth 只做正整数字符串校验，当前输出始终是完整图（不过滤节点/边）。
+  给了 --center 输出以它为中心、depth 层内的子图（无向：入边+出边），
+  depth 缺省读 reference.graphDepth（默认 1）；不给 --center 输出完整图，
+  此时单独传 --depth 是用法错误（exit 2）。
 
 create/update 的 --reference:
   --reference <kind>:<name>[:<label>]（可重复）
-  目标集合（kind+name）必须与正文 [[...]] 解析结果完全一致；label 不参与比较。
+  目标集合（kind+name）必须与正文 [[...]] 解析结果完全一致；
+  label 覆盖落盘 relation（正文的 |旧 会被 --reference 的 :新 覆盖）。
   校验失败为用法错误（exit 2），不写盘、不改正文。`
 }

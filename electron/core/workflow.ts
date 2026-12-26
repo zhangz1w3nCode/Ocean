@@ -24,6 +24,7 @@ import {
 } from './workflow-draft'
 import { headAssetFiles, isManaged, readHeadAssetText } from './review-git'
 import type { QueueFile } from './review-queue'
+import type { ReferenceRelationOverrides } from './reference'
 
 // --- path helpers ---
 
@@ -583,7 +584,7 @@ export function generate(root: string, wfName: string): WorkflowDraftResult {
 
 // --- save / import：唯一提交入口（一次 saveAsset = 恰好一条待审）---
 
-function commitFlow(root: string, wfName: string, flow: any): SaveAssetResult {
+function commitFlow(root: string, wfName: string, flow: any, relationOverrides?: ReferenceRelationOverrides): SaveAssetResult {
   const normalized = normalizeFlowForWrite(flow, wfName)
   // 局部节点不再直写线上（P1-B）：与主文件进同一条快照，通过时才落盘。
   // replaceScopes: ['nodes'] 表示 nodes/ 下「线上有、快照里没有」的文件就是已删除的局部节点
@@ -597,6 +598,7 @@ function commitFlow(root: string, wfName: string, flow: any): SaveAssetResult {
       ...collectLocalNodeFiles(root, wfName, normalized),
     ],
     replaceScopes: ['nodes'],
+    relationOverrides,
   }))
 }
 
@@ -617,7 +619,7 @@ export function referencePreview(root: string, name: string): { content: string;
 }
 
 // 草稿 → 校验 → WORKFLOW.md + meta-data/flow.json → 一次提交 → 删除草稿
-export function save(root: string, name: string): SaveAssetResult {
+export function save(root: string, name: string, opts?: { relationOverrides?: ReferenceRelationOverrides }): SaveAssetResult {
   const wfName = requireWorkflowName(name)
   const draft = readDraft(root, wfName)
   if (!draft) {
@@ -630,7 +632,7 @@ export function save(root: string, name: string): SaveAssetResult {
     throw new Error(`工作流校验未通过: ${invalid}\n草稿已保留: ${workflowDraftPath(root, wfName)}`)
   }
 
-  const res = commitFlow(root, wfName, draft.flow)
+  const res = commitFlow(root, wfName, draft.flow, opts?.relationOverrides)
   deleteDraft(root, wfName)
   // 草稿局部节点已进快照（托管）或已写入（未托管），草稿副本不再需要
   clearDraftLocalNodes(root, wfName)

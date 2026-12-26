@@ -143,6 +143,41 @@ describe.skipIf(!CLI_EXISTS)('ocean reference graph 三种格式（子进程）'
   })
 })
 
+describe.skipIf(!CLI_EXISTS)('ocean reference graph --center（子进程）', () => {
+  const nodeKeys = (graph: any): string[] => graph.nodes.map((node: any) => `${node.kind}/${node.name}`)
+
+  it('--center + --depth 2 输出两层子图', () => {
+    const root = fixture()
+    const r = run(root, ['reference', 'graph', '--center', 'nodes/a', '--depth', '2', '--format', 'json'])
+    expect(r.code).toBe(0)
+    const graph = JSON.parse(r.stdout)
+    expect(nodeKeys(graph)).toEqual(['agents/x', 'nodes/a', 'skills/base', 'workflows/w'])
+    expect(graph.edges).toContainEqual({ from: 'agents/x', to: 'workflows/w' })
+  })
+
+  it('--center 不给 --depth 时读配置默认 1', () => {
+    const root = fixture()
+    const r = run(root, ['reference', 'graph', '--center', 'nodes/a', '--format', 'json'])
+    expect(r.code).toBe(0)
+    expect(nodeKeys(JSON.parse(r.stdout))).toEqual(['nodes/a', 'skills/base', 'workflows/w'])
+  })
+
+  it('--center 默认深度读 reference.graphDepth', () => {
+    const root = fixture()
+    write(root, 'setting/general.json', JSON.stringify({ reference: { graphDepth: 2 } }))
+    const r = run(root, ['reference', 'graph', '--center', 'nodes/a', '--format', 'json'])
+    expect(r.code).toBe(0)
+    expect(nodeKeys(JSON.parse(r.stdout))).toEqual(['agents/x', 'nodes/a', 'skills/base', 'workflows/w'])
+  })
+
+  it('不给 --center 却传 --depth 是用法错误 exit 2', () => {
+    const root = fixture()
+    const r = run(root, ['reference', 'graph', '--depth', '2'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('--center')
+  })
+})
+
 describe.skipIf(!CLI_EXISTS)('ocean reference doctor 退出码（子进程）', () => {
   it('干净项目 exit 0', () => {
     const root = fixture()
@@ -151,6 +186,17 @@ describe.skipIf(!CLI_EXISTS)('ocean reference doctor 退出码（子进程）', 
     const report = JSON.parse(r.stdout)
     expect(report.ok).toBe(true)
     expect(report.exitCode).toBe(0)
+  })
+
+  it('只有悬空目标也 exit 1（失效引用必须拦住 CI）', () => {
+    const root = project()
+    write(root, 'nodes/src.md', asset('src', [ref('nodes', 'missing')], '[[`nodes/missing.md`]]'))
+    const r = run(root, ['reference', 'doctor', '--json'])
+    expect(r.code).toBe(1)
+    const report = JSON.parse(r.stdout)
+    expect(report.ok).toBe(false)
+    expect(report.dangling.map((node: any) => `${node.kind}/${node.name}`)).toEqual(['nodes/missing'])
+    expect(report.summary.errors).toBeGreaterThanOrEqual(1)
   })
 
   it('有 error 级问题 exit 1；--json 仍是合法结构', () => {
@@ -175,11 +221,30 @@ describe.skipIf(!CLI_EXISTS)('create/update 的 --reference 校验（子进程�
     return root
   }
 
-  it('集合一致时成功；label 不参与比较，正文 relation 不被改写', () => {
+  it('label 覆盖落盘 relation（正文 |旧 被 --reference :新 覆盖）', () => {
     const root = base()
     const r = run(root, ['node', 'create', 'ok', '--content', '[[`nodes/t.md`|bodyLabel]]', '--reference', 'nodes:t:cliLabel'])
     expect(r.code).toBe(0)
-    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'ok.md'), 'utf-8')).toContain('relation: bodyLabel')
+    const file = fs.readFileSync(path.join(root, '.ocean', 'nodes', 'ok.md'), 'utf-8')
+    expect(file).toContain('relation: cliLabel')
+    expect(file).not.toContain('relation: bodyLabel')
+  })
+
+  it('正文无 label 时 --reference 的 label 也会落盘', () => {
+    const root = base()
+    const r = run(root, ['node', 'create', 'nolabel', '--content', '[[`nodes/t.md`]]', '--reference', 'nodes:t:cliLabel'])
+    expect(r.code).toBe(0)
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 'nolabel.md'), 'utf-8')).toContain(
+      'reference: [{ type: nodes, name: t, relation: cliLabel }]',
+    )
+  })
+
+  it('update 的 --reference label 也覆盖落盘 relation', () => {
+    const root = base()
+    expect(run(root, ['node', 'create', 'u', '--content', 'u']).code).toBe(0)
+    const r = run(root, ['node', 'update', 't', '--content', '[[`nodes/u.md`|旧]]', '--reference', 'nodes:u:新'])
+    expect(r.code).toBe(0)
+    expect(fs.readFileSync(path.join(root, '.ocean', 'nodes', 't.md'), 'utf-8')).toContain('relation: 新')
   })
 
   it('四种失败场景 exit 2 且不写盘', () => {
