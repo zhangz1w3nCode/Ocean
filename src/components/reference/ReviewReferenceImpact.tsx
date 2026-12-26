@@ -10,10 +10,9 @@ import { referenceImpactText } from './referenceGraphModel'
 interface ReviewReferenceImpactProps {
   kind: AssetKind
   name: string
-  compact?: boolean
 }
 
-export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, name, compact = false }) => {
+export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, name }) => {
   const [impact, setImpact] = useState<ReferenceImpactData>({ count: 0, references: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -42,10 +41,7 @@ export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, na
   }, [kind, name, reloadKey])
 
   return (
-    <div className={compact
-      ? 'rounded-md border border-gray-200 bg-white px-2.5 py-1.5'
-      : 'mb-2 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2'}
-    >
+    <div className="mb-2 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
       <div className="flex min-w-0 items-center gap-2 text-xs">
         {loading ? (
           <>
@@ -88,9 +84,7 @@ export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, na
           </>
         )}
       </div>
-      {!compact && (
-        <p className="mt-1 text-[11px] text-macos-text-tertiary">按直接入向资产去重；线上数据不包含本条待审改动</p>
-      )}
+      <p className="mt-1 text-[11px] text-macos-text-tertiary">按直接入向资产去重；线上数据不包含本条待审改动</p>
       {expanded && impact.count > 0 && (
         <div className="mt-2 overflow-hidden rounded-lg border border-gray-200 bg-white">
           {impact.references.map((reference) => (

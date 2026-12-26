@@ -57,6 +57,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     const card = renderToString(createElement(ReviewCard, { entry }))
     expect(card).toContain('巡检')
     expect(card).toContain('待审核')
+    // 引用影响只在审核详情加载：列表卡片不得触发 reference-impact 全量扫描。
+    expect(card).not.toContain('正在读取已通过版本的引用关系')
+    expect(card).not.toContain('本次变更影响')
     const commit = renderToString(createElement(ReviewCommitCard, {
       commit: { hash: 'abc1234', date: '2026-12-01T10:00:00+08:00', message: 'feat(nodes): x', kind: 'nodes', name: '巡检' },
     }))
