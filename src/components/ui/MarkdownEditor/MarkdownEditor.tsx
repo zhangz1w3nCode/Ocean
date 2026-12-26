@@ -295,6 +295,11 @@ export const MarkdownEditor: FC<MarkdownEditorProps> = ({
         const ref = findReferenceAtClick(currentValue, pos)
         if (ref) {
           const item = referenceItems.find(item => item.path === ref.path)
+            ?? (!ref.path.includes('/') && !/\.md$/i.test(ref.path)
+              ? referenceItems.find(item =>
+                  item.name === ref.path && (item.category === 'skills' || item.category === 'workflows')
+                )
+              : undefined)
           if (item) {
             setEditingReference(ref.path)
           }

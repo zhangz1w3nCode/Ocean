@@ -92,12 +92,20 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
       isInitializedRef.current = true
       // 如果有默认选中路径，找到对应的项目
       if (defaultSelectedPath) {
+        const isLegacyBareMatch = (item: ReferenceItem) =>
+          !defaultSelectedPath.includes('/')
+          && !/\.md$/i.test(defaultSelectedPath)
+          && item.name === defaultSelectedPath
+          && (item.category === 'skills' || item.category === 'workflows')
         const defaultItem = items.find(item => item.path === defaultSelectedPath)
+          ?? items.find(isLegacyBareMatch)
         if (defaultItem) {
           setSelectedCategory(defaultItem.category)
           // 设置选中索引
           const categoryItems = groupedItems[defaultItem.category]
-          const itemIndex = categoryItems.findIndex(item => item.path === defaultSelectedPath)
+          const itemIndex = categoryItems.findIndex(item =>
+            item.path === defaultSelectedPath || isLegacyBareMatch(item)
+          )
           if (itemIndex !== -1) {
             setTimeout(() => setSelectedIndex(itemIndex), 0)
           }

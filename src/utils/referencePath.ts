@@ -15,3 +15,8 @@ export function buildReferencePath(kind: ReferenceKind, name: string, isLibrary:
   if (kind === 'codebases') return `${kind}/${name}/`
   return `${kind}/${name}.md`
 }
+
+/** 目录型资产引用：只保留 kind 前缀和资产名，供正文类型判定使用。 */
+export function buildAssetDirRef(kind: 'skills' | 'workflows', name: string): string {
+  return `${kind}/${name}`
+}

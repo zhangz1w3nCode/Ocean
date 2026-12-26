@@ -7,7 +7,7 @@ import { useResourceStore } from '../stores/resourceStore'
 import { useKnowledgeStore } from '../stores/knowledgeStore'
 import { useSkillStore } from '../stores/skillStore'
 import { useCodebaseStore } from '../stores/codebaseStore'
-import { buildReferencePath } from '../utils/referencePath'
+import { buildAssetDirRef, buildReferencePath } from '../utils/referencePath'
 
 interface UseReferenceItemsOptions {
   excludePath?: string  // 排除特定路径（如 "agents/xxx.md"）
@@ -102,7 +102,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     }
     workflows.forEach((workflow) => {
       // 正文引用带 kind 前缀，解析时可直接从文本判定资产类型
-      const path = `workflows/${workflow.name}`
+      const path = buildAssetDirRef('workflows', workflow.name)
       if (path !== excludePath) {
         items.push({
           id: workflow.id,
@@ -153,7 +153,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
       })
     }
     skillFiles.forEach((skill) => {
-      const path = `skills/${skill.name}`
+      const path = buildAssetDirRef('skills', skill.name)
       if (path !== excludePath) {
         items.push({
           id: skill.id,

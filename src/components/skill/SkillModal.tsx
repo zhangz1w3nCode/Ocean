@@ -15,6 +15,7 @@ import { useAgentLoop } from '../../hooks/useAgentLoop'
 import { AgentLoopLogger } from '../agent/AgentLoopLogger'
 import type { AssetSaveOutcome, SkillFile, SkillResource } from '../../types'
 import { getAssetDirName } from '../../utils/asset-config'
+import { buildAssetDirRef } from '../../utils/referencePath'
 import {
   type SkillDraftResources,
   emptySkillDraftResources,
@@ -118,7 +119,7 @@ export const SkillModal: FC<SkillModalProps> = ({
   })
 
   // 计算排除路径（编辑模式下排除当前技能）
-  const excludePath = mode === 'edit' && initialData ? initialData.name : undefined
+  const excludePath = mode === 'edit' && initialData ? buildAssetDirRef('skills', initialData.name) : undefined
 
   // 编辑/预览模式
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit')
