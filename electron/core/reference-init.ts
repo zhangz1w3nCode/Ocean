@@ -225,12 +225,23 @@ export function referenceInit(root: string): ReferenceInitReport {
         continue
       }
 
+      // 畸形 [[ 在普通保存链路里只是 warning（保留可解析部分继续保存）；
+      // 存量补齐要求「按正文完整重算」，存在畸形链接时不能静默丢引用，按单项失败处理。
+      const malformed = rewritten.diagnostics.find((diagnostic) => diagnostic.code === 'malformed-wikilink')
+      if (malformed) {
+        results.push({ kind: asset.kind, name: asset.name, action: 'failed', reason: malformed.message })
+        continue
+      }
+
       // 与线上主 md 已声明集合比较（type+name；relation 不参与一致性，与 saveAsset 同一口径）。
+      // 重复/非法 reference 字段无法可靠判断“已一致”，按读取失败处理，避免把坏数据当缺失覆盖。
       const declared = readDeclaredReferences(asset.content)
-      const diff = declared.error
-        ? null
-        : diffReferenceSets(rewritten.references, declared.references)
-      const upToDate = !!diff && diff.missing.length === 0 && diff.extra.length === 0
+      if (declared.error) {
+        results.push({ kind: asset.kind, name: asset.name, action: 'failed', reason: declared.error })
+        continue
+      }
+      const diff = diffReferenceSets(rewritten.references, declared.references)
+      const upToDate = diff.missing.length === 0 && diff.extra.length === 0
       if (upToDate) {
         results.push({ kind: asset.kind, name: asset.name, action: 'up-to-date' })
         continue

@@ -320,7 +320,7 @@ describe.skipIf(!CLI_EXISTS)('ocean reference init（子进程）', () => {
     const root = project()
     const r = run(root, ['reference', 'init'])
     expect(r.code).toBe(2)
-    expect(r.stderr).toContain('ocean review init')
+    expect(r.stderr).toContain('请先运行 ocean review init')
   })
 
   it('托管项目：--json 结构正确、入队后 review list 可见、二次执行不新增', () => {

@@ -424,7 +424,85 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     const report = referenceInit(root)
     expect(report.success).toBe(false)
     expect(report.notManaged).toBe(true)
-    expect(report.error).toContain('ocean review init')
+    expect(report.error).toContain('请先运行 ocean review init')
     expect(report.results).toEqual([])
+  })
+
+  it('混合状态：同一次执行同时出现 up-to-date / pending-exists / queued / failed 且计数正确', () => {
+    const root = setupManaged()
+    // 先只放一条会入队的资产并执行一次，制造 pending-exists 前置状态。
+    write(root, 'nodes/pending.md', '---\nname: pending\n---\n\n[[`nodes/up.md`]]\n')
+    expect(referenceInit(root).counts.queued).toBe(1)
+
+    // up 的正文与声明一致；q 缺 reference 会入队；bad 的 [[ 未闭合会失败。
+    write(root, 'nodes/up.md', asset('up', [ref('nodes', 'q')], '[[`nodes/q.md`]]'))
+    write(root, 'nodes/q.md', '---\nname: q\n---\n\n[[`nodes/up.md`]]\n')
+    write(root, 'nodes/bad.md', '---\nname: bad\n---\n\n[[`nodes/up.md`\n')
+
+    const report = referenceInit(root)
+    expect(report.success).toBe(true)
+    expect(report.total).toBe(4)
+    expect(report.counts).toEqual({ upToDate: 1, queued: 1, pendingExists: 1, failed: 1 })
+    const actionOf = (name: string) => report.results.find((item) => item.kind === 'nodes' && item.name === name)!.action
+    expect(actionOf('up')).toBe('up-to-date')
+    expect(actionOf('pending')).toBe('pending-exists')
+    expect(actionOf('q')).toBe('queued')
+    expect(actionOf('bad')).toBe('failed')
+    expect(report.results.find((item) => item.name === 'bad')!.reason).toMatch(/无法解析的 WikiLink/)
+    expect(listQueue(root, 'pending').map((entry) => `${entry.kind}/${entry.name}`).sort()).toEqual([
+      'nodes/pending',
+      'nodes/q',
+    ])
+  })
+
+  it('失败不阻断：畸形 [[ 与重复 reference 字段记为 failed，其余资产仍入队', () => {
+    const root = setupManaged()
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base body'))
+    write(root, 'nodes/ok-1.md', '---\nname: ok-1\n---\n\n[[`skills/base/SKILL.md`]]\n')
+    write(root, 'nodes/ok-2.md', '---\nname: ok-2\n---\n\n[[`skills/base/SKILL.md`]]\n')
+    write(root, 'nodes/broken.md', '---\nname: broken\n---\n\n[[`skills/base/SKILL.md`\n')
+    write(
+      root,
+      'nodes/dup.md',
+      '---\nname: dup\nreference: [{ type: skills, name: base }]\nreference: [{ type: nodes, name: nope }]\n---\n\n[[`skills/base/SKILL.md`]]\n',
+    )
+
+    const report = referenceInit(root)
+    expect(report.success).toBe(true)
+    expect(report.counts).toEqual({ upToDate: 1, queued: 2, pendingExists: 0, failed: 2 })
+    const broken = report.results.find((item) => item.kind === 'nodes' && item.name === 'broken')!
+    const dup = report.results.find((item) => item.kind === 'nodes' && item.name === 'dup')!
+    expect(broken.action).toBe('failed')
+    expect(broken.reason).toMatch(/无法解析的 WikiLink/)
+    expect(dup.action).toBe('failed')
+    expect(dup.reason).toMatch(/reference 字段重复 2 次/)
+    expect(listQueue(root, 'pending').map((entry) => `${entry.kind}/${entry.name}`).sort()).toEqual([
+      'nodes/ok-1',
+      'nodes/ok-2',
+    ])
+  })
+
+  it('连续两次 init（中间不 approve）：第二次全部 pending-exists，队列条目不增加', () => {
+    const root = setupManaged()
+    // 三条互相引用、都缺 reference：第一次全部 queued，第二次应全部 pending-exists。
+    const next: Record<string, string> = { n1: 'n2', n2: 'n3', n3: 'n1' }
+    for (const name of ['n1', 'n2', 'n3']) {
+      write(root, `nodes/${name}.md`, `---\nname: ${name}\n---\n\n[[\`nodes/${next[name]}.md\`]]\n`)
+    }
+
+    const first = referenceInit(root)
+    expect(first.counts).toEqual({ upToDate: 0, queued: 3, pendingExists: 0, failed: 0 })
+    const queueAfterFirst = listQueue(root, 'pending')
+    expect(queueAfterFirst).toHaveLength(3)
+
+    const second = referenceInit(root)
+    expect(second.counts).toEqual({ upToDate: 0, queued: 0, pendingExists: 3, failed: 0 })
+    expect(
+      second.results
+        .filter((item) => item.action === 'pending-exists')
+        .map((item) => `${item.kind}/${item.name}`)
+        .sort(),
+    ).toEqual(['nodes/n1', 'nodes/n2', 'nodes/n3'])
+    expect(listQueue(root, 'pending')).toHaveLength(queueAfterFirst.length)
   })
 })
