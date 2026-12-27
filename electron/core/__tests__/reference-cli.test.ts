@@ -12,6 +12,7 @@ import {
   findLegacyPrefixLinks,
   formatDot,
   formatMermaid,
+  handleReference,
   parseDepthFlag,
   parseGraphFormat,
   parseReferenceFlag,
@@ -426,6 +427,19 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     expect(report.notManaged).toBe(true)
     expect(report.error).toContain('请先运行 ocean review init')
     expect(report.results).toEqual([])
+  })
+
+  it('handleReference 的未托管 init 抛 UsageError（CLI exit 2 口径）', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/a.md', '# a\n')
+    let error: unknown
+    try {
+      handleReference(root, { subcommand: 'init', positional: [], flags: {} })
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(UsageError)
+    expect((error as Error).message).toContain('请先运行 ocean review init')
   })
 
   it('混合状态：同一次执行同时出现 up-to-date / pending-exists / queued / failed 且计数正确', () => {
