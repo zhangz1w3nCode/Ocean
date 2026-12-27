@@ -222,7 +222,15 @@ function err(e: any): void {
 // Help / Version
 // ---------------------------------------------------------------------------
 
+// 版本由 build:cli 在构建期通过 bun --define 注入（__OCEAN_CLI_VERSION__），
+// 编译后的单文件二进制运行期不能再读取 cli/package.json。
+// 该声明在 tsc/node 直接运行源码时不存在，靠 typeof 守卫安全回退到 package.json。
+declare const __OCEAN_CLI_VERSION__: string
+
 function getVersion(): string {
+  if (typeof __OCEAN_CLI_VERSION__ === 'string' && __OCEAN_CLI_VERSION__) {
+    return __OCEAN_CLI_VERSION__
+  }
   const path = require('path')
   const candidates = [
     path.join(__dirname, '..', 'package.json'),

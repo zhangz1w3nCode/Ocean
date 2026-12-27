@@ -279,7 +279,7 @@ Build outputs:
 - **macOS**: `release/` (DMG for Apple Silicon arm64)
 - **Windows**: `release/` (NSIS installer for x64)
 
-The packaged CLI lives at `Resources/cli/bin/ocean.js` inside the app.
+The packaged CLI lives at `Resources/cli/ocean` inside the app (macOS: `Ocean.app/Contents/Resources/cli/ocean`).
 
 ## Project Structure
 

@@ -7,15 +7,15 @@ import { spawnSync } from 'node:child_process'
 /**
  * CLI 层回归：workflow 的 id 在 create（草稿）→ save → approve（线上）全链路稳定，
  * 且旧文件（无 id:）在 list --json 里退化为工作流名。
- * 用 build:electron 的产物以子进程方式验证；产物不存在时整组跳过。
+ * 用 build:cli 的产物以子进程方式验证；产物不存在时整组跳过。
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
 const CLI_EXISTS = fs.existsSync(CLI)
 
 const run = (cwd: string, args: string[]) => {
-  const r = spawnSync(process.execPath, [CLI, ...args], {
+  const r = spawnSync(CLI, [...args], {
     cwd,
     encoding: 'utf-8',
     input: '',

@@ -9,6 +9,7 @@ import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 import { normalizeReviewSyncPlan, normalizeReviewSyncResult, emptyReviewSyncPlan, emptyReviewSyncResult } from './reviewSync'
+import type { CliCheckResult } from './cliStatus'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -125,7 +126,7 @@ declare global {
       testLLMConnection: (provider: any) => Promise<{ success: boolean; status?: number; statusText?: string; body?: string; json?: any; usage?: Usage; error?: string }>
       testExecutablePath: (filePath: string) => Promise<{ success: boolean; exists?: boolean; isExecutable?: boolean; path?: string; error?: string }>
       // workflow-cli 安装管理 API
-      checkCliInstalled: () => Promise<{ installed: boolean; working: boolean; version: string | null; commandPath: string | null; wrapperPath: string | null }>
+      checkCliInstalled: () => Promise<CliCheckResult>
       installCli: () => Promise<{ success: boolean; path?: string; note?: string; error?: string }>
       // LLM 调用 API
       callLLMApi: (provider: any, prompt: string, model?: string) => Promise<{ success: boolean; content?: string; usage?: Usage; error?: string }>

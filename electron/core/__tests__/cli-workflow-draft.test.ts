@@ -6,16 +6,16 @@ import { spawnSync } from 'node:child_process'
 
 /**
  * CLI 层回归：workflow 图编辑 = 草稿 → save 两段式。
- * 用 build:electron 的产物以子进程方式验证参数解析与真实队列目录；
+ * 用 build:cli 的产物以子进程方式验证参数解析与真实队列目录；
  * 产物不存在时整组跳过（避免在未构建环境误报）。
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
-const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'bin', 'ocean.js')
+const CLI = path.join(REPO_ROOT, 'electron', 'dist', 'cli', 'ocean')
 const CLI_EXISTS = fs.existsSync(CLI)
 
 const run = (cwd: string, args: string[]) => {
-  const r = spawnSync(process.execPath, [CLI, ...args], {
+  const r = spawnSync(CLI, [...args], {
     cwd,
     encoding: 'utf-8',
     input: '',

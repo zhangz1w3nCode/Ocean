@@ -6,14 +6,7 @@ import { Switch } from '../ui/Switch'
 import { useToastStore } from '../../stores/toastStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { SKILL_CONTENT, SKILL_NAME } from '../../utils/oceanCliSkillContent'
-
-interface CliCheckResult {
-  installed: boolean
-  working: boolean
-  version: string | null
-  commandPath: string | null
-  wrapperPath: string | null
-}
+import { canInstallCli, getCliCheckToast, getCliInstallToast, getCliPathHint, getCliStatusText, isCliUsable, type CliCheckResult } from '../../utils/cliStatus'
 
 export const GeneralSettings: FC = () => {
   const { addToast } = useToastStore()
@@ -73,6 +66,9 @@ export const GeneralSettings: FC = () => {
   const [skillInstalled, setSkillInstalled] = useState<boolean | null>(null)
   const [checkingSkill, setCheckingSkill] = useState(false)
   const [installingSkill, setInstallingSkill] = useState(false)
+  const cliUsable = isCliUsable(cliStatus)
+  const cliNeedsUpdate = cliUsable && !!cliStatus?.cliVersion && !!cliStatus?.appVersion &&
+    cliStatus?.cliVersion !== cliStatus?.appVersion
 
   const checkCli = useCallback(async (showToast = false) => {
     setChecking(true)
@@ -80,17 +76,14 @@ export const GeneralSettings: FC = () => {
       const result = await window.electronAPI?.checkCliInstalled()
       setCliStatus(result ?? null)
       if (showToast) {
-        if (result?.installed && result?.working) {
-          addToast('CLI 已安装且可用', 'success')
-        } else if (result?.installed && !result?.working) {
-          addToast('CLI 已安装但无法正常运行', 'warning')
-        } else {
-          addToast('CLI 未安装', 'info')
-        }
+        const toast = getCliCheckToast(result)
+        addToast(toast.text, toast.type)
       }
+      return result ?? null
     } catch {
       setCliStatus(null)
       if (showToast) addToast('检测失败', 'error')
+      return null
     } finally {
       setChecking(false)
     }
@@ -101,8 +94,10 @@ export const GeneralSettings: FC = () => {
     try {
       const result = await window.electronAPI?.installCli()
       if (result?.success) {
-        addToast('CLI 安装成功，可直接使用 ocean 命令', 'success')
-        await checkCli()
+        const status = await checkCli()
+        const target = status?.commandPath || result?.path || '目标目录'
+        const toast = getCliInstallToast(status, target)
+        addToast(toast.text, toast.type)
       } else {
         addToast(`安装失败: ${result?.error || '未知错误'}`, 'error')
       }
@@ -181,25 +176,50 @@ export const GeneralSettings: FC = () => {
                   <Loader2 size={14} className="animate-spin text-macos-text-tertiary" />
                   <span className="text-macos-text-tertiary">检测中...</span>
                 </>
-              ) : cliStatus?.installed && cliStatus?.working ? (
+              ) : cliUsable ? (
                 <>
                   <CheckCircle2 size={14} className="text-green-500" />
                   <span className="text-macos-text">已安装且可用</span>
-                  {cliStatus.version && (
+                  {cliStatus?.version && (
                     <span className="px-2 py-0.5 bg-green-50 rounded font-mono text-green-600 text-xs">
-                      v{cliStatus.version}
+                      v{cliStatus?.version}
                     </span>
                   )}
-                  {cliStatus.commandPath && (
+                  {cliNeedsUpdate && (
+                    <span className="px-2 py-0.5 bg-amber-50 rounded text-amber-600 text-xs">
+                      需要更新（app v{cliStatus?.appVersion}）
+                    </span>
+                  )}
+                  {cliStatus?.commandPath && (
                     <span className="px-2 py-0.5 bg-gray-50 rounded font-mono text-macos-text-tertiary">
-                      {cliStatus.commandPath}
+                      {cliStatus?.commandPath}
+                    </span>
+                  )}
+                  {cliStatus?.shellState === 'unknown' && (
+                    <span className="px-2 py-0.5 bg-gray-50 rounded text-macos-text-tertiary">
+                      shell 可见性未知（不影响可用）
+                    </span>
+                  )}
+                  {getCliPathHint(cliStatus) && (
+                    <span className="text-macos-text-tertiary">{getCliPathHint(cliStatus)}</span>
+                  )}
+                </>
+              ) : cliStatus?.installed && cliStatus?.workingState === 'unknown' ? (
+                <>
+                  <AlertCircle size={14} className="text-macos-text-tertiary" />
+                  <span className="text-macos-text-secondary">{getCliStatusText(cliStatus)}</span>
+                  {cliStatus?.commandPath && (
+                    <span className="px-2 py-0.5 bg-gray-50 rounded font-mono text-macos-text-tertiary">
+                      {cliStatus?.commandPath}
                     </span>
                   )}
                 </>
-              ) : cliStatus?.installed && !cliStatus?.working ? (
+              ) : cliStatus?.installed ? (
                 <>
                   <AlertCircle size={14} className="text-amber-500" />
-                  <span className="text-macos-text-secondary">已安装但无法正常运行，请重新安装</span>
+                  <span className="text-macos-text-secondary">
+                    {getCliStatusText(cliStatus)}
+                  </span>
                 </>
               ) : (
                 <>
@@ -211,10 +231,10 @@ export const GeneralSettings: FC = () => {
 
             {/* 操作按钮 */}
             <div className="mt-3 flex items-center gap-2">
-              {!cliStatus?.installed && !installing && (
+              {canInstallCli(cliStatus) && !installing && (
                 <Button variant="outline" size="sm" onClick={installCli}
                   className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400">
-                  安装 CLI
+                  {cliStatus?.installed ? '重新安装 CLI' : '安装 CLI'}
                 </Button>
               )}
               {installing && (

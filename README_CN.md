@@ -279,7 +279,7 @@ pnpm electron:build # 构建并打包 Electron 应用（含 ocean CLI）
 - **macOS**: `release/`（Apple Silicon arm64 的 DMG 安装包）
 - **Windows**: `release/`（x64 的 NSIS 安装包）
 
-打包后的 CLI 位于应用内 `Resources/cli/bin/ocean.js`。
+打包后的 CLI 位于应用内 `Resources/cli/ocean`（macOS：`Ocean.app/Contents/Resources/cli/ocean`）。
 
 ## 项目结构
 
