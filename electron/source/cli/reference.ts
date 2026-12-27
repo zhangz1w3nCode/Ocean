@@ -61,6 +61,9 @@ export const REFERENCE_SELECTOR_USAGE = 'ocean reference <in|out|impact> <kind>/
 export const REFERENCE_FLAG_USAGE = '--reference <kind>:<name>[:<label>]'
 export const INVALID_DEPTH_WARNING = '提示: --depth 必须是正整数，已回落为配置/默认深度'
 
+// CLI 与生成模板共用这一份子命令清单；新增/删除子命令时测试会推动模板同步。
+export const REFERENCE_SUBCOMMANDS = ['in', 'out', 'impact', 'graph', 'doctor'] as const
+
 const KIND_ALIASES: Record<string, AssetKind> = {
   nodes: 'nodes',
   node: 'nodes',
@@ -632,6 +635,11 @@ function printInOut(nodes: ReferenceGraphNode[], graph: ReferenceGraph, directio
 export function handleReference(root: string, args: CliArgs): void {
   const cmd = args.subcommand
   const json = args.flags.json === true
+
+  // 子命令白名单由导出常量驱动，避免 CLI 分发与测试/模板各维护一份清单。
+  if (cmd && !(REFERENCE_SUBCOMMANDS as readonly string[]).includes(cmd)) {
+    throw new UsageError(`未知的 reference 子命令: ${cmd}\n运行 'ocean reference --help' 查看详细用法。`)
+  }
 
   switch (cmd) {
     case 'in':

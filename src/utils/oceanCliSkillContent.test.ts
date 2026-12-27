@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { REFERENCE_SUBCOMMANDS } from '../../electron/source/cli/reference'
 import { SKILL_CONTENT, SKILL_NAME } from './oceanCliSkillContent'
 
 // 这个文件守的是「生成源」本身：设置页安装与 scripts/gen-ocean-cli-skill.mjs 都读同一份常量，
@@ -18,6 +19,20 @@ const indexOfSection = (title: string): number => {
   expect(at, `模板缺少小节: ${title}`).toBeGreaterThanOrEqual(0)
   expect(SKILL_CONTENT.indexOf(title, at + 1), `小节重复: ${title}`).toBe(-1)
   return at
+}
+
+// 模板中 reference 文档必须覆盖 CLI 导出的全部子命令、核心 flag 与 doctor 退出码语义。
+const expectReferenceCoverage = (content: string): void => {
+  for (const subcommand of REFERENCE_SUBCOMMANDS) {
+    expect(content, `模板缺少子命令: ocean reference ${subcommand}`).toContain(`ocean reference ${subcommand}`)
+  }
+  for (const flag of ['--reference', '--center', '--depth', '--format']) {
+    expect(content, `模板缺少 flag: ${flag}`).toContain(flag)
+  }
+  const doctorLine = content.split('\n').find((line) => line.includes('ocean reference doctor'))
+  expect(doctorLine, '模板缺少 ocean reference doctor 命令行').toBeDefined()
+  expect(doctorLine).toContain('error')
+  expect(doctorLine).toContain('exit 1')
 }
 
 describe('ocean-cli skill 生成源', () => {
@@ -42,6 +57,15 @@ describe('ocean-cli skill 生成源', () => {
     ]) {
       expect(SKILL_CONTENT, `缺少命令: ${command}`).toContain(command)
     }
+  })
+
+  it('覆盖 reference 全部子命令、核心 flags 与 doctor 退出码说明，且缺失时断言会失败', () => {
+    expectReferenceCoverage(SKILL_CONTENT)
+
+    // 模拟模板漂移：删掉 out 子命令后，同一组断言必须失败，证明防漂移测试不是空转。
+    const mutated = SKILL_CONTENT.replace('ocean reference out ', 'ocean reference removed ')
+    expect(mutated).not.toBe(SKILL_CONTENT)
+    expect(() => expectReferenceCoverage(mutated)).toThrow(/缺少子命令/)
   })
 
   it('写明一键同步的边界：排除项不写入不 stage、二进制原样入库、不动队列、幂等、无改动不提交', () => {
@@ -135,12 +159,14 @@ describe('ocean-cli skill 生成源', () => {
     expect(SKILL_CONTENT).toContain('ocean review approve <kind> <name> <timestamp>')
   })
 
-  it('小节顺序：review → diff → 工作流', () => {
+  it('小节顺序：review → diff → reference → 工作流', () => {
     const review = indexOfSection('### 审核与托管（review）')
     const diff = indexOfSection('### 版本对比（diff）')
+    const reference = indexOfSection('### 引用关系（reference）')
     const workflow = indexOfSection('### 工作流相关')
     expect(review).toBeLessThan(diff)
-    expect(diff).toBeLessThan(workflow)
+    expect(diff).toBeLessThan(reference)
+    expect(reference).toBeLessThan(workflow)
   })
 })
 
