@@ -3,15 +3,18 @@ import { saveAppConfig } from '../utils/storage'
 import { applyWorkflowEditorTarget, isSameWorkflowEditorTarget, type WorkflowEditorTarget } from '../utils/workflowSession'
 import { useFlowEditorStore } from './flowEditorStore'
 import { useWorkflowStore } from './workflowStore'
-import type { AppConfig } from '../types'
+import type { AppConfig, AssetKind } from '../types'
 
-export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
+export type PageType = 'project' | 'agents' | 'workflows' | 'nodes' | 'resources' | 'knowledges' | 'assets' | 'skills' | 'review' | 'settings' | 'tasks' | 'codebases'
 
 // 工作流区域二级导航子页面
 export type WorkflowSubPage = 'nodes' | 'workflows' | 'instances' | 'settings'
 
 // 知识区域二级导航子页面
 export type KnowledgeSubPage = 'library' | 'graph' | 'catalog'
+
+// 资产区域二级导航子页面
+export type AssetsSubPage = 'reference-graph' | 'settings'
 
 // 审核区域二级导航子页面
 export type ReviewSubPage = 'manage' | 'settings'
@@ -22,6 +25,12 @@ export interface NewWorkflowSession {
   description?: string
 }
 
+export interface AssetDetailRequest {
+  id: number
+  kind: AssetKind
+  name: string
+}
+
 // 任务区域二级导航子页面
 export type TaskSubPage = 'library'
 
@@ -29,7 +38,14 @@ export type TaskSubPage = 'library'
 export type CodebaseSubPage = 'manage' | 'settings'
 
 // 默认导航顺序
-const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
+const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'assets', 'workflows', 'review', 'tasks', 'codebases', 'resources', 'settings']
+
+// 已下线的历史页面 id 归一到当前 PageType（用于迁移旧 sidebarNavOrder，保留用户原有排序位置）
+const LEGACY_PAGE_IDS: Readonly<Record<string, PageType>> = {
+  'reference-graph': 'assets',
+}
+
+let nextAssetDetailRequestId = 1
 
 /**
  * 合并用户保存的导航顺序与默认顺序：
@@ -37,8 +53,11 @@ const DEFAULT_NAV_ORDER: PageType[] = ['agents', 'skills', 'knowledges', 'workfl
  * - 用户自定义过顺序 → 保留其顺序，新增项按默认顺序追加到末尾，由用户再拖动
  * 未知/已下线项一律丢弃。
  */
-export function mergeNavOrder(saved: PageType[], defaults: PageType[] = DEFAULT_NAV_ORDER): PageType[] {
-  const valid = saved.filter((id) => defaults.includes(id))
+export function mergeNavOrder(saved: ReadonlyArray<PageType | string>, defaults: PageType[] = DEFAULT_NAV_ORDER): PageType[] {
+  // 旧配置里的 reference-graph 归一为 assets，再按当前默认项去重校验
+  const normalized = saved.map((id) => LEGACY_PAGE_IDS[id] ?? id)
+  const deduped = Array.from(new Set(normalized))
+  const valid = deduped.filter((id): id is PageType => defaults.includes(id as PageType))
   const missing = defaults.filter((id) => !valid.includes(id))
   if (missing.length === 0) return valid
   const knownDefaults = defaults.filter((id) => !missing.includes(id))
@@ -49,6 +68,10 @@ export function mergeNavOrder(saved: PageType[], defaults: PageType[] = DEFAULT_
 interface AppState {
   currentPage: PageType
   setCurrentPage: (page: PageType) => void
+  // 跨页面打开某条资产详情：由目标页面消费，保证六个详情弹窗继续沿用各自现有机制。
+  assetDetailRequest: AssetDetailRequest | null
+  requestAssetDetail: (kind: AssetKind, name: string) => void
+  consumeAssetDetailRequest: (id: number) => void
   // 编辑器路由状态
   isEditing: boolean
   editingWorkflowId: string | null
@@ -76,6 +99,9 @@ interface AppState {
   // 知识二级导航
   knowledgeSubPage: KnowledgeSubPage
   setKnowledgeSubPage: (page: KnowledgeSubPage) => void
+  // 资产二级导航
+  assetsSubPage: AssetsSubPage
+  setAssetsSubPage: (page: AssetsSubPage) => void
   // 审核二级导航
   reviewSubPage: ReviewSubPage
   setReviewSubPage: (page: ReviewSubPage) => void
@@ -91,6 +117,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 默认选中导航顺序的第一个页面
   currentPage: DEFAULT_NAV_ORDER[0],
   setCurrentPage: (page) => set({ currentPage: page }),
+  assetDetailRequest: null,
+  requestAssetDetail: (kind, name) => {
+    const request: AssetDetailRequest = { id: nextAssetDetailRequestId++, kind, name }
+    if (kind === 'nodes' || kind === 'workflows') {
+      set({ assetDetailRequest: request, currentPage: 'workflows', workflowSubPage: kind })
+      return
+    }
+    if (kind === 'knowledges') {
+      set({ assetDetailRequest: request, currentPage: 'knowledges', knowledgeSubPage: 'library' })
+      return
+    }
+    const page = kind === 'agents' || kind === 'resources' || kind === 'skills' ? kind : null
+    if (!page) return
+    set({ assetDetailRequest: request, currentPage: page })
+  },
+  consumeAssetDetailRequest: (id) => {
+    if (get().assetDetailRequest?.id === id) set({ assetDetailRequest: null })
+  },
   isEditing: false,
   editingWorkflowId: null,
   editingNewWorkflow: null,
@@ -184,6 +228,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 知识二级导航 - 默认展示知识库
   knowledgeSubPage: 'library',
   setKnowledgeSubPage: (page) => set({ knowledgeSubPage: page }),
+  // 资产二级导航 - 默认展示引用图
+  assetsSubPage: 'reference-graph',
+  setAssetsSubPage: (page) => set({ assetsSubPage: page }),
   // 审核二级导航 - 默认展示审核管理
   reviewSubPage: 'manage',
   setReviewSubPage: (page) => set({ reviewSubPage: page }),

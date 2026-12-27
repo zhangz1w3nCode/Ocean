@@ -8,9 +8,10 @@ import type { ResourceFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
+import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const ResourcesPage: FC = () => {
-  const { resourceFiles, addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles } =
+  const { resourceFiles, isLoaded, addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles } =
     useResourceStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -47,6 +48,8 @@ export const ResourcesPage: FC = () => {
     setViewingResource(resource)
     setIsDetailOpen(true)
   }
+
+  useRequestedAssetDetail('resources', isLoaded, resourceFiles, handleCardClick)
 
   // 关闭详情弹窗
   const handleDetailClose = () => {

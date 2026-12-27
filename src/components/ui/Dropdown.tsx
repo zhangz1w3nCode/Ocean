@@ -13,12 +13,13 @@ interface DropdownProps {
   options: DropdownOption[]
   onChange: (value: string) => void
   placeholder?: string
+  disabled?: boolean
   className?: string
   buttonClassName?: string
   optionClassName?: string
 }
 
-export const Dropdown: FC<DropdownProps> = ({ value, options, onChange, placeholder, className = '', buttonClassName = '', optionClassName = '' }) => {
+export const Dropdown: FC<DropdownProps> = ({ value, options, onChange, placeholder, disabled = false, className = '', buttonClassName = '', optionClassName = '' }) => {
   const [isOpen, setIsOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -32,13 +33,18 @@ export const Dropdown: FC<DropdownProps> = ({ value, options, onChange, placehol
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  useEffect(() => {
+    if (disabled) setIsOpen(false)
+  }, [disabled])
+
   const selected = options.find(o => o.value === value)
   const displayLabel = selected ? selected.label : (placeholder || '请选择')
 
   return (
     <div ref={ref} className={`relative ${className}`}>
       <button
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => { if (!disabled) setIsOpen(!isOpen) }}
+        disabled={disabled}
         style={{
           background: '#ffffff',
           border: '1px solid #d2d2d7',
@@ -47,8 +53,10 @@ export const Dropdown: FC<DropdownProps> = ({ value, options, onChange, placehol
           transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
           borderColor: isOpen ? '#9ca3af' : '#d2d2d7',
           boxShadow: isOpen ? '0 4px 12px rgba(0,0,0,0.08)' : 'none',
+          opacity: disabled ? 0.5 : 1,
+          cursor: disabled ? 'not-allowed' : 'pointer',
         }}
-        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-sm cursor-pointer focus:outline-none min-w-0 ${buttonClassName}`}
+        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-sm focus:outline-none min-w-0 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'} ${buttonClassName}`}
       >
         <span
           className="truncate"

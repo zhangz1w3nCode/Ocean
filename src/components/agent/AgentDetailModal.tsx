@@ -4,6 +4,7 @@ import { Modal, Button, MarkdownRenderer } from '../ui'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { AgentFile } from '../../types'
 import { assetRootToSide, isPiLikeSide } from '../../utils/subAgentView'
+import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface AgentDetailModalProps {
   isOpen: boolean
@@ -163,6 +164,8 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
             )}
           </div>
         </div>
+
+        <AssetReferencesPanel kind="agents" name={agent.name} />
       </div>
     </Modal>
   )

@@ -9,9 +9,10 @@ import type { SkillDraftInput } from '../utils/skillDraft'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
+import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const SkillsPage: FC = () => {
-  const { skillFiles, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
+  const { skillFiles, isLoaded, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
@@ -47,6 +48,8 @@ export const SkillsPage: FC = () => {
     setViewingSkill(skill)
     setIsDetailOpen(true)
   }
+
+  useRequestedAssetDetail('skills', isLoaded, skillFiles, handleCardClick)
 
   // 关闭详情弹窗
   const handleDetailClose = () => {

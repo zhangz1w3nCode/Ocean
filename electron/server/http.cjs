@@ -2,7 +2,7 @@
 // 并托管 vite 构建产物。
 //
 // 安全边界（P2-23）：
-// - channel 白名单：只放行 webApiShim 真实使用的 80 个 channel；审核通过/删除仓库/配置写入
+// - channel 白名单：只放行 webApiShim 真实使用的 channel；审核通过/删除仓库/配置写入
 //   等破坏性通道不在白名单里，默认拒绝（403）。
 // - 启动随机 token：服务把 token 注入首页 HTML（window.__OCEAN_WEB_TOKEN__），
 //   所有 /api/ipc/* 与 /api/events 必须携带它（header x-ocean-token 或 SSE 的 ?token=）。
@@ -100,6 +100,10 @@ const HTTP_ALLOWED_CHANNELS = new Set([
   'read-instance-detail',
   'read-instance-file',
   'read-task-detail',
+  'reference-graph',
+  'reference-impact',
+  'reference-in',
+  'reference-out',
   'rename-workflow-folder',
   'run-agent-loop',
   'save-agent-file',

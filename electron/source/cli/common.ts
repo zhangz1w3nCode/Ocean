@@ -119,6 +119,8 @@ export type CliArgs = {
   subcommand: string
   positional: string[]
   flags: Record<string, string | boolean>
+  // 可重复 flag 的全部取值；单值 flags 仍是最后一次取值（历史行为不变）。
+  flagsMulti?: Record<string, string[]>
 }
 
 // 标量 flag：值为布尔说明 flag 后面跟的是下一个 --flag（或值缺失），必须报错而不是静默忽略

@@ -29,6 +29,7 @@ export const PAGE_ASSETS: Record<PageType, AssetKind[]> = {
   nodes: ['nodes'],
   workflows: ['workflows', 'nodes'],
   knowledges: ['knowledges'],
+  assets: ['agents', 'nodes', 'resources', 'knowledges', 'skills', 'workflows'],
   skills: ['skills'],
   resources: ['resources'],
   codebases: ['codebases'],

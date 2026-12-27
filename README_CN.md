@@ -100,7 +100,7 @@ Harness 把 LLM 变成了 Agent，但没有人为 Agent 的能力负责：技能
 
 Ocean 补上这一层，把这些分散的 Markdown 文件变成一个连贯、可管理的系统：
 
-- **引用而非复制** —— 资产之间通过 `@` 引用和 `%` WikiLink 建立关联，而非复制内容。单一数据源意味着修改一个共享资产或知识条目后，所有引用处自动同步，无需重复维护多份副本。
+- **引用而非复制** —— 资产之间通过路径引用和 `%` WikiLink 建立关联，而非复制内容。只有 `[[...]]` 会进入资产引用图；`@` 插入的独立反引号路径按设计不进入索引。单一数据源意味着修改一个共享资产或知识条目后，所有引用处自动同步，无需重复维护多份副本。
 - **知识图谱化** —— 每条知识以独立 Markdown 文件存储，通过带关系标签的 WikiLink 互联。整个知识网络渲染为可交互的力导向图谱，点击节点即可查看详情，还可调节向心力、节点距离等物理参数。
 - **零数据锁定** —— 所有数据以标准 Markdown 文件存储在项目的资产目录中。你可以用任何文本编辑器直接编辑，也可以使用 Ocean 的可视化界面或 CLI 管理。
 - **完全本地** —— 没有云服务、没有账号注册、没有数据上传。你的资产始终在你的机器上。
@@ -126,8 +126,23 @@ Ocean 管理 7 类 Agent 资产，每种均支持完整的增删改查、Markdow
 
 ### 资产管理与跨资产引用
 
-- **`@` 引用** —— 在 Markdown 编辑器中输入 `@` 即可引用任意资产。引用以文件路径的形式存储，而非复制内容；源资产更新时，所有引用处自动同步。
-- **`%` WikiLink** —— 输入 `%` 插入 WikiLink（`[[file.md|关系]]`），在知识条目之间建立双向链接，并在知识图谱中可视化。
+- **`@` 引用** —— 在 Markdown 编辑器中输入 `@` 会插入独立反引号路径；按 owner 决定，它不进入 `reference` 索引，行为保持原状。
+- **`%` WikiLink** —— 输入 `%` 插入 ``[[`path`]]`` 或 ``[[`path`|relation]]``。这些链接会跨六类托管资产建立索引；工作流引用只来自 `meta-data/flow.json` 中指向全局节点的 `nodeRefPath`。
+
+每次保存资产时，Ocean 都会从正文重算并覆盖该资产自身 frontmatter 中的出向声明：
+
+```yaml
+reference:
+  - type: nodes
+    name: example
+    relation: 可选自由文本标签
+```
+
+声明的 `type` + `name` 集合必须与正文中的“可解析引用”完全一致；`relation` 不推断、不枚举，也不参与集合比较。空引用集合省略字段。路径语法可解析但目标资产不存在时仍写入 `reference`，图中对应节点标 `missing: true` 供 doctor 报告。
+
+存量裸名字（`[[name]]`）先解析技能、再解析工作流；技能与工作流同名时视为歧义：不产生 `type`、不写入 `reference`，进入 unresolved 清单，但保存与审核不失败。
+
+`skills/` 等库引用和 `codebases/<name>/` 仍是合法的正文链接，但不属于六类资产引用，会进入 ignored 清单供 doctor 显示；被跳过的 symlink 与生成的 `knowledges/INDEX.md` 也进入扫描忽略清单。图节点为 `{ kind, name, path }`，边 `from` / `to` 使用稳定的 `<kind>/<name>` 标识。`reference.graphDepth` 位于 `.ocean/setting/general.json`，非正整数会回落为 1 并产生 doctor warning。
 
 每份内容只存在于一个位置：不会出现版本漂移，不会有陈旧副本。对一个共享资产的每次改进，都会在整个系统中产生复利效应：引用越多，收益越大。
 
@@ -189,6 +204,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `knowledge` | 知识增删改查、检索、知识域管理 |
 | `task` | 任务增删改查、上下文、trace、检索 |
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
+| `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
 | `config` | 资产来源配置 |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
@@ -200,6 +216,23 @@ ocean workflow list --json
 ocean knowledge search "架构设计"
 ocean task read <任务名>
 ```
+
+### 引用图与 `--reference`
+
+`ocean reference` 始终读线上 `.ocean/`（磁盘当前内容），每次全量扫描、不缓存：
+
+```bash
+ocean reference in nodes/example             # 入向 / 反向边：哪些资产指向我
+ocean reference out nodes/example --json     # 出向 / 正向边：我指向哪些资产
+ocean reference impact skills/base --depth 2 # 传递反向闭包（只看设计文件）
+ocean reference graph --format mermaid       # json（默认）| dot | mermaid
+ocean reference graph --center nodes/a --depth 2   # 以 nodes/a 为中心的局部子图
+ocean reference doctor --json                # 有 error 级问题时 exit 1
+```
+
+`impact` 只扫描六类设计资产，不含工作流实例与运行期产物。未给 `--depth` 时读取 `.ocean/setting/general.json` 的 `reference.graphDepth`（默认 1）；非正整数 `--depth` 会带提示回落到该配置/默认深度。`graph --format json` 就是 core 的 `{ nodes, edges }`；`dot` / `mermaid` 只做格式转换。给了 `--center <kind>/<name>` 时，`graph` 输出以它为中心、`--depth` 层内的局部子图（无向：入边 + 出边；默认读 `reference.graphDepth`）；不给 `--center` 时输出完整图，此时单独传 `--depth` 是用法错误（exit 2）。
+
+五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；带 label 时会覆盖该目标落库的 `relation`（正文 `|旧` 变成 `relation: 新`；正文无 label 时补上 CLI 的 label）。CLI 不改写正文。`doctor` 对 error 级问题 exit 1，包括悬空目标（指向不存在的资产）；同名歧义裸名、畸形 `[[`、旧前缀与 ignored 链接按 warning 处理。
 
 ## 网页端（个人本机使用）
 
