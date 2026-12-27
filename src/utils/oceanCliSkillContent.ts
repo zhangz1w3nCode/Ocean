@@ -82,6 +82,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean reference impact <kind>/<name> [--depth n]\` | 反向传递闭包影响面；只扫描设计资产，不含工作流实例 |
 | \`ocean reference graph [--center <kind>/<name>] [--depth n] [--format json\\|dot\\|mermaid]\` | 引用图；\`json\` 即 core 的 \`{ nodes, edges }\`，\`dot\` / \`mermaid\` 只做格式转换。无 \`--center\` 输出完整图，此时单独传 \`--depth\` 是用法错误（exit 2）；有 \`--center\` 输出无向局部子图（入边 + 出边），\`--depth\` 缺省读 \`reference.graphDepth\`（默认 1） |
 | \`ocean reference doctor [--json]\` | 自检；悬空目标为 error（exit 1）；同名歧义、畸形 \`[[\`、旧前缀为 warning |
+| \`ocean reference init [--json]\` | 存量资产补 reference 并入审核队列；仅托管项目（未托管先 \`ocean review init\`）；幂等（二次执行不新增） |
 
 写入入口：\`--reference <kind>:<name>[:<label>]\` 可重复。它是校验参数：目标集合（\`kind\` + \`name\`）必须与正文 \`[[...]]\` 解析结果完全一致，正文有而参数漏、参数有而正文没有都报错（exit 2），校验失败不写盘、不改正文。\`label\` 不参与集合比较；带 label 时覆盖该目标落盘的 \`relation\`（正文 \`|旧\` 变成 \`relation: 新\`，正文无 label 时补上 CLI 的 label）。
 

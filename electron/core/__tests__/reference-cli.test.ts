@@ -21,6 +21,10 @@ import {
   validateReferenceArgs,
 } from '../../source/cli/reference'
 
+import { referenceInit } from '../reference-init'
+import { initReviewGit } from '../review-git'
+import { listQueue, readEntry } from '../review-queue'
+
 const roots: string[] = []
 
 const tmpRoot = (): string => {
@@ -316,5 +320,111 @@ describe('validateReferenceArgs（create/update 入口）', () => {
       readContent: () => '[[`skills/base/SKILL.md`]]',
       flagsMulti,
     })).not.toThrow()
+  })
+})
+
+describe('reference init（存量补 reference 入审核队列）', () => {
+  // 空 .ocean 先开托管建立基线提交，之后再把「已漂移」的资产写到磁盘上：
+  // 这样线上主 md 的 reference 与正文不一致，正是 reference init 要修复的存量场景。
+  const setupManaged = (): string => {
+    const root = tmpRoot()
+    initReviewGit(root)
+    return root
+  }
+
+  it('首次：缺失/不一致入队、已一致跳过；--json 结构完整；二次执行不新增', () => {
+    const root = setupManaged()
+    // 已一致：正文无引用、也没声明 reference
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base body'))
+    // 缺失 reference：正文引用 skills/base，但 frontmatter 没有 reference 字段
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\n[[`skills/base/SKILL.md`]]\n')
+    // 不一致：声明了错误目标
+    write(root, 'resources/r.md', asset('r', [ref('nodes', 'nope')], '[[`nodes/a.md`]]'))
+
+    const first = referenceInit(root)
+    expect(first.success).toBe(true)
+    expect(first.total).toBe(3)
+    expect(first.counts).toEqual({ upToDate: 1, queued: 2, pendingExists: 0, failed: 0 })
+    // --json 结构：success / total / results / counts
+    expect(first).toMatchObject({
+      success: true,
+      total: 3,
+      results: expect.any(Array),
+      counts: expect.any(Object),
+    })
+    for (const item of first.results) {
+      expect(item).toEqual(
+        expect.objectContaining({ kind: expect.any(String), name: expect.any(String), action: expect.any(String) }),
+      )
+    }
+    expect(
+      first.results.filter((item) => item.action === 'queued').map((item) => `${item.kind}/${item.name}`).sort(),
+    ).toEqual(['nodes/a', 'resources/r'])
+
+    // 队列里有对应两条待审，快照主 md 带正确 reference 且注入 reviewStatus: pending
+    const pending = listQueue(root, 'pending')
+    expect(pending.map((entry) => `${entry.kind}/${entry.name}`).sort()).toEqual(['nodes/a', 'resources/r'])
+    const aEntry = pending.find((entry) => entry.name === 'a')!
+    const aPrimary = aEntry.files.find((file) => file.relPath === aEntry.primaryRelPath)!
+    expect(aPrimary.content).toContain('type: skills')
+    expect(aPrimary.content).toContain('reviewStatus: pending')
+
+    // 二次执行：不再新增队列条目（第一次入队的资产命中 pending-exists）
+    const second = referenceInit(root)
+    expect(second.counts.queued).toBe(0)
+    expect(second.counts.pendingExists).toBe(2)
+    expect(listQueue(root, 'pending')).toHaveLength(2)
+  })
+
+  it('已有 pending 的资产跳过且不覆盖（即使正文又改了）', () => {
+    const root = setupManaged()
+    write(root, 'nodes/b.md', asset('b', [], 'b'))
+    write(root, 'nodes/c.md', asset('c', [], 'c'))
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\n[[`nodes/b.md`]]\n')
+
+    expect(referenceInit(root).counts.queued).toBe(1)
+    const ts = listQueue(root, 'pending')[0].timestamp
+    const before = readEntry(root, 'nodes', 'a', ts)!
+    const beforePrimary = before.files.find((file) => file.relPath === before.primaryRelPath)!.content
+
+    // 改 a 的正文再加一个引用；a 已有 pending，reference init 不得覆盖已有待审
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\n[[`nodes/b.md`]] [[`nodes/c.md`]]\n')
+    const second = referenceInit(root)
+    const aResult = second.results.find((item) => item.kind === 'nodes' && item.name === 'a')!
+    expect(aResult.action).toBe('pending-exists')
+
+    const after = readEntry(root, 'nodes', 'a', ts)!
+    const afterPrimary = after.files.find((file) => file.relPath === after.primaryRelPath)!.content
+    expect(afterPrimary).toBe(beforePrimary)
+    expect(listQueue(root, 'pending').filter((entry) => entry.name === 'a')).toHaveLength(1)
+  })
+
+  it('flow.json 解析失败记 failed，不阻断其它资产入队', () => {
+    const root = setupManaged()
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base'))
+    write(root, 'nodes/ok.md', '---\nname: ok\n---\n\n[[`skills/base/SKILL.md`]]\n')
+    write(root, 'workflows/bad/WORKFLOW.md', '---\nname: bad\n---\n\n# bad\n')
+    write(root, 'workflows/bad/meta-data/flow.json', '{ not valid json')
+
+    const report = referenceInit(root)
+    expect(report.success).toBe(true)
+    const bad = report.results.find((item) => item.kind === 'workflows' && item.name === 'bad')!
+    expect(bad.action).toBe('failed')
+    expect(bad.reason).toBeTruthy()
+    const ok = report.results.find((item) => item.kind === 'nodes' && item.name === 'ok')!
+    expect(ok.action).toBe('queued')
+    expect(report.counts.failed).toBe(1)
+    expect(report.counts.queued).toBe(1)
+    expect(listQueue(root, 'pending').map((entry) => `${entry.kind}/${entry.name}`)).toEqual(['nodes/ok'])
+  })
+
+  it('未托管返回 notManaged（CLI 据此映射为 exit 2 并提示 review init）', () => {
+    const root = tmpRoot()
+    write(root, 'nodes/a.md', '# a\n')
+    const report = referenceInit(root)
+    expect(report.success).toBe(false)
+    expect(report.notManaged).toBe(true)
+    expect(report.error).toContain('ocean review init')
+    expect(report.results).toEqual([])
   })
 })

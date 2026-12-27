@@ -228,11 +228,14 @@ ocean reference impact skills/base --depth 2 # transitive reverse closure (desig
 ocean reference graph --format mermaid       # json (default) | dot | mermaid
 ocean reference graph --center nodes/a --depth 2   # local subgraph around nodes/a
 ocean reference doctor --json                # exit 1 when error-level issues exist
+ocean reference init --json                  # backfill reference for existing assets into the review queue (managed projects only; idempotent)
 ```
 
 `impact` scans only the six design asset kinds, so workflow instances and run-time artifacts are excluded. Without `--depth` it reads `reference.graphDepth` from `.ocean/setting/general.json` (default 1); a non-positive or non-integer `--depth` falls back to that configured/default depth with a warning. `graph --format json` is exactly the core `{ nodes, edges }`; `dot` and `mermaid` only convert that graph. With `--center <kind>/<name>`, `graph` emits the local subgraph within `--depth` hops (undirected: inbound + outbound; default `reference.graphDepth`); without `--center` it emits the full graph, and passing `--depth` alone is a usage error (exit 2).
 
 `create` / `update` for the five single-asset namespaces and `workflow save` accept a repeatable `--reference <kind>:<name>[:<label>]`. It is a validation flag: the `kind` + `name` set must exactly match the references parsed from the body `[[...]]` links. A body link missing from `--reference`, a target supplied by `--reference` that the body does not contain, or `--reference` on a body with no links is a usage error (exit 2) and writes nothing. `label` is excluded from set comparison and, when present, overrides the persisted `relation` for that target (body `|old` becomes `relation: new`; a body link without a label gets the CLI label). The CLI does not rewrite the body. `doctor` exits 1 for error-level findings, including dangling targets (a reference to a missing asset); ambiguous bare names, malformed `[[`, legacy prefixes and ignored links are warnings.
+
+`ocean reference init [--json]` backfills references for existing assets. It rescans the six asset kinds, recomputes each asset's `reference` from its body with exactly the same rules as a normal save, and compares the result with the reference already declared on the live main Markdown. Assets that are already up to date are skipped; assets whose reference is missing or out of date get a pending snapshot enqueued (identical to one normal save, with `reviewStatus: pending`) and then flow through `ocean review` as usual. Assets that already have a pending entry are skipped without being overwritten, and a parse/read failure is reported as `failed` for that asset without blocking the others. The command only works on managed projects (`.ocean/.git`); otherwise it exits 2 and asks you to run `ocean review init` first. It is idempotent: a second run adds no new queue entries.
 
 ## Web Mode (Personal, Local)
 

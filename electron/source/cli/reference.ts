@@ -16,6 +16,7 @@ import {
   scanAssets,
 } from '../../core/asset-scan'
 import { splitFrontmatter } from '../../core/frontmatter-patch'
+import { type ReferenceInitReport, referenceInit } from '../../core/reference-init'
 import {
   type AssetReference,
   type ReferenceDiagnostic,
@@ -62,7 +63,7 @@ export const REFERENCE_FLAG_USAGE = '--reference <kind>:<name>[:<label>]'
 export const INVALID_DEPTH_WARNING = '提示: --depth 必须是正整数，已回落为配置/默认深度'
 
 // CLI 与生成模板共用这一份子命令清单；新增/删除子命令时测试会推动模板同步。
-export const REFERENCE_SUBCOMMANDS = ['in', 'out', 'impact', 'graph', 'doctor'] as const
+export const REFERENCE_SUBCOMMANDS = ['init', 'in', 'out', 'impact', 'graph', 'doctor'] as const
 
 const KIND_ALIASES: Record<string, AssetKind> = {
   nodes: 'nodes',
@@ -507,6 +508,33 @@ function section(title: string, headers: string[], rows: string[][], empty = '�
   printDataTable(headers, rows)
 }
 
+function printInitText(report: ReferenceInitReport): void {
+  const { counts } = report
+  rawOut(`Reference Init  ${report.success ? 'OK' : 'FAILED'}`)
+  rawOut(
+    `资产总数: ${report.total}  up-to-date: ${counts.upToDate}  queued: ${counts.queued}` +
+      `  pending-exists: ${counts.pendingExists}  failed: ${counts.failed}`,
+  )
+  if (report.error) {
+    rawOut(`错误: ${report.error}`)
+    return
+  }
+  const pick = (action: ReferenceInitReport['results'][number]['action']) =>
+    report.results.filter((item) => item.action === action)
+  section('up-to-date（已一致，跳过）', ['类型', '名称'], pick('up-to-date').map((item) => [item.kind, item.name]))
+  section(
+    'queued（已写入待审快照）',
+    ['类型', '名称', '时间戳'],
+    pick('queued').map((item) => [item.kind, item.name, item.timestamp ?? '-']),
+  )
+  section('pending-exists（已有待审，跳过）', ['类型', '名称'], pick('pending-exists').map((item) => [item.kind, item.name]))
+  section(
+    'failed（解析/读取失败）',
+    ['类型', '名称', '原因'],
+    pick('failed').map((item) => [item.kind, item.name, item.reason ?? '-']),
+  )
+}
+
 function printDoctorText(report: DoctorReport): void {
   rawOut(`Reference Doctor  ${report.ok ? 'OK' : 'FAILED'}`)
   rawOut(`项目: ${report.root}`)
@@ -642,6 +670,19 @@ export function handleReference(root: string, args: CliArgs): void {
   }
 
   switch (cmd) {
+    case 'init': {
+      if (args.positional.length !== 0) throw new UsageError('ocean reference init 不接受位置参数')
+      const report = referenceInit(root)
+      if (!report.success) {
+        // 未托管是前置条件错误（exit 2）；仓库损坏/不可用是运行时错误（exit 1）。
+        if (report.notManaged) throw new UsageError(report.error || '尚未开启资产托管')
+        throw new Error(report.error || 'reference init 失败')
+      }
+      if (json) printJson(report)
+      else printInitText(report)
+      break
+    }
+
     case 'in':
     case 'out': {
       if (args.positional.length !== 1) {
@@ -731,6 +772,7 @@ export function referenceHelp(): string {
   ocean reference impact <kind>/<name> [--depth n]  传递闭包影响面（反向边；只看设计文件）
   ocean reference graph [--center <kind>/<name>] [--depth n] [--format json|dot|mermaid]
   ocean reference doctor [--json]                   自检；有 error 级问题 exit 1
+  ocean reference init [--json]                      存量资产补 reference 并入审核队列（仅托管项目；幂等）
 
 说明:
   <kind> 为 nodes|knowledges|resources|agents|skills|workflows（也接受单数）。
@@ -740,6 +782,11 @@ export function referenceHelp(): string {
   给了 --center 输出以它为中心、depth 层内的子图（无向：入边+出边），
   depth 缺省读 reference.graphDepth（默认 1）；不给 --center 输出完整图，
   此时单独传 --depth 是用法错误（exit 2）。
+
+init（存量补齐）:
+  ocean reference init [--json] 扫描六类资产，按正文重算 reference；与线上主 md 已声明一致的跳过，
+  不一致或缺失的写入待审快照并入队（与一次正常保存等价），已有 pending 的资产跳过；仅托管项目可用，
+  未托管请先 ocean review init；连续执行幂等（第二次不新增队列条目）。
 
 create/update 的 --reference:
   --reference <kind>:<name>[:<label>]（可重复）
