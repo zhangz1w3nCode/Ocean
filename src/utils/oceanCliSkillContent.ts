@@ -69,6 +69,31 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 场景：想知道「这次待审改了什么」→ \`review diff\`；想知道「上个版本到这个版本改了什么」→ \`ocean diff --from <旧ref>\`。
 
+### 引用关系（reference）：六类设计资产的引用图
+
+\`ocean reference\` 只读线上 \`.ocean/\`（磁盘当前内容），每次全量扫描、不缓存；图由 core 计算。引用声明存于各资产主 Markdown 的 YAML frontmatter：\`reference: [{ type, name, relation? }]\`。\`type\` + \`name\` 是目标资产标识，\`relation\` 是可选关系标签。
+
+路径示例：\`\`[[\`path\`]]\`\` / \`\`[[\`path\`|label]]\`\`；只有六类设计资产之间可解析的 \`[[...]]\` 会进入引用图。
+
+| 命令 | 作用 |
+|------|------|
+| \`ocean reference in <kind>/<name>\` | 入向（反向边）：哪些资产指向当前资产 |
+| \`ocean reference out <kind>/<name>\` | 出向（正向边）：当前资产指向哪些资产 |
+| \`ocean reference impact <kind>/<name> [--depth n]\` | 反向传递闭包影响面；只扫描设计资产，不含工作流实例 |
+| \`ocean reference graph [--center <kind>/<name>] [--depth n] [--format json\\|dot\\|mermaid]\` | 引用图；\`json\` 即 core 的 \`{ nodes, edges }\`，\`dot\` / \`mermaid\` 只做格式转换。无 \`--center\` 输出完整图，此时单独传 \`--depth\` 是用法错误（exit 2）；有 \`--center\` 输出无向局部子图（入边 + 出边），\`--depth\` 缺省读 \`reference.graphDepth\`（默认 1） |
+| \`ocean reference doctor [--json]\` | 自检；悬空目标为 error（exit 1）；同名歧义、畸形 \`[[\`、旧前缀为 warning |
+
+写入入口：\`--reference <kind>:<name>[:<label>]\` 可重复。它是校验参数：目标集合（\`kind\` + \`name\`）必须与正文 \`[[...]]\` 解析结果完全一致，正文有而参数漏、参数有而正文没有都报错（exit 2），校验失败不写盘、不改正文。\`label\` 不参与集合比较；带 label 时覆盖该目标落盘的 \`relation\`（正文 \`|旧\` 变成 \`relation: 新\`，正文无 label 时补上 CLI 的 label）。
+
+| 资产 | create / update 的 \`--reference\` 用法 |
+|------|------|
+| 节点 | \`ocean node create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean node update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| 资源 | \`ocean resource create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean resource update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| 知识 | \`ocean knowledge create <path> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean knowledge update <path> ... [--reference <kind>:<name>[:<label>]]...\` |
+| 智能体 | \`ocean agent create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean agent update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| 技能 | \`ocean skill create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean skill update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| 工作流 | \`ocean workflow save <name> ... [--reference <kind>:<name>[:<label>]]...\`（工作流无普通 create/update 写入入口，\`save\` 是唯一提交入口） |
+
 ### 工作流相关
 
 | 命令 | 作用 | 是否带 --instance |
@@ -109,7 +134,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 | 命令 | 作用 |
 |------|------|
-| \`ocean workflow save <name>\` | **图编辑的唯一提交入口**（自动化可直接用 \`import\`）：校验草稿 → 生成 \`WORKFLOW.md\` + \`meta-data/flow.json\` + 局部节点 → 一次入队，并删除草稿 |
+| \`ocean workflow save <name> [--reference <kind>:<name>[:<label>]]...\` | **图编辑的唯一提交入口**（自动化可直接用 \`import\`）：校验草稿 → 生成 \`WORKFLOW.md\` + \`meta-data/flow.json\` + 局部节点 → 一次入队，并删除草稿；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
 | \`ocean workflow import <name> --graph-file <path> [--description <text>]\` | 一次性导入整张图并直接提交（不产生草稿，自动化用） |
 
 读取（草稿存在时读草稿，否则读线上已通过版本）：\`list-nodes\` / \`list-edges\` / \`read-flow\` / \`doctor\`；\`read\` 读线上 \`WORKFLOW.md\`。
@@ -135,8 +160,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean node list\` | 列出所有节点 |
 | \`ocean node read <name>\` | 读取节点正文 |
-| \`ocean node create <name>\` | 创建节点；\`--type\` 缺省 \`business\`，\`--description\` 可选 |
-| \`ocean node update <name>\` | 更新节点；正文必传（\`--content\`/\`--content-file\`/管道三选一，缺省报错 exit 2），只改 \`--type\`/\`--description\` 时加 \`--no-content\` 表示不动正文 |
+| \`ocean node create <name> [--reference <kind>:<name>[:<label>]]...\` | 创建节点；\`--type\` 缺省 \`business\`，\`--description\` 可选；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
+| \`ocean node update <name> [--reference <kind>:<name>[:<label>]]...\` | 更新节点；正文必传（\`--content\`/\`--content-file\`/管道三选一，缺省报错 exit 2），只改 \`--type\`/\`--description\` 时加 \`--no-content\` 表示不动正文；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
 | \`ocean node delete <name>\` | 删除节点文件 |
 
 ### 资源管理
@@ -147,8 +172,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean resource list\` | 列出所有资源 |
 | \`ocean resource read <name>\` | 读取资源正文 |
-| \`ocean resource create <name>\` | 创建资源；\`--type\` 缺省 \`rule\`，\`--description\` 可选 |
-| \`ocean resource update <name>\` | 更新资源；正文规则同节点（缺省报错，\`--no-content\` 保留正文） |
+| \`ocean resource create <name> [--reference <kind>:<name>[:<label>]]...\` | 创建资源；\`--type\` 缺省 \`rule\`，\`--description\` 可选；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
+| \`ocean resource update <name> [--reference <kind>:<name>[:<label>]]...\` | 更新资源；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
 | \`ocean resource delete <name>\` | 删除资源文件 |
 
 ### 知识管理
@@ -159,8 +184,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean knowledge list\` | 列出所有知识 |
 | \`ocean knowledge read <path>\` | 读取知识正文（\`<path>\` 相对 \`.ocean/knowledges/\`，如 \`project/xxx.md\`） |
-| \`ocean knowledge create <path>\` | 创建知识；\`--summary\` 与 \`--tags\` 必填不可为空 |
-| \`ocean knowledge update <path>\` | 更新知识；三项均可选、缺省保留原值；无正文则保留原正文 |
+| \`ocean knowledge create <path> [--reference <kind>:<name>[:<label>]]...\` | 创建知识；\`--summary\` 与 \`--tags\` 必填不可为空；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
+| \`ocean knowledge update <path> [--reference <kind>:<name>[:<label>]]...\` | 更新知识；三项均可选、缺省保留原值；无正文则保留原正文；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
 | \`ocean knowledge delete <path>\` | 删除知识 |
 | \`ocean knowledge search <keyword>\` | 检索**线上全部知识**（不按 status 过滤），不返回原文；\`--top\`（默认 5）/\`--context\`（默认 2） |
 | \`ocean knowledge domain list [name]\` / \`create <name>\` / \`search <keyword>\` / \`update <old> <new>\` | domain 文件夹的列表/创建/检索/重命名（重命名同步刷新下属知识的 domain 字段） |
@@ -173,8 +198,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean agent list\` | 列出所有智能体 |
 | \`ocean agent read <name>\` | 读取智能体（公共 \`name\`/\`description\`/正文 + 当前来源侧专有字段） |
-| \`ocean agent create <name>\` | 创建智能体；\`--model\` 按来源不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（provider/model 形式），codex 侧同样无默认且直接写模型名称。\`--system-prompt-mode\`/\`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` 仅适用于 pi/claude；codex 支持 \`--description\`、\`--model\` 与正文 |
-| \`ocean agent update <name>\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述，\`--model\` 传空值同样不覆盖原模型 |
+| \`ocean agent create <name> [--reference <kind>:<name>[:<label>]]...\` | 创建智能体；\`--model\` 按来源不同：claude 侧缺省 \`haiku\`，pi 侧未指定则不写 \`model\` 字段（provider/model 形式），codex 侧同样无默认且直接写模型名称。\`--system-prompt-mode\`/\`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` 仅适用于 pi/claude；codex 支持 \`--description\`、\`--model\` 与正文；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
+| \`ocean agent update <name> [--reference <kind>:<name>[:<label>]]...\` | 更新智能体；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 传空值不覆盖原描述，\`--model\` 传空值同样不覆盖原模型；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
 | \`ocean agent delete <name>\` | 删除智能体文件 |
 
 ### 技能管理
@@ -185,8 +210,8 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 |------|------|
 | \`ocean skill list\` | 列出所有技能 |
 | \`ocean skill read <name>\` | 读取技能正文（不含 frontmatter） |
-| \`ocean skill create <name>\` | 创建技能；\`--description\` 必填 |
-| \`ocean skill update <name>\` | 更新技能；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 可选，传空值不覆盖原描述 |
+| \`ocean skill create <name> [--reference <kind>:<name>[:<label>]]...\` | 创建技能；\`--description\` 必填；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
+| \`ocean skill update <name> [--reference <kind>:<name>[:<label>]]...\` | 更新技能；正文规则同节点（缺省报错，\`--no-content\` 保留正文）；\`--description\` 可选，传空值不覆盖原描述；可重复 \`--reference\` 校验正文引用集合并覆盖 relation |
 | \`ocean skill delete <name>\` | 删除技能目录（含全部子目录） |
 
 ### 代码库管理
@@ -247,6 +272,9 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 - ocean task 状态机（仅前进，终态锁定）: 等待处理 → 处理中 → 已完成|已取消；等待处理也可直接进终态；等待处理 → 处理中 必须已有处理人（本次 \`--handler\` 指定即自动流转，无需再加 \`--status\`）
 - ocean task 检索分工: \`list --keyword\` 只搜摘要字段（同桌面端），正文/上下文正文检索用 \`search\`
 - 版本对比分工：\`ocean review diff\` 看「待审快照 vs 线上」（时间戳参数），\`ocean diff <kind> <name> --from <ref>\` 看「两个已通过版本之间」（git ref 参数，只读历史）
+- 保存时从正文重算并覆盖主 Markdown frontmatter 的 \`reference\`；审核通过前再次校验，声明与正文解析集合不一致则拒绝通过
+- \`review init\` / \`review sync\` 生成 reference 时逐项处理，单项失败跳过并报告，不阻断整体
+- 引用索引只收六类设计资产之间可解析的 \`[[...]]\`：\`@\` 插入的裸反引号不计入；库引用、\`codebases\`、工作流局部节点、生成的 \`INDEX.md\` 不计入
 - \`ocean workflow doctor\` 检查 11 项完整性（非空/起始/结束/出边/入边/孤立/分支/可达/边引用/文件引用/decision 判断内容完整性）
 - agents/skills 固定存于 \`.ocean/agents\`、\`.ocean/skills\`，不随资产来源设置变化。
 `
