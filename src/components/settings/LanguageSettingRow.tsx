@@ -5,13 +5,14 @@ import { Languages } from 'lucide-react'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToastStore } from '../../stores/toastStore'
 import { changeAppLanguage, isAppLanguage, normalizeLanguage } from '../../i18n'
-import { saveProjectLanguage } from '../../utils/storage'
+import { rememberLastLanguage, saveProjectLanguage } from '../../utils/storage'
 import type { AppLanguage } from '../../types'
 
-// 选项文案固定 endonym：zh / en 界面下都显示「中文 / English」；持久化只存 'zh-CN' / 'en-US'。
-const LANGUAGE_OPTIONS: { value: AppLanguage; label: string }[] = [
-  { value: 'zh-CN', label: '中文' },
-  { value: 'en-US', label: 'English' },
+// 存储值固定 'zh-CN' / 'en-US'；展示文案跟随界面语言：
+// zh 界面显示「中文 / English」，en 界面显示「Chinese (Simplified) / English」。
+const LANGUAGE_OPTIONS: { value: AppLanguage; labelKey: string }[] = [
+  { value: 'zh-CN', labelKey: 'general.language.zhLabel' },
+  { value: 'en-US', labelKey: 'general.language.enLabel' },
 ]
 
 const SEGMENT_BASE =
@@ -59,6 +60,9 @@ export const LanguageSettingRow: FC = () => {
     setSwitching(true)
     try {
       await changeAppLanguage(next)
+      // 项目语言是主记录；AppConfig.lastLanguage 只用于「无项目/项目无记录」的冷启动回落，
+      // 因此即使项目文件写入失败也要记住本次选择，避免下次启动退回旧语言。
+      await rememberLastLanguage(next)
       // 语言属于当前项目：read-merge-write 只写 general.json 的 language 键。
       const saved = await saveProjectLanguage(currentProject?.path, next)
       if (!saved) addToast(t('general.language.saveFailed'), 'error')
@@ -117,7 +121,7 @@ export const LanguageSettingRow: FC = () => {
               onClick={() => void select(option.value)}
               className={`${SEGMENT_BASE} ${selected ? SEGMENT_SELECTED : SEGMENT_UNSELECTED} ${switching ? SEGMENT_BUSY : ''}`}
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           )
         })}

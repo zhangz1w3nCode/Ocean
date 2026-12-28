@@ -5,6 +5,7 @@ import { Type, FileText, Edit3, Eye, FolderOpen } from 'lucide-react'
 import { Modal, Input, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
 import type { TaskContextFile } from '../../types'
+import { taskContextDisplayName } from '../../utils/taskContextName'
 
 interface TaskContextFormModalProps {
   isOpen: boolean
@@ -174,7 +175,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
             </label>
             <Input
               placeholder={t('contextForm.topicPlaceholder')}
-              value={contextName}
+              value={isEdit ? taskContextDisplayName(contextName, t) : contextName}
               onChange={(e) => {
                 setContextName(e.target.value)
                 if (invalidFields.has('contextName')) setInvalidFields(new Set())

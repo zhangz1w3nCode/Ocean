@@ -54,7 +54,7 @@ const tMain = (key, lang, params) => {
  * 解析主进程当前语言。
  * @param {object} [options]
  * @param {unknown} [options.explicitLang] 请求上下文里已有的显式语言（优先）
- * @param {object|null} [options.appConfig] 已读取的 app 配置（用 lastProjectPath 定位项目）
+ * @param {object|null} [options.appConfig] 已读取的 app 配置（lastProjectPath 定位项目，lastLanguage 作冷启动回落）
  * @param {(projectPath: string) => object} [options.readGeneralSettings] 读取项目 general.json
  * @returns {'zh-CN'|'en-US'}
  */
@@ -70,10 +70,12 @@ const resolveLanguage = ({ explicitLang, appConfig, readGeneralSettings } = {}) 
       const settings = readGeneralSettings(lastProjectPath)
       if (settings && isSupportedLanguage(settings.language)) return settings.language
     } catch {
-      // 文件损坏/读取异常：忽略，按缺省处理。
+      // 文件损坏/读取异常：忽略，继续走 lastLanguage/缺省。
     }
   }
-  // 3) 缺省中文。
+  // 3) AppConfig.lastLanguage：无当前项目或项目没有语言记录时的冷启动回落，与渲染层 resolveStartupLanguage 一致。
+  if (appConfig && isSupportedLanguage(appConfig.lastLanguage)) return appConfig.lastLanguage
+  // 4) 缺省中文。
   return DEFAULT_LANGUAGE
 }
 

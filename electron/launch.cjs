@@ -37,11 +37,26 @@ const getAppConfigPath = () => {
   return path.join(userDir, 'flow-editor-config.json')
 }
 
-// 主进程当前语言：显式参数 > 当前实际项目 .ocean/setting/general.json > 缺省 zh-CN。
+// 读取已落盘的 AppConfig.lastLanguage：无当前项目 / 项目没有语言记录时，原生对话框
+// 的冷启动语言要和渲染层 resolveStartupLanguage 一致（lastLanguage 或 zh-CN）。
+// 语言缓存失效后按需读盘（文件很小），以便立即看到渲染层刚通过 save-app-config 写入的新值。
+const readPersistedLastLanguage = () => {
+  try {
+    const configPath = getAppConfigPath()
+    if (!fs.existsSync(configPath)) return undefined
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
+    return config && typeof config.lastLanguage === 'string' ? config.lastLanguage : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// 主进程当前语言：显式参数 > 当前实际项目 .ocean/setting/general.json > AppConfig.lastLanguage > 缺省 zh-CN。
 // 项目选择页会通过 set-project-path(null) 清空 currentProjectPath；此时不能沿用
-// flow-editor-config.json 的 lastProjectPath，否则页面已重置中文但原生对话框仍是旧项目语言。
+// flow-editor-config.json 的 lastProjectPath，否则页面已重置中文但原生对话框仍是旧项目语言；
+// 但仍应沿用 lastLanguage，保证冷启动无项目时对话框语言与页面一致。
 // 进程内缓存：项目内每个 handler 都会调用 mainLanguage()，若每次都读盘（general.json），
-// 100 个 IPC 就是 100 次同步读。改为缓存最近一次结果，在「切换项目 / 保存通用设置」时失效。
+// 100 个 IPC 就是 100 次同步读。改为缓存最近一次结果，在「切换项目 / 保存通用设置 / 保存 AppConfig」时失效。
 let mainLanguageCache = { projectPath: undefined, value: null }
 const invalidateMainLanguageCache = () => { mainLanguageCache = { projectPath: undefined, value: null } }
 const mainLanguage = (explicitLang) => {
@@ -51,7 +66,9 @@ const mainLanguage = (explicitLang) => {
   if (mainLanguageCache.projectPath === cacheKey && mainLanguageCache.value) return mainLanguageCache.value
   const value = i18n.resolveLanguage({
     explicitLang,
-    appConfig: currentProjectPath ? { lastProjectPath: currentProjectPath } : null,
+    appConfig: currentProjectPath
+      ? { lastProjectPath: currentProjectPath, lastLanguage: readPersistedLastLanguage() }
+      : { lastLanguage: readPersistedLastLanguage() },
     readGeneralSettings: generalSettings.readGeneralSettings,
   })
   mainLanguageCache = { projectPath: cacheKey, value }
@@ -1305,6 +1322,8 @@ ipcMain.handle('save-app-config', (_, config) => {
   try {
     const configPath = getAppConfigPath()
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8')
+    // AppConfig 也可能更新 lastLanguage（无项目冷启动回落）：写入后让语言缓存失效。
+    invalidateMainLanguageCache()
     return { success: true }
   } catch (error) {
     console.error('保存应用配置失败:', error)

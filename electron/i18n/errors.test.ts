@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { matchMainErrorMessage, localizeMainErrorMessage } from '../../src/i18n/mainErrorMessages'
 import { auditDictionaries, buildZhSnapshot } from '../../scripts/i18n/build-main-error-dictionaries.mjs'
+import { collectMainErrorStrings } from '../../scripts/i18n/extract-electron-error-strings.mjs'
 
 const req = createRequire(import.meta.url)
 const errors = req('./errors.cjs') as {
@@ -12,6 +14,7 @@ const errors = req('./errors.cjs') as {
   localizeMessage: (message: string, language: string, options?: { onMissing?: (m: string) => void }) => string
   localizeResult: (result: unknown, language: string, options?: Record<string, unknown>) => unknown
   localizeThrown: (error: unknown, language: string, options?: Record<string, unknown>) => unknown
+  localizePushEvent: (event: unknown, language: string, options?: Record<string, unknown>) => unknown
   matchMessage: (message: string) => string | null
   __resetCompiledCache: () => void
 }
@@ -74,7 +77,7 @@ describe('主进程错误字典完整性', () => {
   })
 
   it('拼进错误文案的中文片段都有翻译，且片段仍存在于源码中', () => {
-    const source = ['electron/core/asset-write.ts', 'electron/core/llm_review.ts', 'electron/source/desktop/task.ts']
+    const source = ['electron/core/asset-write.ts', 'electron/core/llm_review.ts', 'electron/core/workflow-package.ts', 'electron/source/desktop/task.ts']
       .map((file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'))
       .join('\n')
     for (const [zh, en] of Object.entries(fragments)) {
@@ -200,13 +203,15 @@ describe('匹配器：尾部空参/空白分隔符回归（P2-3）', () => {
     }
   })
 
-  it('250/250 模板在非空示例参数下仍全部命中', () => {
+  it('#151 基线 250 条 + #152 新增模板在非空示例参数下全部命中', () => {
     let hits = 0
     for (const [key, zh] of Object.entries(zhMessages)) {
       if (errors.localizeMessage(fillTemplate(zh, SAMPLE_VALUES), 'en-US') === fillTemplate(enMessages[key], SAMPLE_VALUES)) hits++
     }
-    expect(Object.keys(zhMessages).length).toBe(250)
-    expect(hits).toBe(250)
+    const total = Object.keys(zhMessages).length
+    // #151 定稿基线为 250 条；#152 在其上新增了任务/工作流等错误文案，合并后应 >= 250 且逐条命中。
+    expect(total).toBeGreaterThanOrEqual(250)
+    expect(hits).toBe(total)
   })
 })
 
@@ -474,5 +479,67 @@ describe('P2-2：推送事件（绕过 ipcMain.handle 的 webContents.send）本
   it('无 data / 非对象输入安全返回', () => {
     expect(errors.localizePushEvent(null, 'en-US')).toBeNull()
     expect(errors.localizePushEvent({ type: 'x' }, 'en-US')).toEqual({ type: 'x' })
+  })
+})
+
+// A7 回归：extractor 必须能识别「行注释之后的跨行正则」「=> 后的正则」，
+// 否则正则里的引号/反引号会被误当成字符串起点，吞掉后续源码导致错误文案漏抽。
+describe('错误文案 extractor：正则字面量识别', () => {
+  const extractFromFixture = (source: string): string[] => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ocean-extractor-'))
+    try {
+      const file = path.join(dir, 'electron', 'core', 'sample.ts')
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, source, 'utf-8')
+      return collectMainErrorStrings({ root: dir }).entries.map((entry) => entry.text)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it('行注释后的跨行正则不再吞掉后续 error 文案', () => {
+    const source = [
+      'export function f(v: string) {',
+      '  const unsafe =',
+      "    // 以 YAML 指示符开头（含空格），或本身就是 '-'/'?'/':' 这类歧义值",
+      "    /^[\\s\\-?:,[\\]{}#&*!|>'\"%@`]/.test(v) ||",
+      '    /[\\n\\r\\t]/.test(v)',
+      "  if (unsafe) return { success: false, error: '这条错误文案应该被抽取' }",
+      '  return { success: true }',
+      '}',
+    ].join('\n')
+    expect(extractFromFixture(source)).toContain('这条错误文案应该被抽取')
+  })
+
+  it('=> 后与跨行赋值后的正则同样被跳过，后续文案照常抽取', () => {
+    const source = [
+      'export function f(v: string) {',
+      "  const isQuote = (s: string) => /^['\"`]/.test(s)",
+      "  if (isQuote(v)) return { success: false, error: '箭头后的正则也要跳过' }",
+      '  const re =',
+      '    /[`#]/',
+      "  if (re.test(v)) return { success: false, error: '跨行正则后仍要抽取' }",
+      '  return { success: true }',
+      '}',
+    ].join('\n')
+    const texts = extractFromFixture(source)
+    expect(texts).toContain('箭头后的正则也要跳过')
+    expect(texts).toContain('跨行正则后仍要抽取')
+  })
+
+  it('真实 frontmatter-patch.ts 的正则可以整段跳过（文件尾部探针文案能抽取）', () => {
+    // 若正则未被识别，扫描会在该行错位并吞掉文件剩余部分；把探针追加到真实文件结尾，
+    // 只有「完整、不错位地扫描到文件末尾」才会抽取到它。
+    const source = readFileSync(path.join(REPO_ROOT, 'electron', 'core', 'frontmatter-patch.ts'), 'utf8')
+    const dir = mkdtempSync(path.join(tmpdir(), 'ocean-extractor-real-'))
+    try {
+      const file = path.join(dir, 'electron', 'core', 'frontmatter-patch.ts')
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, source + "\nexport const __probe = { success: false, error: '真实文件尾部探针' }\n", 'utf-8')
+      const texts = collectMainErrorStrings({ root: dir }).entries.map((entry) => entry.text)
+      expect(texts).toContain('真实文件尾部探针')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

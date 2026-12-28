@@ -52,7 +52,8 @@ export interface TaskContextItem {
 export interface TaskTraceEvent {
   ts: string
   type: string
-  message: string
+  /** 历史字段：仅旧事件（本次改造前写入的 trace.jsonl）会有中文说明；新事件只写 type + 参数。 */
+  message?: string
   fields?: string[]
   from?: string
   to?: string
@@ -389,14 +390,16 @@ export async function createTask(root: string, payload: TaskWritePayload): Promi
     if (workflow.value) frontmatter.workflow = workflow.value
     if (workflowInstance.value) frontmatter.workflow_instance = workflowInstance.value
     fs.writeFileSync(taskMdPath(root, name), serializeTaskMd(frontmatter, content), 'utf-8')
-    appendTaskTrace(root, name, { ts: now, type: 'task-created', message: '创建任务' })
+    appendTaskTrace(root, name, { ts: now, type: 'task-created' })
 
     // 创建时填写的任务上下文 → 初始上下文文件（文件夹已在上方与绑定一并校验）
     if (contextContent && contextFolder) {
+      // 内部哨兵名固定为中文「初始上下文」（落盘文件名 + trace 字段）；渲染层按当前界面语言
+      // 显示（src/utils/taskContextName.ts），因此旧数据在 en 下同样不会显示中文。
       const contextName = '初始上下文'
       fs.mkdirSync(path.join(taskContextDir(root, name), contextFolder), { recursive: true })
       fs.writeFileSync(path.join(taskContextDir(root, name), contextFolder, `${contextName}.md`), contextContent + '\n', 'utf-8')
-      appendTaskTrace(root, name, { ts: now, type: 'context-created', name: contextName, folder: contextFolder, message: `新增上下文：${contextFolder}/${contextName}` })
+      appendTaskTrace(root, name, { ts: now, type: 'context-created', name: contextName, folder: contextFolder })
     }
 
     return { success: true, task: { name, status: TASK_STATUS_PENDING, handler, relatedCodebases, tags, relatedTasks, workflow: workflow.value, workflowInstance: workflowInstance.value, createdAt: now, updatedAt: now } }
@@ -452,14 +455,15 @@ export async function updateTask(root: string, payload: TaskWritePayload): Promi
     }
 
     const now = new Date().toISOString()
+    // 结构化字段键：只存稳定标识，展示层按当前语言翻译（历史事件里是中文标签，读侧做映射）。
     const changedFields: string[] = []
-    if (content !== existing.content.trim()) changedFields.push('任务内容')
-    if (handler !== existing.handler) changedFields.push('处理人')
-    if (JSON.stringify(relatedCodebases) !== JSON.stringify(existing.relatedCodebases)) changedFields.push('关联仓库')
-    if (JSON.stringify(tags) !== JSON.stringify(existing.tags)) changedFields.push('标签')
-    if (JSON.stringify(relatedTasks) !== JSON.stringify(existing.relatedTasks)) changedFields.push('关联任务')
-    if (workflow.value !== existing.workflow) changedFields.push('绑定工作流')
-    if (workflowInstance.value !== existing.workflowInstance) changedFields.push('绑定实例')
+    if (content !== existing.content.trim()) changedFields.push('content')
+    if (handler !== existing.handler) changedFields.push('handler')
+    if (JSON.stringify(relatedCodebases) !== JSON.stringify(existing.relatedCodebases)) changedFields.push('related-codebases')
+    if (JSON.stringify(tags) !== JSON.stringify(existing.tags)) changedFields.push('tags')
+    if (JSON.stringify(relatedTasks) !== JSON.stringify(existing.relatedTasks)) changedFields.push('related-tasks')
+    if (workflow.value !== existing.workflow) changedFields.push('workflow')
+    if (workflowInstance.value !== existing.workflowInstance) changedFields.push('workflow-instance')
     const statusChanged = nextStatus !== existing.status
     if (!changedFields.length && !statusChanged) {
       return { success: true, task: taskSummaryOf(existing, name) }
@@ -485,10 +489,10 @@ export async function updateTask(root: string, payload: TaskWritePayload): Promi
 
     // 事件顺序：先字段变更后状态变更——字段变更（如指定处理人）是因，状态推进是果
     if (changedFields.length) {
-      appendTaskTrace(root, name, { ts: now, type: 'task-updated', fields: changedFields, message: `更新字段：${changedFields.join('、')}` })
+      appendTaskTrace(root, name, { ts: now, type: 'task-updated', fields: changedFields })
     }
     if (statusChanged) {
-      appendTaskTrace(root, name, { ts: now, type: 'status-changed', from: existing.status, to: nextStatus, message: `状态变更：${existing.status} → ${nextStatus}` })
+      appendTaskTrace(root, name, { ts: now, type: 'status-changed', from: existing.status, to: nextStatus })
     }
 
     return { success: true, task: { name, status: nextStatus, handler, relatedCodebases, tags, relatedTasks, workflow: workflow.value, workflowInstance: workflowInstance.value, createdAt: existing.createdAt, updatedAt: now } }
@@ -585,13 +589,11 @@ export async function saveTaskContext(root: string, payload: TaskContextPayload)
     const frontmatter = { ...existing._raw }
     frontmatter.updated_at = now
     fs.writeFileSync(taskMdPath(root, taskName), serializeTaskMd(frontmatter, existing.content), 'utf-8')
-    const contextPathLabel = `${folder}/${contextName}`
     appendTaskTrace(root, taskName, {
       ts: now,
       type: isUpdate ? 'context-updated' : 'context-created',
       name: contextName,
       folder,
-      message: `${isUpdate ? '更新' : '新增'}上下文：${contextPathLabel}`,
     })
     return { success: true, isUpdate }
   })

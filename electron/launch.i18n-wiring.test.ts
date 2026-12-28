@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -167,6 +167,19 @@ describe('CLI IPC handler 语言接线', () => {
     expect(await call('set-project-path', null)).toEqual({ success: true })
     await call('open-folder-dialog')
     expect(lastOpenDialogOptions).toMatchObject({ title: '选择项目文件夹' })
+  })
+
+  it('无当前项目但已记住 lastLanguage=en-US 时，open-folder-dialog 使用英文', async () => {
+    const configFile = join(userDataDir, 'flow-editor-config.json')
+    const original = readFileSync(configFile, 'utf-8')
+    try {
+      writeFileSync(configFile, JSON.stringify({ lastProjectPath: enProject, lastLanguage: 'en-US' }), 'utf-8')
+      expect(await call('set-project-path', null)).toEqual({ success: true })
+      await call('open-folder-dialog')
+      expect(lastOpenDialogOptions).toMatchObject({ title: 'Select Project Folder' })
+    } finally {
+      writeFileSync(configFile, original, 'utf-8')
+    }
   })
 })
 

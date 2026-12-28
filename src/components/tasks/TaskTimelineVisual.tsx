@@ -21,6 +21,9 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { formatRelativeTime } from '../../utils/format'
+import { taskStatusLabel } from '../../utils/taskStatus'
+import { formatTaskTraceMessage, taskTraceFieldLabel } from '../../utils/taskTrace'
+import { taskContextDisplayName } from '../../utils/taskContextName'
 import type { TaskTraceEvent } from '../../types'
 
 // 时间线事件类型标签与徽标配色（列表/可视化图/弹窗共用）
@@ -112,8 +115,8 @@ const TimelineEventNode: FC<NodeProps<TimelineEventNodeType>> = ({ data, selecte
           {evt.ts ? formatRelativeTime(evt.ts) : '-'}
         </span>
       </div>
-      <p className="text-xs text-macos-text break-words mt-1 leading-relaxed" title={evt.message}>
-        {evt.message || '-'}
+      <p className="text-xs text-macos-text break-words mt-1 leading-relaxed" title={formatTaskTraceMessage(evt, t)}>
+        {formatTaskTraceMessage(evt, t) || '-'}
       </p>
     </div>
   )
@@ -384,7 +387,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                   <FileText size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                   <div className="min-w-0">
                     <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.description')}</p>
-                    <p className="text-sm text-macos-text break-words">{selectedEvent.message || '-'}</p>
+                    <p className="text-sm text-macos-text break-words">{formatTaskTraceMessage(selectedEvent, t) || '-'}</p>
                   </div>
                 </div>
                 {selectedEvent.from != null && selectedEvent.to != null && (
@@ -393,9 +396,9 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                     <div className="min-w-0">
                       <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.statusChange')}</p>
                       <p className="text-sm text-macos-text flex items-center gap-1.5 flex-wrap">
-                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.from)}`}>{selectedEvent.from}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.from)}`}>{taskStatusLabel(t, selectedEvent.from)}</span>
                         <ArrowRight size={12} className="text-macos-text-tertiary" />
-                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.to)}`}>{selectedEvent.to}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.to)}`}>{taskStatusLabel(t, selectedEvent.to)}</span>
                       </p>
                     </div>
                   </div>
@@ -407,7 +410,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                       <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.changedFields')}</p>
                       <p className="text-sm text-macos-text flex gap-1 flex-wrap">
                         {selectedEvent.fields.map(f => (
-                          <span key={f} className="text-xs px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-600">{f}</span>
+                          <span key={f} className="text-xs px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-600">{taskTraceFieldLabel(t, f)}</span>
                         ))}
                       </p>
                     </div>
@@ -418,7 +421,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                     <StickyNote size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                     <div className="min-w-0">
                       <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.context')}</p>
-                      <p className="text-sm text-macos-text break-words">{selectedEvent.name}</p>
+                      <p className="text-sm text-macos-text break-words">{taskContextDisplayName(selectedEvent.name, t)}</p>
                     </div>
                   </div>
                 )}

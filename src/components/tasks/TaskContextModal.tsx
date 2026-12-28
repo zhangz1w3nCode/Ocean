@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal, MarkdownRenderer, Button } from '../ui'
 import type { TaskContextFile } from '../../types'
+import { taskContextDisplayPath } from '../../utils/taskContextName'
 
 interface TaskContextModalProps {
   context: TaskContextFile | null
@@ -20,7 +21,7 @@ export const TaskContextModal: FC<TaskContextModalProps> = ({ context, onClose, 
     <Modal
       isOpen={true}
       onClose={onClose}
-      title={`${context.folder}/${context.name}`}
+      title={taskContextDisplayPath(context.folder, context.name, t)}
       size="lg"
       layoutKey="task-context"
       persistLayout

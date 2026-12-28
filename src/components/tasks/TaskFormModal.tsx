@@ -8,6 +8,7 @@ import { WorkflowBindingPicker } from './WorkflowBindingPicker'
 import { useToastStore } from '../../stores/toastStore'
 import { useCodebaseStore } from '../../stores/codebaseStore'
 import type { TaskSummary, TaskStatus, CreateTaskPayload, UpdateTaskPayload } from '../../types'
+import { taskStatusLabel } from '../../utils/taskStatus'
 
 interface TaskFormModalProps {
   isOpen: boolean
@@ -83,18 +84,13 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
   const isCreate = mode === 'create'
   const taskStatus = (task?.status || '等待处理') as TaskStatus
   const isTerminal = !isCreate && (taskStatus === '已完成' || taskStatus === '已取消')
-  const statusLabel: Record<TaskStatus, string> = {
-    '等待处理': t('status.pending'),
-    '处理中': t('status.processing'),
-    '已完成': t('status.completed'),
-    '已取消': t('status.cancelled'),
-  }
+  const statusLabel = (value: TaskStatus) => taskStatusLabel(t, value)
   // 非终态均可手动选择状态（等待处理含自动流转选项；手动选择优先于自动规则）
   const canSelectStatus = !isCreate && !isTerminal
   // 选项 = 当前状态 + 可手动流转的前进状态
   const statusOptions: { value: TaskStatus; label: string }[] = taskStatus === '等待处理'
-    ? [{ value: '等待处理', label: statusLabel['等待处理'] }, { value: '处理中', label: statusLabel['处理中'] }, { value: '已完成', label: statusLabel['已完成'] }, { value: '已取消', label: statusLabel['已取消'] }]
-    : [{ value: '处理中', label: statusLabel['处理中'] }, { value: '已完成', label: statusLabel['已完成'] }, { value: '已取消', label: statusLabel['已取消'] }]
+    ? [{ value: '等待处理', label: statusLabel('等待处理') }, { value: '处理中', label: statusLabel('处理中') }, { value: '已完成', label: statusLabel('已完成') }, { value: '已取消', label: statusLabel('已取消') }]
+    : [{ value: '处理中', label: statusLabel('处理中') }, { value: '已完成', label: statusLabel('已完成') }, { value: '已取消', label: statusLabel('已取消') }]
 
   const getSnapshot = () => {
     return JSON.stringify(formStateRef.current)
@@ -453,7 +449,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
                     value={status}
                     onChange={(v) => setStatus(v as TaskStatus)}
                     options={statusOptions}
-                    placeholder={taskStatus}
+                    placeholder={statusLabel(taskStatus)}
                     className="w-48"
                   />
                   {taskStatus === '等待处理' && !handler.trim() && (
@@ -463,7 +459,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
               ) : (
                 <div className="flex items-center gap-2">
                   <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${STATUS_BADGE_CLASSES[taskStatus] || STATUS_BADGE_CLASSES['等待处理']}`}>
-                    {taskStatus}
+                    {statusLabel(taskStatus)}
                   </span>
                   <span className="text-xs text-macos-text-tertiary">{t('form.terminalHint')}</span>
                 </div>

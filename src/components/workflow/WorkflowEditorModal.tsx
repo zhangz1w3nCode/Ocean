@@ -16,6 +16,8 @@ import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { isElectron } from '../../utils/storage'
 import { validateFlow } from '../../../electron/core/workflow-validate'
+import { localizeMainErrorMessage } from '../../i18n/mainErrorMessages'
+import i18n from '../../i18n'
 import { loadWorkflowPackageModule } from '../../utils/workflowPackageBridge'
 import { getLayout, setLayout } from '../ui/Modal'
 import { ConfirmModal } from '../ui/ConfirmModal'
@@ -125,10 +127,12 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     setShowConfirm(false)
   }, [])
 
-  // 校验规则与 CLI 的 workflow save/import 共用 electron/core/workflow-validate（单一实现）
+  // 校验规则与 CLI 的 workflow save/import 共用 electron/core/workflow-validate（单一实现）。
+  // 返回值是面向 CLI 的中文原文；界面按当前语言映射（词典与主进程错误文案同一份，zh 原样返回）。
   const validateWorkflow = (): string | null => {
     const state = useFlowEditorStore.getState()
-    return validateFlow({ nodes: state.nodes, edges: state.edges })
+    const error = validateFlow({ nodes: state.nodes, edges: state.edges })
+    return error ? localizeMainErrorMessage(error, i18n.resolvedLanguage ?? i18n.language) : null
   }
   // 初始化工作流：每次会话开始都按「目标」重建画布。
   // reset 后再从 workflowStore 取目标工作流的图加载，不保留上一条会话的

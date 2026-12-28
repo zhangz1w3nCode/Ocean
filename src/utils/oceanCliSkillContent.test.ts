@@ -5,7 +5,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { REFERENCE_SUBCOMMANDS } from '../../electron/source/cli/reference'
-import { SKILL_CONTENT, SKILL_NAME } from './oceanCliSkillContent'
+import { getOceanCliSkillContent, SKILL_CONTENT, SKILL_CONTENT_EN, SKILL_NAME } from './oceanCliSkillContent'
 
 // 这个文件守的是「生成源」本身：设置页安装与 scripts/gen-ocean-cli-skill.mjs 都读同一份常量，
 // 所以这里既断言模板内容，也跑一遍脚本确认产物与常量逐字一致。
@@ -200,6 +200,100 @@ describe('scripts/gen-ocean-cli-skill.mjs', () => {
       let failed = false
       try {
         execFileSync(process.execPath, [genScript, tmpRoot, '--nope'], { cwd: repoRoot, encoding: 'utf8', stdio: 'pipe' })
+      } catch {
+        failed = true
+      }
+      expect(failed).toBe(true)
+      expect(fs.existsSync(path.join(tmpRoot, '.ocean'))).toBe(false)
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  }, 60_000)
+})
+
+// 中文版里所有反引号包裹的 ocean 命令（含子命令与 flag）都必须原样出现在英文版里：
+// 英文版只翻译说明文字，命令表与参数不允许漂移。
+const oceanCommands = (content: string): string[] => {
+  const found = new Set<string>()
+  for (const match of content.matchAll(/`(ocean [^`]+)`/g)) {
+    // `<旧ref>` / `<old ref>` 是示例占位符、不是命令本身，先归一化再比较。
+    const normalized = match[1].replace(/--from <(旧ref|old ref)>/g, '--from <ref>')
+    if (/[\u4e00-\u9fff]/.test(normalized)) continue
+    found.add(normalized)
+  }
+  return [...found].sort()
+}
+
+const headingCount = (content: string, prefix: string): number =>
+  content.split('\n').filter((line) => line.startsWith(prefix)).length
+
+describe('ocean-cli skill 英文版', () => {
+  it('frontmatter 结构一致，正文不含中文', () => {
+    expect(SKILL_CONTENT_EN.startsWith('---\nname: ocean-cli\n')).toBe(true)
+    expect(SKILL_CONTENT_EN.endsWith('\n')).toBe(true)
+    expect(SKILL_CONTENT_EN.endsWith('\n\n')).toBe(false)
+    expect(SKILL_CONTENT_EN).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('命令表与中文版完全一致（命令 + flag 集合逐条对齐）', () => {
+    const zh = oceanCommands(SKILL_CONTENT)
+    const en = oceanCommands(SKILL_CONTENT_EN)
+    expect(zh.length).toBeGreaterThan(30)
+    expect(en).toEqual(zh)
+    expectReferenceCoverage(SKILL_CONTENT_EN)
+  })
+
+  it('小节与表格结构与中文版一一对应', () => {
+    expect(headingCount(SKILL_CONTENT_EN, '### ')).toBe(headingCount(SKILL_CONTENT, '### '))
+    expect(headingCount(SKILL_CONTENT_EN, '| ')).toBe(headingCount(SKILL_CONTENT, '| '))
+    expect(headingCount(SKILL_CONTENT_EN, '## ')).toBe(headingCount(SKILL_CONTENT, '## '))
+    expect(SKILL_CONTENT_EN).toContain('chore(review): sync N assets')
+    expect(SKILL_CONTENT_EN).toContain('assets are already up to date, nothing to sync')
+  })
+
+  it('按语言选择：en-US 英文版，其余中文原文', () => {
+    expect(getOceanCliSkillContent('en-US')).toBe(SKILL_CONTENT_EN)
+    expect(getOceanCliSkillContent('zh-CN')).toBe(SKILL_CONTENT)
+    expect(getOceanCliSkillContent('fr-FR')).toBe(SKILL_CONTENT)
+  })
+})
+
+describe('scripts/gen-ocean-cli-skill.mjs 语言选择', () => {
+  it('--lang en-US 生成与英文常量逐字一致的产物', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-cli-skill-en-'))
+    try {
+      const target = path.join(tmpRoot, 'SKILL.md')
+      execFileSync(process.execPath, [genScript, '--out', target, '--lang', 'en-US'], { cwd: repoRoot, encoding: 'utf8' })
+      expect(fs.readFileSync(target, 'utf8')).toBe(SKILL_CONTENT_EN)
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('未显式指定语言时读项目 general.json：en-US 出英文，缺失/非法回落中文', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-cli-skill-lang-'))
+    try {
+      const settingsDir = path.join(tmpRoot, '.ocean', 'setting')
+      fs.mkdirSync(settingsDir, { recursive: true })
+      fs.writeFileSync(path.join(settingsDir, 'general.json'), JSON.stringify({ language: 'en-US' }), 'utf8')
+      const target = path.join(tmpRoot, 'out', 'SKILL.md')
+      execFileSync(process.execPath, [genScript, tmpRoot, '--out', target], { cwd: repoRoot, encoding: 'utf8' })
+      expect(fs.readFileSync(target, 'utf8')).toBe(SKILL_CONTENT_EN)
+
+      fs.writeFileSync(path.join(settingsDir, 'general.json'), JSON.stringify({ language: 'xx-YY' }), 'utf8')
+      execFileSync(process.execPath, [genScript, tmpRoot, '--out', target], { cwd: repoRoot, encoding: 'utf8' })
+      expect(fs.readFileSync(target, 'utf8')).toBe(SKILL_CONTENT)
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('--lang 非法值直接失败，不写文件', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-cli-skill-badlang-'))
+    try {
+      let failed = false
+      try {
+        execFileSync(process.execPath, [genScript, tmpRoot, '--lang', 'klingon'], { cwd: repoRoot, encoding: 'utf8', stdio: 'pipe' })
       } catch {
         failed = true
       }

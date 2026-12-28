@@ -57,6 +57,9 @@ beforeEach(async () => {
   saveResolvers = []
   saveCalls = []
   ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+    // 语言切换会顺带记住 AppConfig.lastLanguage：这里给最小可用的配置读写桩，避免测试输出噪声。
+    loadAppConfig: vi.fn(async () => ({ success: true, config: { recentProjects: [], lastProjectPath: null, maxRecentProjects: 10 } })),
+    saveAppConfig: vi.fn(async () => ({ success: true })),
     saveGeneralSettings: vi.fn((settings: unknown, projectPath: unknown) => new Promise((resolve) => {
       saveCalls.push({ settings, projectPath })
       saveResolvers.push(() => resolve({ success: true }))
@@ -135,8 +138,8 @@ describe('LanguageSettingRow 键盘连续操作', () => {
   })
 
   it('ArrowRight→ArrowLeft→Home→End 连续两轮后焦点与选中项仍同步', async () => {
-    ;(window as unknown as { electronAPI: { saveGeneralSettings: unknown } }).electronAPI.saveGeneralSettings =
-      vi.fn(async () => ({ success: true }))
+    const saveMock = vi.fn(async () => ({ success: true }))
+    ;(window as unknown as { electronAPI: { saveGeneralSettings: unknown } }).electronAPI.saveGeneralSettings = saveMock
     await act(async () => {
       selectedRadio().focus()
     })
@@ -161,5 +164,26 @@ describe('LanguageSettingRow 键盘连续操作', () => {
       expect(active?.getAttribute('aria-checked')).toBe('true')
       expect(active).toBe(selectedRadio())
     }
+  })
+})
+
+describe('LanguageSettingRow 语言选项文案（en 界面不出现中文 endonym）', () => {
+  it('切到 en 后显示 Chinese (Simplified) / English，切回时持久化值仍是 zh-CN', async () => {
+    await act(async () => {
+      selectedRadio().focus()
+    })
+    await pressKey('ArrowRight')
+    await waitFor(() => currentLanguage() === 'en-US')
+    await waitFor(() => radios()[0]?.textContent?.trim() === 'Chinese (Simplified)')
+    expect(radios().map((node) => node.textContent?.trim())).toEqual(['Chinese (Simplified)', 'English'])
+    expect(radios()[0].textContent).not.toMatch(/[\u4e00-\u9fff]/)
+    await settlePendingSave()
+
+    await pressKey('ArrowLeft')
+    await waitFor(() => currentLanguage() === 'zh-CN')
+    await waitFor(() => selectedRadio().textContent?.trim() === '中文')
+    await settlePendingSave()
+    expect(saveCalls[0]).toEqual({ settings: { language: 'en-US' }, projectPath: '/tmp/project-a' })
+    expect(saveCalls[1]).toEqual({ settings: { language: 'zh-CN' }, projectPath: '/tmp/project-a' })
   })
 })

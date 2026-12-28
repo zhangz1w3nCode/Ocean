@@ -12,6 +12,7 @@ import {
 import { changeAppLanguage } from '../i18n'
 import { useAppStore } from './appStore'
 import i18n from '../i18n'
+import { registerAppConfigMemoryHandler } from '../utils/languageIntent'
 interface ProjectState {
   // 状态
   isProjectLoaded: boolean
@@ -146,6 +147,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         }),
         recentProjects: updatedRecentProjects,
         lastProjectPath: project.path,
+        // 项目语言同步记到 AppConfig：无项目冷启动时按上次语言渲染项目管理页。
+        lastLanguage: language,
         maxRecentProjects: 10,
       }
       await saveAppConfig(config)
@@ -242,3 +245,11 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     })
   },
 }))
+
+// lastLanguage 成功落盘后由 storage 通过此钩子回写内存 appConfig，
+// 避免随后的侧边栏折叠/导航重排用旧快照把 lastLanguage 覆盖掉。
+registerAppConfigMemoryHandler((patch) => {
+  const state = useProjectStore.getState()
+  if (!state.appConfig || state.appConfig.lastLanguage === patch.lastLanguage) return
+  useProjectStore.setState({ appConfig: { ...state.appConfig, lastLanguage: patch.lastLanguage } })
+})
