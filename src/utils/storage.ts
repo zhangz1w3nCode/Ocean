@@ -11,6 +11,7 @@ import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 import { normalizeReviewSyncPlan, normalizeReviewSyncResult, emptyReviewSyncPlan, emptyReviewSyncResult } from './reviewSync'
 import type { CliCheckResult } from './cliStatus'
+import i18n from '../i18n'
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -2252,7 +2253,7 @@ export const saveKnowledgeRawFile = async (
   filepath: string,
   rawContent: string,
 ): Promise<AssetSaveOutcome> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.saveKnowledgeFile(filepath, rawContent)
     return {
@@ -2338,7 +2339,7 @@ export const loadReviewGitStatus = async (): Promise<ReviewGitStatus> => {
 
 // 开启托管：git init + 白名单 .gitignore + 现有资产基线提交
 export const initReviewGit = async (): Promise<{ success: boolean; alreadyManaged?: boolean; branch?: string; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewGitInit()
     return { success: !!result.success, alreadyManaged: result.alreadyManaged, branch: result.branch, error: result.error }
@@ -2350,7 +2351,7 @@ export const initReviewGit = async (): Promise<{ success: boolean; alreadyManage
 
 // 删除旧知识库仓库（.ocean/knowledges/.git），随后可正常开启托管
 export const removeLegacyKnowledgeRepo = async (): Promise<{ success: boolean; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewGitLegacyRemove()
     return { success: !!result.success, error: result.error }
@@ -2362,7 +2363,7 @@ export const removeLegacyKnowledgeRepo = async (): Promise<{ success: boolean; e
 
 // 切换托管分支
 export const setReviewBranch = async (branch: string): Promise<{ success: boolean; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewGitBranchSet(branch)
     return { success: !!result.success, error: result.error }
@@ -2417,7 +2418,7 @@ export const approveReview = async (
   timestamp: string,
   message?: string,
 ): Promise<{ success: boolean; hash?: string; message?: string; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewApprove(kind, name, timestamp, message)
     return { success: !!result.success, hash: result.hash, message: result.message, error: result.error }
@@ -2434,7 +2435,7 @@ export const rejectReview = async (
   timestamp: string,
   reason: string,
 ): Promise<{ success: boolean; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewReject(kind, name, timestamp, reason)
     return { success: !!result.success, error: result.error }

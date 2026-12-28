@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import ReactDiffViewer from 'react-diff-viewer-continued'
 import { Clock, GitCommitHorizontal, Loader2 } from 'lucide-react'
@@ -16,6 +17,7 @@ interface AssetHistorySectionProps {
  * 未托管时显示引导文案；样式沿用弹窗内既有区块（text-sm 标题 + text-xs 说明）。
  */
 export const AssetHistorySection: FC<AssetHistorySectionProps> = ({ kind, name }) => {
+  const { t } = useTranslation('review')
   const [loading, setLoading] = useState(true)
   const [managed, setManaged] = useState(false)
   const [commits, setCommits] = useState<ReviewAssetCommit[]>([])
@@ -63,7 +65,7 @@ export const AssetHistorySection: FC<AssetHistorySectionProps> = ({ kind, name }
     return (
       <div className="flex items-center gap-2 text-xs text-macos-text-tertiary">
         <Loader2 size={14} className="animate-spin" />
-        正在读取变更历史…
+        {t('history.loading')}
       </div>
     )
   }
@@ -71,13 +73,13 @@ export const AssetHistorySection: FC<AssetHistorySectionProps> = ({ kind, name }
   if (!managed) {
     return (
       <div className="text-xs text-macos-text-tertiary">
-        开启托管后可查看变更历史
+        {t('history.notManaged')}
       </div>
     )
   }
 
   if (commits.length === 0) {
-    return <div className="text-xs text-macos-text-tertiary">暂无变更历史</div>
+    return <div className="text-xs text-macos-text-tertiary">{t('history.empty')}</div>
   }
 
   const activeFile = diffFiles.find((f) => f.path === activePath) || diffFiles[0] || null
@@ -85,7 +87,7 @@ export const AssetHistorySection: FC<AssetHistorySectionProps> = ({ kind, name }
   return (
     <div className="flex flex-col gap-2">
       <div className="text-xs text-macos-text-tertiary">
-        来自托管分支上触及该资产的提交（{commits.length} 条）
+        {t('history.fromBranch', { count: commits.length })}
       </div>
       <div className="rounded-lg border border-gray-100 divide-y divide-gray-100">
         {commits.map((commit) => (
@@ -109,10 +111,10 @@ export const AssetHistorySection: FC<AssetHistorySectionProps> = ({ kind, name }
                 {diffLoading ? (
                   <div className="flex items-center gap-2 text-xs text-macos-text-tertiary py-2">
                     <Loader2 size={14} className="animate-spin" />
-                    正在读取该次变更…
+                    {t('history.loadingCommit')}
                   </div>
                 ) : diffFiles.length === 0 ? (
-                  <div className="text-xs text-macos-text-tertiary py-2">该次提交没有可展示的文件变更</div>
+                  <div className="text-xs text-macos-text-tertiary py-2">{t('history.noChanges')}</div>
                 ) : (
                   <>
                     {diffFiles.length > 1 && (

@@ -1,4 +1,5 @@
 import { useState, type FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { KnowledgeGraphModal } from './KnowledgeGraph'
 import { KnowledgeDetailModal } from './KnowledgeDetailModal'
 import { KnowledgeModal } from './KnowledgeModal'
@@ -15,6 +16,7 @@ import type { KnowledgeFile } from '../../types'
  * 内嵌后图谱独立成页，故在此自带这两个弹窗以保持行为不变。
  */
 export const KnowledgeGraphView: FC = () => {
+  const { t } = useTranslation('knowledge')
   const { knowledgeFiles, updateKnowledgeFile } = useKnowledgeStore()
   const { addToast } = useToastStore()
 
@@ -45,10 +47,10 @@ export const KnowledgeGraphView: FC = () => {
     })
     if (!outcome.success) {
       // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
-      addToast(outcome.error || '知识更新失败，请重试', 'error')
+      addToast(outcome.error || t('graphView.updateFailed'), 'error')
     } else if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
       // 托管开启时只进审核队列（store 已弹入队提示）；无内容变更时 store 弹「与线上无差异，未入队」
-      addToast('知识更新成功', 'success')
+      addToast(t('graphView.updateSuccess'), 'success')
     }
     return outcome
   }

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useMemo, type FC, type TextareaHTMLAttributes } from 'react'
+import { useTranslation } from 'react-i18next'
 import CodeMirror from '@uiw/react-codemirror'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { EditorView, keymap, drawSelection, dropCursor, highlightSpecialChars } from '@codemirror/view'
@@ -39,6 +40,7 @@ export const MarkdownEditor: FC<MarkdownEditorProps> = ({
   rows = 4,
   fill = false,
 }) => {
+  const { t } = useTranslation('ui')
   // @ 引用相关状态
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalPosition, setModalPosition] = useState<{ x: number; y: number } | undefined>()
@@ -722,10 +724,10 @@ export const MarkdownEditor: FC<MarkdownEditorProps> = ({
           {/* 弹窗内容 */}
           <div className="relative z-[70] bg-white rounded-xl shadow-xl p-5 w-[400px]">
             <h3 className="text-base font-medium text-gray-900 mb-3">
-              添加关系（可选）
+              {t('markdownEditor.addRelation')}
             </h3>
             <p className="text-sm text-gray-500 mb-3">
-              引用: <span className="text-amber-600 font-medium">{selectedWikiLinkItem?.name}</span>
+              {t('markdownEditor.referenceLabel')}<span className="text-amber-600 font-medium">{selectedWikiLinkItem?.name}</span>
             </p>
             <input
               ref={relationInputRef}
@@ -740,7 +742,7 @@ export const MarkdownEditor: FC<MarkdownEditorProps> = ({
                   handleCancelRelation()
                 }
               }}
-              placeholder="输入关系名称，如：父子、依赖、关联..."
+              placeholder={t('markdownEditor.relationPlaceholder')}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm
                 focus:outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-100
                 hover:border-gray-300 transition-colors"
@@ -750,14 +752,14 @@ export const MarkdownEditor: FC<MarkdownEditorProps> = ({
                 onClick={handleCancelRelation}
                 className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800 transition-colors"
               >
-                返回
+                {t('markdownEditor.back')}
               </button>
               <button
                 onClick={() => handleConfirmWikiLink(false)}
                 className="px-4 py-2 text-sm bg-amber-500 text-white rounded-lg
                   hover:bg-amber-600 transition-colors"
               >
-                确认
+                {t('markdownEditor.confirm')}
               </button>
             </div>
           </div>

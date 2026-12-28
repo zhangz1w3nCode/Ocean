@@ -1,0 +1,56 @@
+{
+  "page": {
+    "create": "New Node",
+    "deleteTitle": "Delete Node",
+    "deleteMessage": "Delete this node? This cannot be undone.",
+    "deleteSuccess": "Node deleted",
+    "deleteFailed": "Failed to delete node. Please try again.",
+    "managedDeleteBlocked": "Deleting is unavailable while Review management is enabled"
+  },
+  "types": {
+    "process": "Process",
+    "business": "Business"
+  },
+  "modal": {
+    "titleCreate": "New Node",
+    "titleEdit": "Edit Node",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "name": "Node name *",
+    "namePlaceholder": "e.g. Document parsing node",
+    "nameImmutable": "The node name can't be changed while editing",
+    "description": "Description",
+    "descriptionPlaceholder": "Briefly describe what this node is for...",
+    "content": "Node content *",
+    "edit": "Edit",
+    "preview": "Preview",
+    "contentPlaceholder": "Enter the node content. Markdown is supported...\n\nExample:\n# Overview\n- This node mainly does...\n\nTip: type @ and % to reference other assets",
+    "emptyContent": "No content yet. Switch to edit mode to add some.",
+    "exitTitle": "Discard changes?",
+    "exitMessage": "You have unsaved changes. Leave anyway?",
+    "exitConfirm": "Discard",
+    "keepEditing": "Keep editing",
+    "toast": {
+      "nameRequired": "Enter a node name",
+      "nameExists": "A node with this name already exists",
+      "contentRequired": "Enter node content",
+      "createSuccess": "Node created",
+      "updateSuccess": "Node updated",
+      "createFailed": "Failed to create node. Please try again.",
+      "updateFailed": "Failed to update node. Please try again."
+    }
+  },
+  "detail": {
+    "close": "Close",
+    "edit": "Edit",
+    "description": "Description",
+    "content": "Node content",
+    "emptyContent": "No content",
+    "noDetails": "No details"
+  },
+  "card": {
+    "history": "Version history",
+    "noContent": "No content"
+  }
+}

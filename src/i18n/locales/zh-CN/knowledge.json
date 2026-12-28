@@ -1,0 +1,152 @@
+{
+  "nav": {
+    "library": "知识库",
+    "graph": "知识图谱",
+    "catalog": "知识目录"
+  },
+  "page": {
+    "create": "新建知识",
+    "globalIndex": "全局索引",
+    "globalIndexSummary": "知识库全局索引",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除这个知识吗？此操作不可恢复。",
+    "deleteSuccess": "知识删除成功",
+    "deleteFailed": "知识删除失败，请重试",
+    "saveSuccess": "保存成功",
+    "saveFailed": "保存失败，请重试",
+    "refreshSuccess": "刷新成功",
+    "managedDeleteBlocked": "审核托管中暂不支持删除"
+  },
+  "catalog": {
+    "save": "保存",
+    "saved": "已保存",
+    "saveFailed": "保存失败，请重试",
+    "edit": "编辑",
+    "liveEdit": "实时编辑",
+    "preview": "预览",
+    "collapseRelated": "收起相关知识",
+    "expandRelated": "展开相关知识",
+    "related": "相关知识",
+    "dragResize": "拖动调整宽度"
+  },
+  "card": {
+    "history": "历史版本",
+    "noContent": "暂无内容"
+  },
+  "detail": {
+    "close": "关闭",
+    "edit": "编辑",
+    "updatedAt": "更新于 {{date}}",
+    "summary": "知识摘要",
+    "tags": "知识标签",
+    "content": "知识内容",
+    "emptyContent": "暂无知识内容"
+  },
+  "categorySelect": {
+    "title": "选择分类",
+    "cancel": "取消",
+    "newSubcategory": "新建子分类",
+    "newCategoryName": "新分类名",
+    "root": "根目录"
+  },
+  "graph": {
+    "title": "知识图谱",
+    "stats": "{{nodes}} 个知识, {{links}} 条关系",
+    "settingsTitle": "图谱设置",
+    "settingsButton": "设置",
+    "emptyTitle": "暂无知识数据",
+    "emptyHint": "创建知识后可查看图谱",
+    "nodeSize": "节点大小",
+    "linkLength": "连线长度",
+    "linkWidth": "连线粗细",
+    "labelSize": "标签大小",
+    "relationLabelSize": "关系标签大小",
+    "showRelationLabel": "展示关系标签",
+    "centerForce": "向心力",
+    "linkStrength": "连线吸引力",
+    "chargeStrength": "节点互斥力",
+    "reset": "重置为默认"
+  },
+  "graphView": {
+    "updateSuccess": "知识更新成功",
+    "updateFailed": "知识更新失败，请重试"
+  },
+  "globalIndex": {
+    "close": "关闭",
+    "refresh": "刷新",
+    "refreshing": "刷新中...",
+    "save": "保存",
+    "title": "全局索引",
+    "description": "知识库全局索引",
+    "empty": "当前知识库中没有文档"
+  },
+  "modal": {
+    "userRequirement": "用户需求",
+    "createMode": {
+      "manual": "手动创建",
+      "agentic": "Agentic创建"
+    },
+    "createPrompt": "描述你想要创建的知识",
+    "agenticPlaceholder": "例如：帮我创建一个代码规范的知识文档，包含命名规范、代码风格、注释规范等内容...\n\nAgentic 模式会：\n1. 首先查看 .ocean/knowledges/ 目录下已有的知识文档\n2. 参考已有文档的格式和风格\n3. 根据你的描述创建新的知识文档",
+    "back": "返回选择",
+    "abortGenerate": "中止生成",
+    "startGenerate": "开始生成",
+    "name": "知识名称 *",
+    "namePlaceholder": "例如：业务知识文档",
+    "nameLocked": "全局索引文件名固定为 INDEX",
+    "nameImmutable": "编辑模式下知识名称不可修改",
+    "summary": "知识摘要",
+    "summaryPlaceholder": "简要说明这个知识的摘要...",
+    "category": "知识分类",
+    "categoryHint": "点击选择分类（留空表示根目录）",
+    "categoryPathHint": "分类路径对应子目录结构，支持多级分类",
+    "tags": "知识标签",
+    "tagPlaceholder": "输入标签",
+    "addTag": "添加标签",
+    "tagsHint": "标签用于分类和检索知识文档",
+    "content": "知识内容 *",
+    "edit": "编辑",
+    "preview": "预览",
+    "contentPlaceholder": "在此输入知识内容，支持 Markdown 格式...\n\n例如：\n# 知识说明\n- 这是业务知识...\n\n提示：输入@和%可引用其他业务内容",
+    "emptyContent": "暂无内容，请切换到编辑模式输入内容",
+    "titleEdit": "编辑知识",
+    "cancel": "取消",
+    "create": "创建",
+    "save": "保存",
+    "exitConfirm": {
+      "title": "确认退出",
+      "message": "当前有未保存的修改，确定要退出吗？",
+      "confirm": "退出",
+      "cancel": "继续编辑"
+    },
+    "backConfirm": {
+      "title": "确认返回",
+      "message": "当前有未保存的内容，确定要返回吗？",
+      "confirm": "返回",
+      "cancel": "继续编辑"
+    },
+    "toast": {
+      "created": "创建成功",
+      "agenticFailed": "Agentic 执行失败",
+      "tagExists": "标签已存在",
+      "tagTooLong": "标签长度不能超过20个字符",
+      "descRequired": "请输入知识描述",
+      "agenticUnavailable": "Agentic 功能仅在 Electron 环境中可用",
+      "agenticDisabled": "请先在设置中启用 Agentic 模式",
+      "projectRequired": "请先选择一个项目",
+      "noUsableProvider": "未找到可用的 LLM 提供商",
+      "abortSent": "已发送中止信号",
+      "nameRequired": "请输入知识名称",
+      "nameExists": "知识名称已存在，请使用其他名称",
+      "contentRequired": "请输入知识内容",
+      "createSuccess": "知识创建成功",
+      "updateSuccess": "知识更新成功",
+      "createFailed": "知识创建失败，请重试",
+      "updateFailed": "知识更新失败，请重试"
+    }
+  },
+  "related": {
+    "notInGraph": "当前文件未纳入知识图谱",
+    "reason": "（未通过审核或不属于知识库）"
+  }
+}

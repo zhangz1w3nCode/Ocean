@@ -1,8 +1,9 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Clock, FileText, GitCommitHorizontal, History, ShieldCheck } from 'lucide-react'
 import { Card } from '../ui'
 import type { AssetKind, ReviewCommitEntry, ReviewEntry } from '../../types'
-import { REVIEW_KIND_LABELS, entryFileCount, formatRelativeTime } from '../../utils/reviewFilters'
+import { reviewKindLabel, entryFileCount, formatRelativeTime } from '../../utils/reviewFilters'
 
 interface ReviewCardProps {
   entry: ReviewEntry
@@ -20,13 +21,14 @@ const kindTone: Record<AssetKind, string> = {
 
 /** 待审 / 已拒绝卡片：类型徽章 + 资产名 + 时间 + 来源 + 文件数（已拒绝额外显示原因） */
 export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
+  const { t } = useTranslation('review')
   const isRejected = entry.status === 'rejected'
   return (
     <Card className="p-4 h-full flex flex-col" hoverable={!!onClick} onClick={onClick}>
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${kindTone[entry.kind]}`}>
-            {REVIEW_KIND_LABELS[entry.kind]}
+            {reviewKindLabel(entry.kind)}
           </span>
           <h3 className="text-sm font-medium text-macos-text truncate" title={entry.name}>
             {entry.name}
@@ -37,10 +39,10 @@ export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
           {entry.stale && (
             <span
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs whitespace-nowrap bg-orange-50 text-orange-600"
-              title="该快照入队早于线上最近一次通过，现在通过会被拒绝（会把线上内容回退到旧版本）"
+              title={t('card.staleTitle')}
             >
               <History size={12} />
-              已过时
+              {t('card.stale')}
             </span>
           )}
           <span
@@ -48,7 +50,7 @@ export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
               isRejected ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
             }`}
           >
-            {isRejected ? '已拒绝' : '待审核'}
+            {isRejected ? t('card.rejected') : t('card.pending')}
           </span>
         </div>
       </div>
@@ -58,18 +60,18 @@ export const ReviewCard: FC<ReviewCardProps> = ({ entry, onClick }) => {
           <Clock size={12} />
           {formatRelativeTime(entry.timestamp)}
         </span>
-        <span>{entry.source === 'create' ? '新建' : '更新'}</span>
+        <span>{entry.source === 'create' ? t('card.create') : t('card.update')}</span>
         <span className="inline-flex items-center gap-1">
           <FileText size={12} />
-          {entryFileCount(entry)} 个文件
+          {t('card.fileCount', { count: entryFileCount(entry) })}
         </span>
       </div>
 
       <div className="flex-1 rounded-lg bg-gray-50 p-3">
         <p className="text-xs text-macos-text-tertiary leading-relaxed line-clamp-3">
           {isRejected
-            ? `拒绝原因：${entry.reviewReason || '-'}`
-            : `主文件：${entry.primaryRelPath || '（仅数据文件）'}`}
+            ? t('card.rejectReason', { reason: entry.reviewReason || '-' })
+            : t('card.primaryFile', { path: entry.primaryRelPath || t('card.dataOnly') })}
         </p>
       </div>
     </Card>
@@ -81,12 +83,14 @@ interface ReviewCommitCardProps {
 }
 
 /** 已通过卡片：一条 commit 一张卡（hash / 提交信息 / 时间 / 类型与资产名） */
-export const ReviewCommitCard: FC<ReviewCommitCardProps> = ({ commit }) => (
+export const ReviewCommitCard: FC<ReviewCommitCardProps> = ({ commit }) => {
+  const { t } = useTranslation('review')
+  return (
   <Card className="p-4 h-full flex flex-col" hoverable={false}>
     <div className="flex items-start justify-between gap-2 mb-2">
       <div className="flex items-center gap-2 min-w-0">
         <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${kindTone[commit.kind]}`}>
-          {REVIEW_KIND_LABELS[commit.kind]}
+          {reviewKindLabel(commit.kind)}
         </span>
         <h3 className="text-sm font-medium text-macos-text truncate" title={commit.name}>
           {commit.name}
@@ -94,7 +98,7 @@ export const ReviewCommitCard: FC<ReviewCommitCardProps> = ({ commit }) => (
       </div>
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs whitespace-nowrap shrink-0 bg-gray-100 text-gray-600">
         <ShieldCheck size={12} />
-        已通过
+        {t('card.approved')}
       </span>
     </div>
 
@@ -116,3 +120,4 @@ export const ReviewCommitCard: FC<ReviewCommitCardProps> = ({ commit }) => (
     </div>
   </Card>
 )
+}

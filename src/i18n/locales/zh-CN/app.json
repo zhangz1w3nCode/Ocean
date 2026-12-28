@@ -1,0 +1,30 @@
+{
+  "llm": {
+    "missingApiKey": "未找到 {{provider}} 的 API Key",
+    "callFailed": "LLM 调用失败",
+    "desktopOnly": "LLM 调用需要在桌面端应用环境运行",
+    "testFailed": "连接测试失败",
+    "testDesktopOnly": "LLM 连接测试需要在桌面端应用环境运行",
+    "emptyResponse": "LLM 返回的内容为空",
+    "customProvider": "自定义 (OpenAI 兼容)",
+    "unknownError": "未知错误"
+  },
+  "store": {
+    "loading": {
+      "config": "加载配置...",
+      "openProject": "打开项目...",
+      "initProject": "初始化项目..."
+    },
+    "errors": {
+      "setProjectPath": "设置项目路径失败",
+      "initProjectDir": "初始化项目目录失败",
+      "workflowNotFound": "工作流不存在",
+      "codebaseUnavailable": "代码库模块不可用（{{action}}）：当前环境无渲染进程 Node 直连能力，请通过 Ocean 桌面端使用"
+    }
+  },
+  "referenceErrors": {
+    "unsupported": "当前环境不支持资产引用查询",
+    "failed": "资产引用查询失败"
+  },
+  "desktopOnly": "需要在桌面端应用环境运行"
+}

@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 import { useMemo } from 'react'
 import type { ReferenceItem, ReferenceCategory } from '../types'
 import { useAgentStore } from '../stores/agentStore'
@@ -15,13 +16,13 @@ interface UseReferenceItemsOptions {
 
 // 库引用配置（路径由 buildReferencePath 统一生成）
 const libraryConfig: { category: ReferenceCategory; name: string }[] = [
-  { category: 'agents', name: '智能体库' },
-  { category: 'nodes', name: '节点库' },
-  { category: 'workflows', name: '工作流库' },
-  { category: 'resources', name: '资源文件库' },
-  { category: 'skills', name: '技能库' },
-  { category: 'knowledges', name: '知识库' },
-  { category: 'codebases', name: '代码库' },
+  { category: 'agents', name: i18n.t('reference:library.agents') },
+  { category: 'nodes', name: i18n.t('reference:library.nodes') },
+  { category: 'workflows', name: i18n.t('reference:library.workflows') },
+  { category: 'resources', name: i18n.t('reference:library.resources') },
+  { category: 'skills', name: i18n.t('reference:library.skills') },
+  { category: 'knowledges', name: i18n.t('reference:library.knowledges') },
+  { category: 'codebases', name: i18n.t('reference:library.codebases') },
 ]
 
 export function useReferenceItems(options: UseReferenceItemsOptions = {}): ReferenceItem[] {

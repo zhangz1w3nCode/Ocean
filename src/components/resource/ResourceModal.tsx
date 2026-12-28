@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, FileText, BookOpen, Wrench, MessageSquare, Eye, Edit3 } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -17,9 +18,9 @@ interface ResourceModalProps {
 }
 
 const resourceTypeOptions: { id: ResourceFileType; label: string; icon: typeof FileText; color: string }[] = [
-  { id: 'rule', label: '规则说明', icon: FileText, color: '#007AFF' },
-  { id: 'reference', label: '参考文档', icon: BookOpen, color: '#5856D6' },
-  { id: 'tool', label: '工具说明', icon: Wrench, color: '#34C759' },
+  { id: 'rule', label: 'types.rule', icon: FileText, color: '#007AFF' },
+  { id: 'reference', label: 'types.reference', icon: BookOpen, color: '#5856D6' },
+  { id: 'tool', label: 'types.tool', icon: Wrench, color: '#34C759' },
 ]
 
 export const ResourceModal: FC<ResourceModalProps> = ({
@@ -30,6 +31,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
   initialData,
   existingNames = [],
 }) => {
+  const { t } = useTranslation('resources')
   const { addToast } = useToastStore()
   const [name, setName] = useState('')
   const [resourceType, setResourceType] = useState<ResourceFileType>('rule')
@@ -93,21 +95,21 @@ export const ResourceModal: FC<ResourceModalProps> = ({
     // 验证资源名称
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入资源名称', 'warning')
+      addToast(t('modal.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 创建模式下检查名称唯一性
     if (mode === 'create' && existingNames.includes(name.trim())) {
-      addToast('资源名称已存在，请使用其他名称', 'warning')
+      addToast(t('modal.toast.nameExists'), 'warning')
       return
     }
 
     // 验证内容
     if (!content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入资源内容', 'warning')
+      addToast(t('modal.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -127,12 +129,12 @@ export const ResourceModal: FC<ResourceModalProps> = ({
       // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功；
       // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(mode === 'create' ? '资源创建成功' : '资源更新成功', 'success')
+        addToast(mode === 'create' ? t('modal.toast.createSuccess') : t('modal.toast.updateSuccess'), 'success')
       }
       handleClose(true)
     } else {
       // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
-      addToast(outcome.error || (mode === 'create' ? '资源创建失败，请重试' : '资源更新失败，请重试'), 'error')
+      addToast(outcome.error || (mode === 'create' ? t('modal.toast.createFailed') : t('modal.toast.updateFailed')), 'error')
     }
   }
 
@@ -167,12 +169,12 @@ export const ResourceModal: FC<ResourceModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'create' ? '创建新资源' : '编辑资源'}
+        title={mode === 'create' ? t('modal.titleCreate') : t('modal.titleEdit')}
         size="xl"
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-              取消
+              {t('modal.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -180,7 +182,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
               onClick={handleSubmit}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              {mode === 'create' ? '创建' : '保存'}
+              {mode === 'create' ? t('modal.create') : t('modal.save')}
             </Button>
           </div>
         }
@@ -190,10 +192,10 @@ export const ResourceModal: FC<ResourceModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Type size={16} className="text-macos-text-secondary" />
-              资源名称 *
+              {t('modal.name')}
             </label>
             <Input
-              placeholder="例如：节点命名规范"
+              placeholder={t('modal.namePlaceholder')}
               value={name}
               onChange={(e) => {
                 setName(e.target.value)
@@ -204,7 +206,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
               invalid={invalidFields.has('name')}
             />
             {mode === 'edit' && (
-              <p className="mt-1 text-xs text-macos-text-tertiary">编辑模式下资源名称不可修改</p>
+              <p className="mt-1 text-xs text-macos-text-tertiary">{t('modal.nameImmutable')}</p>
             )}
           </div>
 
@@ -212,7 +214,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
               <BookOpen size={16} className="text-macos-text-secondary" />
-              资源类型
+              {t('modal.type')}
             </label>
             <div className="flex items-center gap-2">
               {resourceTypeOptions.map((type) => {
@@ -237,7 +239,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
                       style={{ color: isSelected ? type.color : '#6E6E73' }}
                       strokeWidth={1.5}
                     />
-                    {type.label}
+                    {t(type.label)}
                   </button>
                 )
               })}
@@ -248,10 +250,10 @@ export const ResourceModal: FC<ResourceModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} className="text-macos-text-secondary" />
-              资源描述
+              {t('modal.description')}
             </label>
             <Textarea
-              placeholder="简要描述这个资源的用途..."
+              placeholder={t('modal.descriptionPlaceholder')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
@@ -263,7 +265,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
             <div className="flex items-center justify-between mb-1.5">
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
                 <FileText size={16} className="text-macos-text-secondary" />
-                资源内容 *
+                {t('modal.content')}
               </label>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -277,7 +279,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('modal.edit')}
                 </button>
                 <button
                   type="button"
@@ -289,7 +291,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('modal.preview')}
                 </button>
               </div>
             </div>
@@ -297,7 +299,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
             {/* 编辑模式 */}
             {viewMode === 'edit' && (
               <MarkdownEditor
-                placeholder="在此输入资源文件的详细内容，支持 Markdown 格式...&#10;&#10;提示：输入@和%可引用其他业务内容"
+                placeholder={t('modal.contentPlaceholder')}
                 value={content}
                 onChange={(e) => {
                   setContent(e.target.value)
@@ -321,7 +323,7 @@ export const ResourceModal: FC<ResourceModalProps> = ({
                   <MarkdownRenderer content={content} />
                 ) : (
                   <p className="text-sm text-macos-text-tertiary text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('modal.emptyContent')}
                   </p>
                 )}
               </div>
@@ -333,10 +335,10 @@ export const ResourceModal: FC<ResourceModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('modal.exitTitle')}
+        message={t('modal.exitMessage')}
+        confirmText={t('modal.exitConfirm')}
+        cancelText={t('modal.keepEditing')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />

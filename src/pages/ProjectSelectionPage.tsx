@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { FolderOpen, FolderPlus, Trash2 } from 'lucide-react'
 import { useProjectStore } from '../stores/projectStore'
@@ -11,6 +12,7 @@ interface ProjectCardProps {
 }
 
 const ProjectCard: FC<ProjectCardProps> = ({ project, onSelect, onRemove }) => {
+  const { t } = useTranslation('project')
   // 显示完整的项目路径
   const pathPreview = project.path || ''
 
@@ -51,7 +53,7 @@ const ProjectCard: FC<ProjectCardProps> = ({ project, onSelect, onRemove }) => {
             <button
               onClick={onRemove}
               className="p-1.5 rounded-md hover:bg-red-50 text-macos-text-secondary hover:text-macos-error opacity-0 group-hover:opacity-100 transition-opacity"
-              title="从列表移除"
+              title={t('selection.remove')}
             >
               <Trash2 size={14} />
             </button>
@@ -62,7 +64,7 @@ const ProjectCard: FC<ProjectCardProps> = ({ project, onSelect, onRemove }) => {
       {/* 内容预览区 - 浅灰色背景 */}
       <div className="mx-4 mb-4 mt-0 p-4 rounded-lg bg-gray-50">
         <p className="text-xs text-gray-500 leading-relaxed line-clamp-2">
-          {pathPreview || '暂无路径'}
+          {pathPreview || t('selection.noPath')}
         </p>
       </div>
     </motion.button>
@@ -70,6 +72,7 @@ const ProjectCard: FC<ProjectCardProps> = ({ project, onSelect, onRemove }) => {
 }
 
 export const ProjectSelectionPage: FC = () => {
+  const { t } = useTranslation('project')
   const {
     recentProjects,
     isLoading,
@@ -207,13 +210,13 @@ export const ProjectSelectionPage: FC = () => {
         }}
       >
         <FolderPlus size={20} />
-        <span>打开文件夹</span>
+        <span>{t('selection.openFolder')}</span>
       </motion.button>
 
       {/* 最近项目列表 */}
       {recentProjects.length > 0 ? (
         <div className="w-full max-w-2xl no-drag">
-          <h2 className="text-sm font-medium text-macos-text-secondary mb-3 px-1">最近打开的项目</h2>
+          <h2 className="text-sm font-medium text-macos-text-secondary mb-3 px-1">{t('selection.recent')}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {recentProjects.map((project) => (
               <ProjectCard

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { FC } from 'react'
 import { FileSearch, Save, RefreshCw } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
@@ -28,6 +29,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
   onSave,
   onRefresh,
 }) => {
+  const { t } = useTranslation('knowledge')
   // 刷新后的内容状态：null 表示未刷新，使用默认逻辑
   const [refreshedContent, setRefreshedContent] = useState<string | null>(null)
   // 刷新中的加载状态
@@ -65,7 +67,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
       footer={
         <div className="flex justify-between">
           <Button variant="ghost" size="sm" onClick={handleClose}>
-            关闭
+            {t('globalIndex.close')}
           </Button>
           <div className="flex items-center gap-2">
             <Button
@@ -76,7 +78,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <RefreshCw size={14} className={`mr-1.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              {isRefreshing ? '刷新中...' : '刷新'}
+              {isRefreshing ? t('globalIndex.refreshing') : t('globalIndex.refresh')}
             </Button>
             <Button
               variant="outline"
@@ -85,7 +87,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
               <Save size={14} className="mr-1.5" />
-              保存
+              {t('globalIndex.save')}
             </Button>
           </div>
         </div>
@@ -103,7 +105,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
 
         {/* 全局索引信息 */}
         <div className="flex-1 min-w-0">
-          <h2 className="text-xl font-semibold text-macos-text mb-1">全局索引</h2>
+          <h2 className="text-xl font-semibold text-macos-text mb-1">{t('globalIndex.title')}</h2>
           <div className="flex items-center gap-3">
             <span
               className="inline-flex items-center px-2.5 py-1 rounded-lg text-sm font-medium"
@@ -112,7 +114,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
               INDEX.md
             </span>
             <span className="text-sm text-macos-text-tertiary">
-              知识库全局索引
+              {t('globalIndex.description')}
             </span>
           </div>
         </div>
@@ -132,7 +134,7 @@ export const GlobalIndexModal: FC<GlobalIndexModalProps> = ({
               <FileSearch size={32} className="text-gray-400" />
             </div>
             <p className="text-sm text-macos-text-tertiary">
-              当前知识库中没有文档
+              {t('globalIndex.empty')}
             </p>
           </div>
         )}

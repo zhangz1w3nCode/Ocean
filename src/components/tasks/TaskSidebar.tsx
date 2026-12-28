@@ -1,13 +1,15 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Library } from 'lucide-react'
 import { useAppStore, type TaskSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: TaskSubPage; label: string; icon: typeof Library }[] = [
-  { id: 'library', label: '任务库', icon: Library },
+  { id: 'library', label: 'nav.library', icon: Library },
 ]
 
 export const TaskSidebar: FC = () => {
+  const { t } = useTranslation('tasks')
   const { taskSubPage, setTaskSubPage } = useAppStore()
 
   return (
@@ -35,7 +37,7 @@ export const TaskSidebar: FC = () => {
               )}
               {isActive && <div className="w-1" />}
               <Icon size={20} strokeWidth={1.5} />
-              <span className="flex-1 text-left">{item.label}</span>
+              <span className="flex-1 text-left">{t(item.label)}</span>
             </motion.button>
           </div>
         )

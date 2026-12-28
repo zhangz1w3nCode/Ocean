@@ -1,0 +1,193 @@
+{
+  "nav": {
+    "nodes": "Nodes",
+    "design": "Design",
+    "instances": "Instances",
+    "settings": "Settings"
+  },
+  "page": {
+    "create": "New Workflow",
+    "deleteTitle": "Delete Workflow",
+    "deleteMessage": "Delete the workflow \"{{name}}\"? This cannot be undone.",
+    "deleteSuccess": "Workflow deleted",
+    "deleteFailed": "Failed to delete workflow. Please try again.",
+    "managedDeleteBlocked": "Deleting is unavailable while Review management is enabled"
+  },
+  "card": {
+    "history": "Version history",
+    "noDescription": "No description"
+  },
+  "detail": {
+    "close": "Close",
+    "edit": "Edit",
+    "updatedAt": "Updated {{date}}",
+    "description": "Description",
+    "content": "Workflow content",
+    "loading": "Loading...",
+    "emptyContent": "No workflow content",
+    "loadError": "Couldn't load the workflow content. The file may not exist."
+  },
+  "legacy": {
+    "prefix": "Found {{count}} legacy single-file workflows (.ocean/workflows/*.md)",
+    "files": "{{files}} are no longer shown in the list. Run this in a terminal to",
+    "suffix": "migrate them to the folder structure (original md content is preserved).",
+    "closeAria": "Dismiss"
+  },
+  "instanceFlow": {
+    "noProgress": "No progress data",
+    "noArtifacts": "No artifacts"
+  },
+  "create": {
+    "titleSelect": "New Workflow",
+    "titleCreate": "New Workflow",
+    "cancel": "Cancel",
+    "create": "Create",
+    "modes": {
+      "manual": "Manual",
+      "import": "Import"
+    },
+    "name": "Workflow name *",
+    "namePlaceholder": "e.g. Order processing",
+    "description": "Description (optional)",
+    "descriptionPlaceholder": "Briefly describe what this workflow is for...",
+    "importTitle": "Confirm Import",
+    "importing": "Importing...",
+    "confirmImport": "Overwrite and import",
+    "exitConfirm": {
+      "title": "Discard changes?",
+      "message": "You have unsaved changes. Leave anyway?",
+      "confirm": "Discard",
+      "cancel": "Keep editing"
+    },
+    "importSummary": "Import workflow \"{{name}}\" ({{global}} global nodes, {{local}} local nodes)",
+    "overwriteWarning": "A workflow with the same name already exists in the target project; its design file will be overwritten",
+    "conflictNodes": "{{count}} global nodes with the same name will also be overwritten, affecting other workflows that reference them",
+    "toast": {
+      "nameRequired": "Enter a workflow name",
+      "nameExists": "A workflow with this name already exists",
+      "importDesktopOnly": "Import is only available in the desktop app",
+      "noProject": "No project selected, cannot import",
+      "importNotReady": "Import module not ready. Rebuild the desktop app.",
+      "pickFailed": "Failed to pick the import file",
+      "importFailed": "Import failed: {{error}}",
+      "importSuccess": "Imported"
+    }
+  },
+  "editor": {
+    "noIdExport": "No workflow ID; cannot export",
+    "notFoundExport": "Workflow not found; cannot export",
+    "exportDesktopOnly": "Export is only available in the desktop app",
+    "noProject": "No project selected; cannot export",
+    "exportNotReady": "Export module not ready. Rebuild the desktop app.",
+    "saveBeforeExport": "You have unsaved changes. Save before exporting.",
+    "pickExportFailed": "Failed to choose the export path",
+    "exportFailed": "Export failed: {{error}}",
+    "exportSuccess": "Exported",
+    "noIdSave": "No workflow ID; cannot save",
+    "saving": "Saving...",
+    "saveSuccess": "Saved",
+    "saveFailed": "Failed to save. Please try again.",
+    "skippedBinary": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}",
+    "exitConfirm": {
+      "title": "Discard changes?",
+      "message": "You have unsaved changes. Leave anyway?",
+      "confirm": "Discard",
+      "cancel": "Keep editing"
+    }
+  },
+  "settings": {
+    "title": "Workflow Settings",
+    "storagePath": "Workflow storage",
+    "storagePathDesc": "Workflow definitions and instances are stored under .ocean/workflows/",
+    "instanceRetention": "Instance retention",
+    "instanceRetentionDesc": "Instances produced by agents using a workflow are stored under that workflow's instance/ directory and shown on the Instances tab",
+    "nodePath": "Node storage",
+    "nodePathDesc": "Node definitions are stored under .ocean/nodes/ and shared across asset sources",
+    "reviewProduct": "LLM-reviewed artifacts",
+    "reviewDesc": "When enabled, artifacts submitted via ocean workflow complete are checked by the selected LLM against the prompt: if review fails or the LLM is unavailable, artifacts are not written and status does not advance, and you are asked to resubmit; when the LLM is unavailable the error explains why (fix and retry, or turn this off).",
+    "provider": "Provider",
+    "selectProvider": "Select a provider",
+    "noProvider": "No providers available",
+    "model": "Model",
+    "selectModel": "Select a model",
+    "noModel": "This provider has no models",
+    "reviewPrompt": "Review prompt",
+    "resetDefault": "Reset to default",
+    "reviewPromptHint": "Use {{node_task}} for the node task and {{artifact}} for the artifact. Describe only the criteria (was the task followed, is the output a placeholder); the LLM output format is enforced by the system and hidden from users, so you don't need to maintain it in the prompt",
+    "temperature": "Temperature",
+    "maxTokens": "Max output tokens",
+    "timeout": "Review timeout (ms)",
+    "saving": "Saving...",
+    "save": "Save",
+    "toast": {
+      "noProvider": "Configure a model provider in Settings → LLM first",
+      "saveReviewFailed": "Failed to save the LLM review settings",
+      "saveReviewSuccess": "LLM review settings saved"
+    }
+  },
+  "instances": {
+    "filter": {
+      "allWorkflows": "All workflows",
+      "allStatus": "All statuses",
+      "search": "Search"
+    },
+    "table": {
+      "instanceId": "Instance ID",
+      "workflow": "Workflow",
+      "input": "Input",
+      "status": "Status",
+      "createdAt": "Created",
+      "node": "Node",
+      "type": "Type",
+      "executionId": "Execution ID",
+      "executedAt": "Started",
+      "completedAt": "Completed",
+      "duration": "Duration",
+      "artifacts": "Artifacts"
+    },
+    "empty": {
+      "title": "No workflow instances",
+      "hint": "Instances appear here after an agent runs a workflow"
+    },
+    "types": {
+      "start": "Start",
+      "end": "End",
+      "business": "Business",
+      "decision": "Decision",
+      "process": "Process",
+      "local": "Local"
+    },
+    "view": "View",
+    "live": {
+      "on": "Live refresh on",
+      "off": "Live refresh"
+    },
+    "loading": "Loading...",
+    "detail": {
+      "basic": "Overview",
+      "status": "Status",
+      "workflow": "Workflow",
+      "instanceId": "Instance ID",
+      "created": "Created",
+      "steps": "Steps",
+      "loop": "Loops",
+      "retry": "Retries",
+      "artifacts": "Artifacts",
+      "progress": "Progress",
+      "userInput": "User input",
+      "noUserInput": "No user input",
+      "searchArtifacts": "Search artifacts",
+      "timeline": "Timeline",
+      "context": "Context",
+      "noContext": "No context",
+      "viewNodeChanges": "View node changes",
+      "noArtifacts": "No artifacts found",
+      "diffTitle": "Artifact diff - {{name}}",
+      "loadFailed": "Couldn't load details",
+      "follow": "Follow mode"
+    },
+    "pagination": {
+      "home": "First"
+    }
+  }
+}

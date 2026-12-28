@@ -25,6 +25,7 @@
  */
 
 import { useState, useCallback, useMemo, useEffect } from 'react'
+import i18n from '../i18n'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useProjectStore } from '../stores/projectStore'
 import { useToastStore } from '../stores/toastStore'
@@ -161,9 +162,9 @@ export function useAgenticExecutor<TInput = string>(
     onComplete,
     onError,
     onStepAdd,
-    successMessage = '执行完成',
-    errorMessage = '执行失败',
-    logTitle = '执行日志',
+    successMessage = i18n.t('agentic:executor.successMessage'),
+    errorMessage = i18n.t('agentic:executor.errorMessage'),
+    logTitle = i18n.t('agentic:executor.logTitle'),
     logMaxHeight = 500,
     autoToast = true,
     autoClearSteps = true,
@@ -225,22 +226,22 @@ export function useAgenticExecutor<TInput = string>(
   // ===== 校验是否可执行 =====
   const { canExecute, cannotExecuteReason } = useMemo(() => {
     if (!agenticConfig.enabled) {
-      return { canExecute: false, cannotExecuteReason: 'Agentic 模式未启用' }
+      return { canExecute: false, cannotExecuteReason: i18n.t('agentic:executor.reasons.disabled') }
     }
     if (!hasLLMConfig) {
-      return { canExecute: false, cannotExecuteReason: '未配置 LLM 提供商' }
+      return { canExecute: false, cannotExecuteReason: i18n.t('agentic:executor.reasons.noProviderConfigured') }
     }
     if (!selectedProvider) {
-      return { canExecute: false, cannotExecuteReason: '未选择 LLM 提供商' }
+      return { canExecute: false, cannotExecuteReason: i18n.t('agentic:executor.reasons.noProvider') }
     }
     if (!selectedModel) {
-      return { canExecute: false, cannotExecuteReason: '未选择模型' }
+      return { canExecute: false, cannotExecuteReason: i18n.t('agentic:executor.reasons.noModel') }
     }
     if (!projectPath) {
-      return { canExecute: false, cannotExecuteReason: '未选择项目' }
+      return { canExecute: false, cannotExecuteReason: i18n.t('agentic:executor.reasons.noProject') }
     }
     if (enabledTools.length === 0) {
-      return { canExecute: false, cannotExecuteReason: '未启用任何工具' }
+      return { canExecute: false, cannotExecuteReason: i18n.t('agentic:executor.reasons.noTools') }
     }
     return { canExecute: true, cannotExecuteReason: null }
   }, [agenticConfig.enabled, hasLLMConfig, selectedProvider, selectedModel, projectPath, enabledTools])
@@ -281,7 +282,7 @@ export function useAgenticExecutor<TInput = string>(
   const execute = useCallback(async (input: TInput): Promise<AgentLoopExecuteResult | null> => {
     // 前置校验
     if (!canExecute) {
-      const reason = cannotExecuteReason || '无法执行'
+      const reason = cannotExecuteReason || i18n.t('agentic:executor.cannotExecute')
       addToast(reason, 'warning')
       throw new Error(reason)
     }
@@ -367,15 +368,15 @@ export function useAgenticExecutor<TInput = string>(
   // ===== 状态指示器组件 =====
   const AgenticStatus: React.FC = useCallback(() => {
     if (!agenticConfig.enabled) {
-      return <span className="text-gray-400">Agentic 未启用</span>
+      return <span className="text-gray-400">{i18n.t('agentic:executor.status.disabled')}</span>
     }
     if (isRunning) {
-      return <span className="text-blue-500">执行中...</span>
+      return <span className="text-blue-500">{i18n.t('agentic:executor.status.running')}</span>
     }
     if (steps.length > 0) {
-      return <span className="text-green-500">已完成 {steps.length} 步</span>
+      return <span className="text-green-500">{i18n.t('agentic:executor.status.done', { count: steps.length })}</span>
     }
-    return <span className="text-gray-500">就绪</span>
+    return <span className="text-gray-500">{i18n.t('agentic:executor.status.ready')}</span>
   }, [agenticConfig.enabled, isRunning, steps.length])
 
   return {

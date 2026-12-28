@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
+import i18n from '../i18n'
 
 // 历史记录项
 interface HistoryItem {
@@ -85,7 +86,7 @@ const initialState = {
   selectedEdgeId: null,
   selectedNodeIds: [] as string[],
   selectedEdgeIds: [] as string[],
-  workflowName: '未命名工作流',
+  workflowName: i18n.t('flow:editor.unnamedWorkflow'),
   workflowId: null,
   connectingNodeId: null as string | null,
   hoveredNodeId: null as string | null,
@@ -252,13 +253,13 @@ export const useFlowEditorStore = create<FlowEditorState>((set, get) => ({
         id: 'start-1',
         type: 'start',
         position: { x: 200, y: 250 },
-        data: { label: '开始' },
+        data: { label: i18n.t('flow:canvas.nodeType.start') },
       },
       {
         id: 'end-1',
         type: 'end',
         position: { x: 500, y: 250 },
-        data: { label: '结束' },
+        data: { label: i18n.t('flow:canvas.nodeType.end') },
       },
     ]
     // 默认给一条 开始→结束 的边：新建会话直接保存即可通过校验（不需要先手动连线才有合法图）

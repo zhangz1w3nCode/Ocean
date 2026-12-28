@@ -19,6 +19,31 @@
     "edit": "Edit",
     "preview": "Preview",
     "resetToDefault": "Reset to defaults",
-    "add": "Add"
+    "add": "Add",
+    "create": "Create",
+    "close": "Close",
+    "confirm": "Confirm",
+    "back": "Back",
+    "search": "Search",
+    "refresh": "Refresh",
+    "copy": "Copy",
+    "clear": "Clear",
+    "retry": "Retry",
+    "rename": "Rename",
+    "duplicate": "Duplicate"
+  },
+  "state": {
+    "loading": "Loading...",
+    "saving": "Saving...",
+    "noContent": "No content",
+    "noResults": "No results",
+    "unknownError": "Unknown error",
+    "none": "None",
+    "notSet": "Not set"
+  },
+  "confirm": {
+    "deleteTitle": "Delete",
+    "delete": "Delete",
+    "cancel": "Cancel"
   }
 }

@@ -1,0 +1,57 @@
+{
+  "page": {
+    "create": "New Resource",
+    "deleteTitle": "Delete Resource",
+    "deleteMessage": "Delete this resource file? This cannot be undone.",
+    "deleteSuccess": "Resource deleted",
+    "deleteFailed": "Failed to delete resource. Please try again.",
+    "managedDeleteBlocked": "Deleting is unavailable while Review management is enabled"
+  },
+  "types": {
+    "rule": "Rules",
+    "reference": "References",
+    "tool": "Tool guide"
+  },
+  "modal": {
+    "titleCreate": "New Resource",
+    "titleEdit": "Edit Resource",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "name": "Resource name *",
+    "namePlaceholder": "e.g. Node naming conventions",
+    "nameImmutable": "The resource name can't be changed while editing",
+    "type": "Type",
+    "description": "Description",
+    "descriptionPlaceholder": "Briefly describe what this resource is for...",
+    "content": "Resource content *",
+    "edit": "Edit",
+    "preview": "Preview",
+    "contentPlaceholder": "Enter the resource content. Markdown is supported...\n\nTip: type @ and % to reference other assets",
+    "emptyContent": "No content yet. Switch to edit mode to add some.",
+    "exitTitle": "Discard changes?",
+    "exitMessage": "You have unsaved changes. Leave anyway?",
+    "exitConfirm": "Discard",
+    "keepEditing": "Keep editing",
+    "toast": {
+      "nameRequired": "Enter a resource name",
+      "nameExists": "A resource with this name already exists",
+      "contentRequired": "Enter resource content",
+      "createSuccess": "Resource created",
+      "updateSuccess": "Resource updated",
+      "createFailed": "Failed to create resource. Please try again.",
+      "updateFailed": "Failed to update resource. Please try again."
+    }
+  },
+  "detail": {
+    "close": "Close",
+    "edit": "Edit",
+    "description": "Description",
+    "content": "Resource content",
+    "emptyContent": "No content"
+  },
+  "card": {
+    "history": "Version history",
+    "noContent": "No content"
+  }
+}

@@ -1,6 +1,7 @@
 import type { FC } from 'react'
 import { useState, useEffect } from 'react'
 import { Wand2, Loader2, Eye, Edit3, RotateCcw, GitCompare } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Modal, Textarea, Button, MarkdownRenderer, ContentDiffModal } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
 import { optimizeContentWithLLM } from '../../services/llmService'
@@ -60,7 +61,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
   onClose,
   currentContent,
   onConfirm,
-  title = '优化内容',
+  title,
   templateType = 'skill-optimize',
   promptTemplate: providedPromptTemplate,
   placeholders: _placeholders = {
@@ -68,6 +69,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
     optimizeTarget: '{{optimizeTarget}}'
   }
 }) => {
+  const { t } = useTranslation('ui')
   const { addToast } = useToastStore()
 
   // 优化目标输入
@@ -99,32 +101,32 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
   const handleOptimize = async () => {
     // 验证优化目标
     if (!optimizeTarget.trim()) {
-      addToast('请输入优化目标', 'warning')
+      addToast(t('optimize.toast.missingTarget'), 'warning')
       return
     }
 
     // 获取默认 LLM 提供商
     const defaultProvider = await getDefaultLLMProvider()
     if (!defaultProvider) {
-      addToast('请先在设置中配置并启用 LLM 提供商', 'warning')
+      addToast(t('optimize.toast.noProvider'), 'warning')
       return
     }
 
     // 校验 Base URL
     if (!defaultProvider.baseUrl) {
-      addToast('请先配置 Base URL', 'warning')
+      addToast(t('optimize.toast.missingBaseUrl'), 'warning')
       return
     }
 
     // 校验 API Key
     if (!defaultProvider.apiKey) {
-      addToast('请先配置 API Key', 'warning')
+      addToast(t('optimize.toast.missingApiKey'), 'warning')
       return
     }
 
     // 校验模型
     if (!defaultProvider.defaultModel) {
-      addToast('请先配置默认模型', 'warning')
+      addToast(t('optimize.toast.missingModel'), 'warning')
       return
     }
 
@@ -147,16 +149,16 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
       )
 
       if (!result.success || !result.content) {
-        addToast(result.error || 'LLM 调用失败', 'error')
+        addToast(result.error || t('optimize.toast.callFailed'), 'error')
         setIsOptimizing(false)
         return
       }
 
       // 设置优化结果
       setOptimizedContent(result.content)
-      addToast('优化完成', 'success')
+      addToast(t('optimize.toast.done'), 'success')
     } catch (error) {
-      addToast('优化失败: ' + (error instanceof Error ? error.message : '未知错误'), 'error')
+      addToast(t('optimize.toast.failed', { error: error instanceof Error ? error.message : t('common:state.unknownError') }), 'error')
     } finally {
       setIsOptimizing(false)
     }
@@ -165,7 +167,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
   // 确认使用优化结果
   const handleConfirm = () => {
     if (!optimizedContent.trim()) {
-      addToast('暂无优化结果', 'warning')
+      addToast(t('optimize.toast.noResult'), 'warning')
       return
     }
     onConfirm(optimizedContent)
@@ -176,7 +178,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={title}
+      title={title ?? t('optimize.defaultTitle')}
       size="xl"
       footer={
         <div className="flex justify-between gap-3">
@@ -191,7 +193,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
                   className="text-gray-600 hover:text-gray-800"
                 >
                   <GitCompare size={14} className="mr-1.5" />
-                  对比
+                  {t('optimize.button.compare')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -201,14 +203,14 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
                   className="text-gray-600 hover:text-gray-800"
                 >
                   <RotateCcw size={14} className="mr-1.5" />
-                  清除结果
+                  {t('optimize.button.clearResult')}
                 </Button>
               </>
             )}
           </div>
           <div className="flex gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              取消
+              {t('optimize.button.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -220,12 +222,12 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
               {isOptimizing ? (
                 <>
                   <Loader2 size={14} className="mr-1.5 animate-spin" />
-                  优化中...
+                  {t('optimize.button.optimizing')}
                 </>
               ) : (
                 <>
                   <Wand2 size={14} className="mr-1.5" />
-                  优化
+                  {t('optimize.button.optimize')}
                 </>
               )}
             </Button>
@@ -236,7 +238,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
               disabled={!optimizedContent.trim()}
               className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 rounded-lg px-4 py-2 text-sm"
             >
-              确认使用
+              {t('optimize.button.useResult')}
             </Button>
           </div>
         </div>
@@ -246,7 +248,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
         {/* 优化目标输入 */}
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1.5">
-            优化目标
+            {t('optimize.targetLabel')}
           </label>
           <Textarea
             placeholder=""
@@ -262,7 +264,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-sm font-medium text-gray-700">
-                优化结果
+                {t('optimize.resultLabel')}
               </label>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -276,7 +278,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('common:actions.preview')}
                 </button>
                 <button
                   type="button"
@@ -288,7 +290,7 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('common:actions.edit')}
                 </button>
               </div>
             </div>
@@ -319,8 +321,8 @@ export const OptimizeModal: FC<OptimizeModalProps> = ({
         onClose={() => setShowDiffModal(false)}
         oldContent={currentContent}
         newContent={optimizedContent}
-        oldTitle="原始内容"
-        newTitle="优化后内容"
+        oldTitle={t('optimize.oldTitle')}
+        newTitle={t('optimize.newTitle')}
       />
     </Modal>
   )

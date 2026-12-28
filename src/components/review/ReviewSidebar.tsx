@@ -1,14 +1,16 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { ShieldCheck, Settings } from 'lucide-react'
 import { useAppStore, type ReviewSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: ReviewSubPage; label: string; icon: typeof ShieldCheck }[] = [
-  { id: 'manage', label: '审核管理', icon: ShieldCheck },
-  { id: 'settings', label: '设置', icon: Settings },
+  { id: 'manage', label: 'nav.manage', icon: ShieldCheck },
+  { id: 'settings', label: 'nav.settings', icon: Settings },
 ]
 
 export const ReviewSidebar: FC = () => {
+  const { t } = useTranslation('review')
   const { reviewSubPage, setReviewSubPage } = useAppStore()
 
   return (
@@ -36,7 +38,7 @@ export const ReviewSidebar: FC = () => {
               )}
               {isActive && <div className="w-1" />}
               <Icon size={20} strokeWidth={1.5} />
-              <span className="flex-1 text-left">{item.label}</span>
+              <span className="flex-1 text-left">{t(item.label)}</span>
             </motion.button>
           </div>
         )

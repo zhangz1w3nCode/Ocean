@@ -1,18 +1,22 @@
 // 审核页的纯函数：类型筛选、状态筛选、搜索、时间展示。
 // 不依赖 React / store，便于单测；store 与页面只做数据装配。
 import type { AssetKind, ReviewCommitEntry, ReviewEntry } from '../types'
+import i18n from '../i18n'
 
 export type ReviewTypeFilter = 'all' | AssetKind
 export type ReviewStatusFilter = 'pending' | 'rejected' | 'approved'
 
 export const REVIEW_KIND_LABELS: Record<AssetKind, string> = {
-  nodes: '节点',
-  resources: '资源',
-  agents: '智能体',
-  knowledges: '知识',
-  skills: '技能',
-  workflows: '工作流',
+  nodes: 'review.kinds.nodes',
+  resources: 'review.kinds.resources',
+  agents: 'review.kinds.agents',
+  knowledges: 'review.kinds.knowledges',
+  skills: 'review.kinds.skills',
+  workflows: 'review.kinds.workflows',
 }
+
+/** 审核资产类型显示名（按当前界面语言解析）。 */
+export const reviewKindLabel = (kind: AssetKind): string => i18n.t(`review:kinds.${kind}`)
 
 /** 关键字匹配：任意字段包含即命中，大小写不敏感，空查询恒为 true */
 export function matchesQuery(query: string, ...fields: Array<string | null | undefined>): boolean {
@@ -40,7 +44,7 @@ export function filterReviewEntries(
   const query = opts.query || ''
   return entries
     .filter((e) => matchType(e.kind, type))
-    .filter((e) => matchesQuery(query, e.name, e.reviewReason, REVIEW_KIND_LABELS[e.kind]))
+    .filter((e) => matchesQuery(query, e.name, e.reviewReason, reviewKindLabel(e.kind)))
     .sort(byTimestampAsc)
 }
 
@@ -53,7 +57,7 @@ export function filterApprovedCommits(
   const query = opts.query || ''
   return commits
     .filter((c) => matchType(c.kind, type))
-    .filter((c) => matchesQuery(query, c.name, c.message, c.hash, REVIEW_KIND_LABELS[c.kind]))
+    .filter((c) => matchesQuery(query, c.name, c.message, c.hash, reviewKindLabel(c.kind)))
     .sort(byDateDesc)
 }
 
@@ -64,14 +68,14 @@ export function formatRelativeTime(input: string | number, now: number = Date.no
   const ts = typeof input === 'number' ? input : Date.parse(input)
   if (!Number.isFinite(ts)) return '-'
   const diff = now - ts
-  if (diff < 0) return '刚刚'
+  if (diff < 0) return i18n.t('review:time.justNow')
   const minute = 60 * 1000
   const hour = 60 * minute
   const day = 24 * hour
-  if (diff < minute) return '刚刚'
-  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`
-  if (diff < day) return `${Math.floor(diff / hour)} 小时前`
-  if (diff < 30 * day) return `${Math.floor(diff / day)} 天前`
+  if (diff < minute) return i18n.t('review:time.justNow')
+  if (diff < hour) return i18n.t('review:time.minutes', { count: Math.floor(diff / minute) })
+  if (diff < day) return i18n.t('review:time.hours', { count: Math.floor(diff / hour) })
+  if (diff < 30 * day) return i18n.t('review:time.days', { count: Math.floor(diff / day) })
   const d = new Date(ts)
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
 }

@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Plus, Search, Layers } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { NodeCard, NodeModal, NodeDetailModal } from '../components/node'
@@ -11,6 +12,7 @@ import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
+  const { t } = useTranslation('nodes')
   const { nodeDefinitions, isLoaded, addNodeDefinition, updateNodeDefinition, deleteNodeDefinition, loadNodeDefinitions } = useNodeStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -104,7 +106,7 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const handleDeleteClick = (nodeId: string) => {
     // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
     if (useReviewStore.getState().status.managed) {
-      addToast('审核托管中暂不支持删除', 'warning')
+      addToast(t('page.managedDeleteBlocked'), 'warning')
       return
     }
     setDeletingNodeId(nodeId)
@@ -116,9 +118,9 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     if (deletingNodeId) {
       const success = await deleteNodeDefinition(deletingNodeId)
       if (success) {
-        addToast('节点删除成功', 'success')
+        addToast(t('page.deleteSuccess'), 'success')
       } else {
-        addToast('节点删除失败，请重试', 'error')
+        addToast(t('page.deleteFailed'), 'error')
       }
     }
     setDeleteConfirmOpen(false)
@@ -171,7 +173,7 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
           >
             <Plus size={16} className="flex-shrink-0" />
             <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-              新建节点
+              {t('page.create')}
             </span>
           </Button>
         </div>
@@ -217,10 +219,10 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message="确定要删除这个节点吗？此操作不可恢复。"
-        confirmText="删除"
-        cancelText="取消"
+        title={t('page.deleteTitle')}
+        message={t('page.deleteMessage')}
+        confirmText={t('common:confirm.delete')}
+        cancelText={t('common:confirm.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />

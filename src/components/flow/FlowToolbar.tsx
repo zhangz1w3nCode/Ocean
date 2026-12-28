@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Trash2,
   Undo2,
@@ -32,6 +33,7 @@ interface FlowToolbarProps {
 }
 
 export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, exporting, onClose, workflowId, newSession = false }) => {
+  const { t } = useTranslation('flow')
   const {
     workflowName,
     selectedNodeId,
@@ -107,7 +109,7 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
       link.click()
       URL.revokeObjectURL(url)
     } catch (error) {
-      console.error('导出失败:', error)
+      console.error('Export failed:', error)
     }
   }
 
@@ -119,10 +121,10 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
   const isWorkflowSaved = !newSession && canApplyWorkflow(workflow)
 
   const applyTitle = isWorkflowSaved
-    ? '应用当前工作流到其他模块'
+    ? t('toolbar.applyHint')
     : newSession
-      ? '尚未提交并通过审核，暂时不能应用'
-      : '该工作流还没有已通过版本，暂时不能应用'
+      ? t('toolbar.notApproved')
+      : t('toolbar.noApproved')
 
   const handleApplyClick = () => {
     // 禁用态走 disabled，不会触发这里；兜底不做任何动作
@@ -138,7 +140,7 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
         <button
           onClick={onBack}
           className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"
-          title="返回"
+          title={t('toolbar.back')}
         >
           <ArrowLeft size={20} />
         </button>
@@ -147,18 +149,18 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
 
         <div>
           <h1 className="text-sm font-semibold text-gray-800">{workflowName}</h1>
-          <p className="text-xs text-gray-500">编辑中</p>
+          <p className="text-xs text-gray-500">{t('toolbar.editing')}</p>
         </div>
       </div>
 
       {/* 中间：工具按钮 */}
       <div className="flex items-center gap-1">
-        <ToolbarButton icon={<MousePointer2 size={18} />} title="选择" active />
+        <ToolbarButton icon={<MousePointer2 size={18} />} title={t('toolbar.select')} active />
         <ToolbarDivider />
 
         <ToolbarButton
           icon={<Trash2 size={18} />}
-          title="删除"
+          title={t('toolbar.delete')}
           onClick={handleDelete}
           disabled={!hasSelection}
         />
@@ -166,13 +168,13 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
 
         <ToolbarButton
           icon={<Undo2 size={18} />}
-          title="撤销 (Ctrl+Z)"
+          title={t('toolbar.undo')}
           onClick={undo}
           disabled={!canUndo()}
         />
         <ToolbarButton
           icon={<Redo2 size={18} />}
-          title="重做 (Ctrl+Y)"
+          title={t('toolbar.redo')}
           onClick={redo}
           disabled={!canRedo()}
         />
@@ -180,7 +182,7 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
 
         <ToolbarButton
           icon={<LayoutGrid size={18} />}
-          title="自动布局"
+          title={t('toolbar.autoLayout')}
           onClick={handleAutoLayout}
         />
       </div>
@@ -191,14 +193,14 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
           onClick={onExport}
           disabled={!isWorkflowSaved || exporting}
           data-export-button
-          title={isWorkflowSaved ? '导出工作流（含设计文件与引用节点）' : '请先保存工作流后再导出'}
+          title={isWorkflowSaved ? t('toolbar.exportHint') : t('toolbar.exportUnsavedHint')}
           className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border rounded-lg transition-colors
                      ${isWorkflowSaved && !exporting
                        ? 'text-gray-700 bg-white border-gray-200 hover:bg-gray-50'
                        : 'text-gray-400 bg-gray-50 border-gray-200 cursor-not-allowed'}`}
         >
           <Download size={16} />
-          {exporting ? '导出中' : '导出'}
+          {exporting ? t('toolbar.exporting') : t('toolbar.export')}
         </button>
 
         <button
@@ -208,7 +210,7 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
                      bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
         >
           <Save size={16} />
-          保存
+          {t('toolbar.save')}
         </button>
 
         <button
@@ -223,14 +225,14 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
           title={applyTitle}
         >
           <Share2 size={16} />
-          应用
+          {t('toolbar.apply')}
         </button>
 
         {onClose && (
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-gray-100 text-macos-text-secondary transition-colors"
-            title="关闭"
+            title={t('toolbar.close')}
           >
             <X size={18} />
           </button>

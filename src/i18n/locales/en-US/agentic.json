@@ -1,0 +1,38 @@
+{
+  "loop": {
+    "started": "Agent started",
+    "task": "Task: {{task}}",
+    "thinking": "LLM thinking",
+    "toolCall": "Calling tool: {{tool}}",
+    "toolResult": "Tool result",
+    "error": "Run error",
+    "completed": "Completed",
+    "failed": "Failed",
+    "stats": "Turns: {{turns}}\nTool calls: {{tools}}\nDuration: {{duration}}ms",
+    "turnStart": "Turn {{n}} started",
+    "turnEnd": "Turn {{n}} ended",
+    "unknownEvent": "Unknown event",
+    "electronOnly": "Agent Loop is only available in the Electron app",
+    "alreadyRunning": "Agent Loop is already running; stop the current task first"
+  },
+  "executor": {
+    "successMessage": "Completed",
+    "errorMessage": "Failed",
+    "logTitle": "Run log",
+    "cannotExecute": "Cannot run",
+    "reasons": {
+      "disabled": "Agentic mode is off",
+      "noProviderConfigured": "No LLM provider configured",
+      "noProvider": "No LLM provider selected",
+      "noModel": "No model selected",
+      "noProject": "No project selected",
+      "noTools": "No tools enabled"
+    },
+    "status": {
+      "disabled": "Agentic off",
+      "running": "Running...",
+      "done": "Done · {{count}} steps",
+      "ready": "Ready"
+    }
+  }
+}

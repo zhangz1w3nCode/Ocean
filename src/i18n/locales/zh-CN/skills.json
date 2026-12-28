@@ -1,0 +1,189 @@
+{
+  "page": {
+    "create": "新建技能",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除这个技能吗？此操作将删除技能目录及其所有资源文件，且不可恢复。",
+    "deleteSuccess": "技能删除成功",
+    "deleteFailed": "技能删除失败，请重试",
+    "emptyTitle": "还没有技能",
+    "emptyHint": "点击上方「新建技能」创建第一个技能",
+    "managedDeleteBlocked": "审核托管中暂不支持删除"
+  },
+  "card": {
+    "history": "历史版本",
+    "noContent": "暂无内容"
+  },
+  "tabs": {
+    "content": "技能内容",
+    "scripts": "脚本",
+    "references": "参考文档",
+    "examples": "示例"
+  },
+  "detail": {
+    "close": "关闭",
+    "edit": "编辑",
+    "updatedAt": "更新于 {{date}}",
+    "description": "技能描述",
+    "content": "技能内容",
+    "emptyContent": "暂无技能内容",
+    "noFiles": "暂无文件"
+  },
+  "resourceTypes": {
+    "scripts": {
+      "label": "脚本文件",
+      "description": "存放 Python、JavaScript 等脚本文件"
+    },
+    "references": {
+      "label": "参考文档",
+      "description": "存放技术文档、API 说明等"
+    },
+    "examples": {
+      "label": "示例文档",
+      "description": "存放使用示例、案例说明等"
+    }
+  },
+  "resourceManager": {
+    "manage": "管理 {{label}}",
+    "close": "关闭",
+    "newFile": "新建文件",
+    "editFile": "编辑文件",
+    "fileName": "文件名",
+    "fileContent": "文件内容",
+    "scriptPlaceholder": "# 脚本内容...",
+    "docPlaceholder": "# 文档内容...",
+    "cancel": "取消",
+    "save": "保存",
+    "emptyTitle": "暂无文件",
+    "emptyHint": "点击下方按钮添加文件",
+    "addFile": "添加文件",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要从草稿中移除文件 \"{{name}}\" 吗？保存技能后生效。",
+    "remove": "移除",
+    "toast": {
+      "nameRequired": "请输入文件名",
+      "contentRequired": "请输入文件内容",
+      "added": "已加入草稿，保存技能后生效",
+      "removed": "已从草稿移除，保存技能后生效"
+    }
+  },
+  "resourceEdit": {
+    "contentPlaceholder": "# 在此输入文件内容...",
+    "titleCreate": "新建文件",
+    "titleEdit": "编辑文件",
+    "cancel": "取消",
+    "create": "创建",
+    "save": "保存",
+    "fileName": "文件名",
+    "fileNameImmutable": "编辑模式下文件名不可修改",
+    "fileContent": "文件内容",
+    "edit": "编辑",
+    "preview": "预览",
+    "emptyContent": "暂无内容，请切换到编辑模式输入内容",
+    "exitTitle": "确认退出",
+    "exitMessage": "当前有未保存的修改，确定要退出吗？",
+    "exitConfirm": "退出",
+    "keepEditing": "继续编辑",
+    "toast": {
+      "nameRequired": "请输入文件名",
+      "contentRequired": "请输入文件内容",
+      "nameExists": "文件名已存在",
+      "saveFailed": "保存失败"
+    }
+  },
+  "resourceDetail": {
+    "resource": "资源",
+    "close": "关闭",
+    "edit": "编辑",
+    "fileSuffix": "文件",
+    "content": "文件内容",
+    "noContent": "暂无内容"
+  },
+  "modal": {
+    "createMode": {
+      "manual": "手动创建",
+      "llm": "LLM创建",
+      "agentic": "Agentic创建"
+    },
+    "createPrompt": "描述你想要创建的技能",
+    "createPlaceholder": "例如：帮我创建一个代码分析技能，可以检查代码质量、发现潜在问题...",
+    "agenticPlaceholder": "例如：帮我创建一个代码分析技能，可以检查代码质量、发现潜在问题...\n\nAgentic 模式会：\n1. 首先查看 .ocean/skills/ 目录下已有的技能文档\n2. 参考已有文档的格式和风格\n3. 根据你的描述创建新的技能文档",
+    "backToSelect": "返回选择",
+    "generating": "正在生成...",
+    "startGenerate": "开始生成",
+    "abortGenerate": "中止生成",
+    "name": "技能名称 *",
+    "namePlaceholder": "例如：code-analyzer",
+    "nameImmutable": "编辑模式下技能名称不可修改",
+    "nameRule": "只能包含字母、数字、中划线和下划线",
+    "description": "技能描述",
+    "descriptionPlaceholder": "简要描述这个技能的用途...",
+    "content": "技能内容 *",
+    "optimizeTitle": "优化技能内容",
+    "edit": "编辑",
+    "preview": "预览",
+    "contentPlaceholder": "在此输入技能内容，支持 Markdown 格式...\n\n例如：\n# 技能说明\n这是一个代码分析技能...\n\n提示：输入@和%可引用其他业务内容 ",
+    "emptyContent": "暂无内容，请切换到编辑模式输入内容",
+    "skippedDraft": "{{count}} 个非文本文件未纳入草稿（原文件保持不变）：{{files}}",
+    "emptyFiles": "暂无文件",
+    "addFileHint": "点击下方按钮添加文件",
+    "addFile": "添加文件",
+    "createHintTitle": "创建提示",
+    "createHintBody": "可以在各标签页先添加脚本、参考文档、示例文件，点「创建」时一次性提交（托管时只产生一条审核记录）。",
+    "titleEdit": "编辑技能",
+    "cancel": "取消",
+    "back": "返回选择",
+    "create": "创建",
+    "save": "保存",
+    "exitConfirm": {
+      "title": "确认退出",
+      "message": "当前有未保存的修改，确定要退出吗？",
+      "confirm": "退出",
+      "cancel": "继续编辑"
+    },
+    "backConfirm": {
+      "title": "确认返回",
+      "message": "当前有未保存的内容，确定要返回吗？",
+      "confirm": "返回",
+      "cancel": "继续编辑"
+    },
+    "deleteFileConfirm": {
+      "title": "确认删除",
+      "message": "确定要从草稿中删除文件 \"{{name}}\" 吗？保存并审核通过后才会从技能目录删除。",
+      "confirm": "删除",
+      "cancel": "取消"
+    },
+    "scriptDefault": "# 在此输入脚本内容...",
+    "referenceDefault": "# 在此输入参考文档内容...",
+    "exampleDefault": "# 在此输入示例文档内容...",
+    "toast": {
+      "created": "创建成功",
+      "agenticFailed": "Agentic 执行失败",
+      "descRequired": "请输入技能描述",
+      "noProvider": "请先在设置中配置并启用 LLM 提供商",
+      "missingBaseUrl": "请先配置 Base URL",
+      "missingApiKey": "请先配置 API Key",
+      "missingModel": "请先配置默认模型",
+      "llmCallFailed": "LLM 调用失败",
+      "parseFailed": "无法解析 LLM 返回的内容，请检查提示词模板",
+      "createSuccess": "技能创建成功",
+      "generateFailed": "生成失败: {{error}}",
+      "agenticUnavailable": "Agentic 功能仅在 Electron 环境中可用",
+      "agenticDisabled": "请先在设置中启用 Agentic 模式",
+      "projectRequired": "请先选择一个项目",
+      "noUsableProvider": "未找到可用的 LLM 提供商",
+      "abortSent": "已发送中止信号",
+      "nameRequired": "请输入技能名称",
+      "nameInvalid": "技能名称只能包含字母、数字、中划线和下划线",
+      "nameExists": "技能名称已存在，请使用其他名称",
+      "contentRequired": "请输入技能内容",
+      "updateSuccess": "技能更新成功",
+      "createFailed": "技能创建失败，请重试",
+      "updateFailed": "技能更新失败，请重试",
+      "addedToDraft": "已加入草稿，保存技能后生效",
+      "removedFromDraft": "已从草稿移除，保存技能后生效",
+      "optimizeApplied": "已应用优化结果",
+      "skippedBinary": "{{count}} 个非文本文件未纳入审核快照（原文件保持不变）：{{files}}"
+    },
+    "userRequirement": "用户需求"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "page": {
+    "create": "新建智能体",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除这个智能体吗？此操作不可恢复。",
+    "deleteSuccess": "智能体删除成功",
+    "deleteFailed": "智能体删除失败，请重试",
+    "managedDeleteBlocked": "审核托管中暂不支持删除"
+  },
+  "card": {
+    "history": "历史版本",
+    "noContent": "暂无内容"
+  },
+  "colors": {
+    "blue": "蓝色",
+    "green": "绿色",
+    "purple": "紫色",
+    "yellow": "黄色",
+    "red": "红色",
+    "orange": "橙色"
+  },
+  "modal": {
+    "titleCreate": "创建新智能体",
+    "titleEdit": "编辑智能体",
+    "name": "智能体名称 *",
+    "namePlaceholder": "例如：doc-agent",
+    "nameImmutable": "编辑模式下智能体名称不可修改",
+    "description": "智能体描述",
+    "descriptionPlaceholder": "简要描述这个智能体的用途...",
+    "model": "模型选择",
+    "modelCodexPlaceholder": "如 gpt-5.2-codex",
+    "modelDefaultPlaceholder": "如 Alibaba/deepseek-v4-flash-0731",
+    "iconColor": "图标颜色",
+    "content": "角色指令内容 *",
+    "contentPlaceholder": "在此输入智能体的角色指令内容，支持 Markdown 格式...\n\n例如：\n# 角色\n- 你是一个充分理解人类自然语言的助手...\n\n提示：输入@和%可引用其他业务内容",
+    "emptyContent": "暂无内容，请切换到编辑模式输入内容",
+    "cancel": "取消",
+    "create": "创建",
+    "save": "保存",
+    "toast": {
+      "nameRequired": "请输入智能体名称",
+      "nameExists": "智能体名称已存在，请使用其他名称",
+      "contentRequired": "请输入智能体内容",
+      "createSuccess": "智能体创建成功",
+      "updateSuccess": "智能体更新成功",
+      "createFailed": "智能体创建失败，请重试",
+      "updateFailed": "智能体更新失败，请重试"
+    }
+  },
+  "detail": {
+    "description": "智能体描述",
+    "content": "角色指令内容",
+    "noContent": "暂无内容",
+    "close": "关闭",
+    "edit": "编辑",
+    "unspecifiedModel": "未指定模型"
+  },
+  "exitConfirm": {
+    "title": "确认退出",
+    "message": "当前有未保存的修改，确定要退出吗？",
+    "confirm": "退出",
+    "cancel": "继续编辑"
+  },
+  "loop": {
+    "defaultTitle": "Agent 执行日志",
+    "stepsCount": "{{count}} 条记录",
+    "waiting": "等待 Agent 响应...",
+    "running": "执行中...",
+    "thinking": "思考内容:",
+    "input": "输入:",
+    "output": "输出:",
+    "result": "执行结果:",
+    "stats": "统计信息:"
+  }
+}

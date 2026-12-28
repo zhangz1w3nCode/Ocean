@@ -11,6 +11,7 @@ import {
 } from '../utils/storage'
 import { changeAppLanguage, DEFAULT_LANGUAGE } from '../i18n'
 import { useAppStore } from './appStore'
+import i18n from '../i18n'
 interface ProjectState {
   // 状态
   isProjectLoaded: boolean
@@ -69,7 +70,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   // 启动时加载应用配置
   loadAppConfigOnStart: async () => {
-    set({ isLoading: true, loadingMessage: '加载配置...' })
+    set({ isLoading: true, loadingMessage: i18n.t('app:store.loading.config') })
 
     try {
       const config = await loadAppConfig()
@@ -93,7 +94,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         )
 
         if (lastProject) {
-          set({ loadingMessage: '打开项目...' })
+          set({ loadingMessage: i18n.t('app:store.loading.openProject') })
           await get().selectProject(lastProject)
           return true
         }
@@ -110,13 +111,13 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   // 选择项目
   selectProject: async (project: Project) => {
-    set({ isLoading: true, loadingMessage: '打开项目...' })
+    set({ isLoading: true, loadingMessage: i18n.t('app:store.loading.openProject') })
 
     try {
       // 设置项目路径
       const result = await setProjectPath(project.path)
       if (!result.success) {
-        throw new Error('设置项目路径失败')
+        throw new Error(i18n.t('app:store.errors.setProjectPath'))
       }
 
       // 语言跟随项目：读该项目 .ocean/setting/general.json；缺失/非法值回落 zh-CN。
@@ -180,12 +181,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       }
 
       // 用户选择了文件夹，开始初始化，显示加载状态
-      set({ isLoading: true, loadingMessage: '初始化项目...' })
+      set({ isLoading: true, loadingMessage: i18n.t('app:store.loading.initProject') })
 
       // 初始化项目目录
       const result = await initProjectDir(projectPath)
       if (!result.success) {
-        throw new Error('初始化项目目录失败')
+        throw new Error(i18n.t('app:store.errors.initProjectDir'))
       }
 
       // 创建项目对象

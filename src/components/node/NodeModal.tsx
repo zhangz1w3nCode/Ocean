@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, Layers, MessageSquare, Eye, Edit3 } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -27,6 +28,7 @@ export const NodeModal: FC<NodeModalProps> = ({
   initialData,
   existingNames = [],
 }) => {
+  const { t } = useTranslation('nodes')
   const { addToast } = useToastStore()
   const [name, setName] = useState('')
   const [nodeType, setNodeType] = useState<NodeType>('business')
@@ -91,21 +93,21 @@ export const NodeModal: FC<NodeModalProps> = ({
     // 验证节点名称
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入节点名称', 'warning')
+      addToast(t('modal.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 创建模式下检查名称唯一性
     if (mode === 'create' && existingNames.includes(name.trim())) {
-      addToast('节点名称已存在，请使用其他名称', 'warning')
+      addToast(t('modal.toast.nameExists'), 'warning')
       return
     }
 
     // 验证内容
     if (!content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入节点内容', 'warning')
+      addToast(t('modal.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -125,12 +127,12 @@ export const NodeModal: FC<NodeModalProps> = ({
       // 托管开启时内容只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功；
       // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(mode === 'create' ? '节点创建成功' : '节点更新成功', 'success')
+        addToast(mode === 'create' ? t('modal.toast.createSuccess') : t('modal.toast.updateSuccess'), 'success')
       }
       handleClose(true)
     } else {
       // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
-      addToast(outcome.error || (mode === 'create' ? '节点创建失败，请重试' : '节点更新失败，请重试'), 'error')
+      addToast(outcome.error || (mode === 'create' ? t('modal.toast.createFailed') : t('modal.toast.updateFailed')), 'error')
     }
   }
 
@@ -166,12 +168,12 @@ export const NodeModal: FC<NodeModalProps> = ({
         layoutKey="node"
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'create' ? '创建新节点' : '编辑节点'}
+        title={mode === 'create' ? t('modal.titleCreate') : t('modal.titleEdit')}
         size="xl"
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-              取消
+              {t('modal.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -179,7 +181,7 @@ export const NodeModal: FC<NodeModalProps> = ({
               onClick={handleSubmit}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              {mode === 'create' ? '创建' : '保存'}
+              {mode === 'create' ? t('modal.create') : t('modal.save')}
             </Button>
           </div>
         }
@@ -189,10 +191,10 @@ export const NodeModal: FC<NodeModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Type size={16} className="text-macos-text-secondary" />
-              节点名称 *
+              {t('modal.name')}
             </label>
             <Input
-              placeholder="例如：文档解析与内容获取节点"
+              placeholder={t('modal.namePlaceholder')}
               value={name}
               onChange={(e) => {
                 setName(e.target.value)
@@ -203,7 +205,7 @@ export const NodeModal: FC<NodeModalProps> = ({
               invalid={invalidFields.has('name')}
             />
             {mode === 'edit' && (
-              <p className="mt-1 text-xs text-macos-text-tertiary">编辑模式下节点名称不可修改</p>
+              <p className="mt-1 text-xs text-macos-text-tertiary">{t('modal.nameImmutable')}</p>
             )}
           </div>
 
@@ -212,10 +214,10 @@ export const NodeModal: FC<NodeModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} className="text-macos-text-secondary" />
-              节点描述
+              {t('modal.description')}
             </label>
             <Textarea
-              placeholder="简要描述这个节点的用途..."
+              placeholder={t('modal.descriptionPlaceholder')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
@@ -227,7 +229,7 @@ export const NodeModal: FC<NodeModalProps> = ({
             <div className="flex items-center justify-between mb-1.5">
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
                 <Layers size={16} className="text-macos-text-secondary" />
-                节点内容 *
+                {t('modal.content')}
               </label>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -241,7 +243,7 @@ export const NodeModal: FC<NodeModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('modal.edit')}
                 </button>
                 <button
                   type="button"
@@ -253,7 +255,7 @@ export const NodeModal: FC<NodeModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('modal.preview')}
                 </button>
               </div>
             </div>
@@ -261,7 +263,7 @@ export const NodeModal: FC<NodeModalProps> = ({
             {/* 编辑模式 */}
             {viewMode === 'edit' && (
               <MarkdownEditor
-                placeholder="在此输入节点内容，支持 Markdown 格式...&#10;&#10;例如：&#10;# 节点说明&#10;- 这个节点的核心功能是...&#10;&#10;提示：输入@和%可引用其他业务内容"
+                placeholder={t('modal.contentPlaceholder')}
                 value={content}
                 onChange={(e) => {
                   setContent(e.target.value)
@@ -285,7 +287,7 @@ export const NodeModal: FC<NodeModalProps> = ({
                   <MarkdownRenderer content={content} />
                 ) : (
                   <p className="text-sm text-macos-text-tertiary text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('modal.emptyContent')}
                   </p>
                 )}
               </div>
@@ -297,10 +299,10 @@ export const NodeModal: FC<NodeModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('modal.exitTitle')}
+        message={t('modal.exitMessage')}
+        confirmText={t('modal.exitConfirm')}
+        cancelText={t('modal.keepEditing')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />

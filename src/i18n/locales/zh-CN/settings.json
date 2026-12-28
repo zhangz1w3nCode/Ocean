@@ -260,5 +260,48 @@
   },
   "asset": {
     "switchSuccess": "切换成功"
+  },
+  "cliAgent": {
+    "nameRequired": "请输入 Agent 名称",
+    "pathRequired": "请输入可执行文件路径",
+    "titleEdit": "编辑 CLI Agent",
+    "titleAdd": "添加 CLI Agent",
+    "cancel": "取消",
+    "save": "保存",
+    "name": "Agent 名称",
+    "namePlaceholder": "例如：Claude CLI",
+    "type": "Agent 类型",
+    "path": "可执行文件路径",
+    "browse": "浏览",
+    "pathHint": "输入可执行文件的完整路径",
+    "description": "描述",
+    "descriptionPlaceholder": "Agent 功能描述...",
+    "setDefault": "设为默认 Agent",
+    "enable": "启用此 Agent",
+    "add": "添加 Agent",
+    "emptyTitle": "暂无 CLI Agent 配置",
+    "emptyHint": "点击右上角\"添加 Agent\"按钮创建配置",
+    "test": "测试可执行文件",
+    "edit": "编辑",
+    "delete": "删除",
+    "pathLabel": "路径:",
+    "descLabel": "描述:",
+    "setDefaultShort": "设为默认",
+    "enableShort": "启用",
+    "toast": {
+      "deleted": "删除成功",
+      "verifySuccess": "可执行文件验证成功",
+      "verifyFailed": "可执行文件验证失败",
+      "defaultSet": "已设置为默认 Agent",
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "updated": "更新成功",
+      "created": "创建成功"
+    }
+  },
+  "other": {
+    "title": "其他设置",
+    "wip": "其他设置功能开发中",
+    "hint": "后续将支持外观、语言、快捷键等配置"
   }
 }

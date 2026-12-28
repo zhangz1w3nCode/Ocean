@@ -1,0 +1,62 @@
+{
+  "page": {
+    "create": "添加仓库",
+    "searchTitle": "搜索代码库",
+    "search": "搜索",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除这个代码库吗？此操作将删除代码库目录及其全部文件，且不可恢复。",
+    "deleteSuccess": "代码库删除成功",
+    "deleteFailed": "代码库删除失败，请重试",
+    "toast": {
+      "readmeFailed": "读取代码库 README 失败，已取消编辑",
+      "cloneSuccess": "代码库克隆成功",
+      "copySuccess": "代码库复制成功",
+      "createSuccess": "代码库创建成功",
+      "addFailed": "代码库添加失败，请检查名称/地址/路径后重试",
+      "readmeSuccess": "README 更新成功",
+      "readmeUpdateFailed": "README 更新失败，请重试"
+    }
+  },
+  "modal": {
+    "titleEdit": "编辑代码库 · {{name}}",
+    "modes": {
+      "url": "从 URL 添加",
+      "empty": "从空项目添加",
+      "local": "从本地文件添加"
+    },
+    "name": "代码库名称 *",
+    "namePlaceholder": "例如：my-project",
+    "url": "仓库地址 *",
+    "readme": "README 内容",
+    "edit": "编辑",
+    "preview": "预览",
+    "readmePlaceholder": "在此输入项目 README 内容，支持 Markdown 格式...",
+    "readmeEmptyDefault": "暂无内容，将生成仅含标题的默认 README",
+    "readmePreviewEmpty": "暂无内容，请切换到编辑模式输入内容",
+    "readmeEditPlaceholder": "在此输入 README 内容，支持 Markdown 格式...",
+    "back": "返回选择",
+    "cancel": "取消",
+    "processing": "处理中...",
+    "save": "保存",
+    "add": "添加",
+    "exists": "代码库已存在: {{name}}"
+  },
+  "sidebar": {
+    "manage": "管理",
+    "settings": "设置"
+  },
+  "card": {
+    "noReadme": "暂无 README 内容"
+  },
+  "detail": {
+    "close": "关闭",
+    "edit": "编辑",
+    "loadingReadme": "正在加载 README...",
+    "emptyReadme": "暂无 README 内容"
+  },
+  "actions": {
+    "create": "创建代码库",
+    "update": "更新代码库",
+    "delete": "删除代码库"
+  }
+}

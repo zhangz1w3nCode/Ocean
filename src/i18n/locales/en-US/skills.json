@@ -1,0 +1,189 @@
+{
+  "page": {
+    "create": "New Skill",
+    "deleteTitle": "Delete Skill",
+    "deleteMessage": "Delete this skill? This removes the skill directory and all of its resource files, and cannot be undone.",
+    "deleteSuccess": "Skill deleted",
+    "deleteFailed": "Failed to delete skill. Please try again.",
+    "emptyTitle": "No skills yet",
+    "emptyHint": "Click New Skill above to create your first skill",
+    "managedDeleteBlocked": "Deleting is unavailable while Review management is enabled"
+  },
+  "card": {
+    "history": "Version history",
+    "noContent": "No content"
+  },
+  "tabs": {
+    "content": "Content",
+    "scripts": "Scripts",
+    "references": "References",
+    "examples": "Examples"
+  },
+  "detail": {
+    "close": "Close",
+    "edit": "Edit",
+    "updatedAt": "Updated {{date}}",
+    "description": "Description",
+    "content": "Skill content",
+    "emptyContent": "No skill content",
+    "noFiles": "No files"
+  },
+  "resourceTypes": {
+    "scripts": {
+      "label": "Script files",
+      "description": "Stores Python, JavaScript and other scripts"
+    },
+    "references": {
+      "label": "References",
+      "description": "Stores technical docs, API notes, etc."
+    },
+    "examples": {
+      "label": "Examples",
+      "description": "Stores usage examples and walkthroughs"
+    }
+  },
+  "resourceManager": {
+    "manage": "Manage {{label}}",
+    "close": "Close",
+    "newFile": "New file",
+    "editFile": "Edit file",
+    "fileName": "File name",
+    "fileContent": "File content",
+    "scriptPlaceholder": "# Script content...",
+    "docPlaceholder": "# Document content...",
+    "cancel": "Cancel",
+    "save": "Save",
+    "emptyTitle": "No files",
+    "emptyHint": "Click the button below to add a file",
+    "addFile": "Add file",
+    "deleteTitle": "Remove File",
+    "deleteMessage": "Remove \"{{name}}\" from the draft? This takes effect after you save the skill.",
+    "remove": "Remove",
+    "toast": {
+      "nameRequired": "Enter a file name",
+      "contentRequired": "Enter file content",
+      "added": "Added to draft. It takes effect after you save the skill.",
+      "removed": "Removed from draft. It takes effect after you save the skill."
+    }
+  },
+  "resourceEdit": {
+    "contentPlaceholder": "# Enter file content here...",
+    "titleCreate": "New File",
+    "titleEdit": "Edit File",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "fileName": "File name",
+    "fileNameImmutable": "The file name can't be changed while editing",
+    "fileContent": "File content",
+    "edit": "Edit",
+    "preview": "Preview",
+    "emptyContent": "No content yet. Switch to edit mode to add some.",
+    "exitTitle": "Discard changes?",
+    "exitMessage": "You have unsaved changes. Leave anyway?",
+    "exitConfirm": "Discard",
+    "keepEditing": "Keep editing",
+    "toast": {
+      "nameRequired": "Enter a file name",
+      "contentRequired": "Enter file content",
+      "nameExists": "A file with this name already exists",
+      "saveFailed": "Failed to save"
+    }
+  },
+  "resourceDetail": {
+    "resource": "Resource",
+    "close": "Close",
+    "edit": "Edit",
+    "fileSuffix": " file",
+    "content": "File content",
+    "noContent": "No content"
+  },
+  "modal": {
+    "createMode": {
+      "manual": "Manual",
+      "llm": "With LLM",
+      "agentic": "With Agentic"
+    },
+    "createPrompt": "Describe the skill you want to create",
+    "createPlaceholder": "e.g. Create a code-analysis skill that checks code quality and flags potential problems...",
+    "agenticPlaceholder": "e.g. Create a code-analysis skill that checks code quality and flags potential problems...\n\nAgentic mode will:\n1. First look at existing skill docs under .ocean/skills/\n2. Follow the format and style of existing docs\n3. Create a new skill doc based on your description",
+    "backToSelect": "Back",
+    "generating": "Generating...",
+    "startGenerate": "Generate",
+    "abortGenerate": "Stop generating",
+    "name": "Skill name *",
+    "namePlaceholder": "e.g. code-analyzer",
+    "nameImmutable": "The skill name can't be changed while editing",
+    "nameRule": "Use only letters, digits, hyphens and underscores",
+    "description": "Description",
+    "descriptionPlaceholder": "Briefly describe what this skill is for...",
+    "content": "Skill content *",
+    "optimizeTitle": "Optimize skill content",
+    "edit": "Edit",
+    "preview": "Preview",
+    "contentPlaceholder": "Enter the skill content. Markdown is supported...\n\nExample:\n# Skill overview\nThis is a code-analysis skill...\n\nTip: type @ and % to reference other assets ",
+    "emptyContent": "No content yet. Switch to edit mode to add some.",
+    "skippedDraft": "{{count}} binary files were not added to the draft (originals unchanged): {{files}}",
+    "emptyFiles": "No files",
+    "addFileHint": "Click the button below to add a file",
+    "addFile": "Add file",
+    "createHintTitle": "Creation tip",
+    "createHintBody": "You can add scripts, references and examples on each tab first; clicking Create submits them all at once (managed mode creates a single review record).",
+    "titleEdit": "Edit Skill",
+    "cancel": "Cancel",
+    "back": "Back",
+    "create": "Create",
+    "save": "Save",
+    "exitConfirm": {
+      "title": "Discard changes?",
+      "message": "You have unsaved changes. Leave anyway?",
+      "confirm": "Discard",
+      "cancel": "Keep editing"
+    },
+    "backConfirm": {
+      "title": "Discard draft?",
+      "message": "You have unsaved content. Go back anyway?",
+      "confirm": "Go back",
+      "cancel": "Keep editing"
+    },
+    "deleteFileConfirm": {
+      "title": "Remove File",
+      "message": "Remove \"{{name}}\" from the draft? It is removed from the skill directory only after saving and review approval.",
+      "confirm": "Remove",
+      "cancel": "Cancel"
+    },
+    "scriptDefault": "# Enter script content here...",
+    "referenceDefault": "# Enter reference content here...",
+    "exampleDefault": "# Enter example content here...",
+    "toast": {
+      "created": "Created",
+      "agenticFailed": "Agentic run failed",
+      "descRequired": "Enter a skill description",
+      "noProvider": "Configure and enable an LLM provider in Settings first",
+      "missingBaseUrl": "Configure the Base URL first",
+      "missingApiKey": "Configure the API key first",
+      "missingModel": "Configure a default model first",
+      "llmCallFailed": "LLM call failed",
+      "parseFailed": "Couldn't parse the LLM response. Check the prompt template.",
+      "createSuccess": "Skill created",
+      "generateFailed": "Generation failed: {{error}}",
+      "agenticUnavailable": "Agentic is only available in the Electron app",
+      "agenticDisabled": "Enable Agentic mode in Settings first",
+      "projectRequired": "Select a project first",
+      "noUsableProvider": "No usable LLM provider found",
+      "abortSent": "Stop signal sent",
+      "nameRequired": "Enter a skill name",
+      "nameInvalid": "A skill name can only contain letters, digits, hyphens and underscores",
+      "nameExists": "A skill with this name already exists",
+      "contentRequired": "Enter skill content",
+      "updateSuccess": "Skill updated",
+      "createFailed": "Failed to create skill. Please try again.",
+      "updateFailed": "Failed to update skill. Please try again.",
+      "addedToDraft": "Added to draft. It takes effect after you save the skill.",
+      "removedFromDraft": "Removed from draft. It takes effect after you save the skill.",
+      "optimizeApplied": "Optimization applied",
+      "skippedBinary": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}"
+    },
+    "userRequirement": "User request"
+  }
+}

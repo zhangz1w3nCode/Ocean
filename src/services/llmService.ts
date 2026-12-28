@@ -9,6 +9,7 @@
  */
 
 import type { LLMProvider, Usage } from '../types'
+import i18n from '../i18n'
 import { isElectron } from '../utils/storage'
 
 
@@ -68,7 +69,7 @@ const getApiKey = (provider: LLMProvider): string => {
     }
   }
 
-  throw new Error(`未找到 ${provider.name} 的 API Key`)
+  throw new Error(i18n.t('app:llm.missingApiKey', { provider: provider.name }))
 }
 
 /**
@@ -126,7 +127,7 @@ export const generateWithLLM = async (
         console.log('LLM 调用失败:', result.error)
         return {
           success: false,
-          error: result.error || 'LLM 调用失败'
+          error: result.error || i18n.t('app:llm.callFailed')
         }
       }
     }
@@ -134,14 +135,14 @@ export const generateWithLLM = async (
     // 桌面端应用，仅在 Electron 环境运行（浏览器回退已移除）
     return {
       success: false,
-      error: 'LLM 调用需要在桌面端应用环境运行'
+      error: i18n.t('app:llm.desktopOnly')
     }
 
   } catch (error) {
     console.error('LLM 调用失败:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : '未知错误'
+      error: error instanceof Error ? error.message : i18n.t('app:llm.unknownError')
     }
   }
 }
@@ -212,7 +213,7 @@ export const optimizeContentWithLLM = async (
         console.log('LLM 调用失败:', result.error)
         return {
           success: false,
-          error: result.error || 'LLM 调用失败'
+          error: result.error || i18n.t('app:llm.callFailed')
         }
       }
     }
@@ -220,7 +221,7 @@ export const optimizeContentWithLLM = async (
     // 桌面端应用，仅在 Electron 环境运行（浏览器回退已移除）
     return {
       success: false,
-      error: 'LLM 调用需要在桌面端应用环境运行'
+      error: i18n.t('app:llm.desktopOnly')
     }
 
 
@@ -228,7 +229,7 @@ export const optimizeContentWithLLM = async (
     console.error('LLM 调用失败:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : '未知错误'
+      error: error instanceof Error ? error.message : i18n.t('app:llm.unknownError')
     }
   }
 }
@@ -266,7 +267,7 @@ export const parseLlmContent = (content: string): LlmContentResult | null => {
 
     // 验证内容不为空
     if (!cleanedContent) {
-      console.error('LLM 返回的内容为空')
+      console.error('LLM returned empty content')
       return null
     }
 
@@ -328,7 +329,7 @@ export const getSupportedProviders = (): Array<{ id: string; name: string; envKe
     },
     {
       id: 'custom',
-      name: '自定义 (OpenAI 兼容)',
+      name: i18n.t('app:llm.customProvider'),
       envKey: 'CUSTOM_API_KEY',
       models: ['custom-model']
     },
@@ -352,12 +353,12 @@ export const testLLMConnection = async (provider: LLMProvider): Promise<{ succes
         return { success: true, usage: result.usage }
       }
 
-      return { success: false, error: result.error || '连接测试失败' }
+      return { success: false, error: result.error || i18n.t('app:llm.testFailed') }
     }
 
-    return { success: false, error: 'LLM 连接测试需要在桌面端应用环境运行' }
+    return { success: false, error: i18n.t('app:llm.testDesktopOnly') }
   } catch (error) {
     console.error('LLM 连接测试失败:', error)
-    return { success: false, error: error instanceof Error ? error.message : '连接测试失败' }
+    return { success: false, error: error instanceof Error ? error.message : i18n.t('app:llm.testFailed') }
   }
 }

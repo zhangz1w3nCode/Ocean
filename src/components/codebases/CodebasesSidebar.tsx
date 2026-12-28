@@ -1,14 +1,16 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { LayoutGrid, Settings } from 'lucide-react'
 import { useAppStore, type CodebaseSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: CodebaseSubPage; label: string; icon: typeof LayoutGrid }[] = [
-  { id: 'manage', label: '管理', icon: LayoutGrid },
-  { id: 'settings', label: '设置', icon: Settings },
+  { id: 'manage', label: 'sidebar.manage', icon: LayoutGrid },
+  { id: 'settings', label: 'sidebar.settings', icon: Settings },
 ]
 
 export const CodebasesSidebar: FC = () => {
+  const { t } = useTranslation('codebases')
   const { codebaseSubPage, setCodebaseSubPage } = useAppStore()
 
   return (
@@ -36,7 +38,7 @@ export const CodebasesSidebar: FC = () => {
               )}
               {isActive && <div className="w-1" />}
               <Icon size={20} strokeWidth={1.5} />
-              <span className="flex-1 text-left">{item.label}</span>
+              <span className="flex-1 text-left">{t(item.label)}</span>
             </motion.button>
           </div>
         )

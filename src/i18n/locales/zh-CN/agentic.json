@@ -1,0 +1,38 @@
+{
+  "loop": {
+    "started": "Agent 开始执行",
+    "task": "任务: {{task}}",
+    "thinking": "LLM 思考",
+    "toolCall": "调用工具: {{tool}}",
+    "toolResult": "工具返回结果",
+    "error": "执行错误",
+    "completed": "执行完成",
+    "failed": "执行失败",
+    "stats": "总轮次: {{turns}}\n工具调用: {{tools}}\n耗时: {{duration}}ms",
+    "turnStart": "第 {{n}} 轮开始",
+    "turnEnd": "第 {{n}} 轮结束",
+    "unknownEvent": "未知事件",
+    "electronOnly": "Agent Loop 功能仅在 Electron 环境中可用",
+    "alreadyRunning": "Agent Loop 正在执行中，请先中止当前任务"
+  },
+  "executor": {
+    "successMessage": "执行完成",
+    "errorMessage": "执行失败",
+    "logTitle": "执行日志",
+    "cannotExecute": "无法执行",
+    "reasons": {
+      "disabled": "Agentic 模式未启用",
+      "noProviderConfigured": "未配置 LLM 提供商",
+      "noProvider": "未选择 LLM 提供商",
+      "noModel": "未选择模型",
+      "noProject": "未选择项目",
+      "noTools": "未启用任何工具"
+    },
+    "status": {
+      "disabled": "Agentic 未启用",
+      "running": "执行中...",
+      "done": "已完成 {{count}} 步",
+      "ready": "就绪"
+    }
+  }
+}
