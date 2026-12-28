@@ -98,6 +98,8 @@ const electronAPI = {
   // 知识图谱配置 API（存储在 .ocean 目录）
   loadKnowledgeGraphConfig: () => ipcRenderer.invoke('load-knowledge-graph-config'),
   saveKnowledgeGraphConfig: (config) => ipcRenderer.invoke('save-knowledge-graph-config', config),
+  loadAssetGraphConfig: () => ipcRenderer.invoke('load-asset-graph-config'),
+  saveAssetGraphConfig: (config) => ipcRenderer.invoke('save-asset-graph-config', config),
 
   // 资产加载来源 API（存储在 .ocean/asset-root.json）
   loadAssetRoot: () => ipcRenderer.invoke('load-asset-root'),

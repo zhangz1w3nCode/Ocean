@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, AssetGraphConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -126,6 +126,9 @@ declare global {
       // 知识图谱配置 API（存储在 .ocean 目录）
       loadKnowledgeGraphConfig: () => Promise<{ success: boolean; config: KnowledgeGraphConfig | null; error?: string }>
       saveKnowledgeGraphConfig: (config: KnowledgeGraphConfig) => Promise<{ success: boolean; error?: string }>
+      // 资产图谱配置 API（存储在 .ocean 目录，与知识图谱配置互相独立）
+      loadAssetGraphConfig: () => Promise<{ success: boolean; config: AssetGraphConfig | null; error?: string }>
+      saveAssetGraphConfig: (config: AssetGraphConfig) => Promise<{ success: boolean; error?: string }>
       // 资产加载来源 API（存储在 .ocean/asset-root.json）
       loadAssetRoot: () => Promise<{ success: boolean; assetRoot: AssetRoot; error?: string }>
       saveAssetRoot: (assetRoot: AssetRoot) => Promise<{ success: boolean; error?: string }>
@@ -2882,6 +2885,9 @@ export const setProjectPath = async (projectPath: string | null): Promise<{ succ
 // 知识图谱配置在 localStorage 中的 key（浏览器环境）
 const KNOWLEDGE_GRAPH_CONFIG_KEY = 'ocean-knowledge-graph-config'
 
+// 资产图谱配置在 localStorage 中的 key（浏览器环境）
+const ASSET_GRAPH_CONFIG_KEY = 'ocean-asset-graph-config'
+
 // 默认知识图谱配置
 export const DEFAULT_KNOWLEDGE_GRAPH_CONFIG: KnowledgeGraphConfig = {
   nodeSize: 5,
@@ -2941,6 +2947,99 @@ export const saveKnowledgeGraphConfig = async (config: KnowledgeGraphConfig): Pr
     return result.success
   } catch (error) {
     console.error('保存知识图谱配置失败:', error)
+    return false
+  }
+}
+
+// 默认资产图谱配置（与知识图谱默认值一致，但独立存储）
+export const DEFAULT_ASSET_GRAPH_CONFIG: AssetGraphConfig = {
+  nodeSize: 5,
+  linkDistance: 80,
+  linkWidth: 1,
+  labelSize: 10,
+  relationLabelSize: 5,
+  showRelationLabel: true,
+  centerForce: 0.05, // 增强向心力，让节点有被困在球里的聚簇感
+  linkStrength: 0.5,
+  chargeStrength: -50,
+}
+
+/**
+ * 把磁盘/localStorage 里的资产图谱配置归一化到完整结构。
+ * 缺字段、类型不合法或非有限数字时逐项回落到 DEFAULT_ASSET_GRAPH_CONFIG；
+ * 这样旧版本配置或手工改坏的 JSON 不会让设置面板读到 undefined 后崩溃。
+ */
+export const normalizeAssetGraphConfig = (raw: unknown): AssetGraphConfig => {
+  const input = raw && typeof raw === 'object'
+    ? raw as Partial<Record<keyof AssetGraphConfig, unknown>>
+    : {}
+  const numberOr = (key: keyof AssetGraphConfig, fallback: number): number => {
+    const value = input[key]
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  }
+  const booleanOr = (key: keyof AssetGraphConfig, fallback: boolean): boolean => {
+    const value = input[key]
+    return typeof value === 'boolean' ? value : fallback
+  }
+  return {
+    nodeSize: numberOr('nodeSize', DEFAULT_ASSET_GRAPH_CONFIG.nodeSize),
+    linkDistance: numberOr('linkDistance', DEFAULT_ASSET_GRAPH_CONFIG.linkDistance),
+    linkWidth: numberOr('linkWidth', DEFAULT_ASSET_GRAPH_CONFIG.linkWidth),
+    labelSize: numberOr('labelSize', DEFAULT_ASSET_GRAPH_CONFIG.labelSize),
+    relationLabelSize: numberOr('relationLabelSize', DEFAULT_ASSET_GRAPH_CONFIG.relationLabelSize),
+    showRelationLabel: booleanOr('showRelationLabel', DEFAULT_ASSET_GRAPH_CONFIG.showRelationLabel),
+    centerForce: numberOr('centerForce', DEFAULT_ASSET_GRAPH_CONFIG.centerForce),
+    linkStrength: numberOr('linkStrength', DEFAULT_ASSET_GRAPH_CONFIG.linkStrength),
+    chargeStrength: numberOr('chargeStrength', DEFAULT_ASSET_GRAPH_CONFIG.chargeStrength),
+  }
+}
+
+// 加载资产图谱配置
+export const loadAssetGraphConfig = async (): Promise<AssetGraphConfig> => {
+  if (!isElectron()) {
+    // 浏览器环境：使用 localStorage
+    try {
+      const data = localStorage.getItem(ASSET_GRAPH_CONFIG_KEY)
+      if (!data) return DEFAULT_ASSET_GRAPH_CONFIG
+      return normalizeAssetGraphConfig(JSON.parse(data))
+    } catch (error) {
+      console.error('从 localStorage 加载资产图谱配置失败:', error)
+      return DEFAULT_ASSET_GRAPH_CONFIG
+    }
+  }
+
+  // Electron 环境：从 .ocean 目录加载
+  try {
+    const result = await window.electronAPI!.loadAssetGraphConfig()
+    if (result.success && result.config) {
+      return normalizeAssetGraphConfig(result.config)
+    }
+    return DEFAULT_ASSET_GRAPH_CONFIG
+  } catch (error) {
+    console.error('加载资产图谱配置失败:', error)
+    return DEFAULT_ASSET_GRAPH_CONFIG
+  }
+}
+
+// 保存资产图谱配置
+export const saveAssetGraphConfig = async (config: AssetGraphConfig): Promise<boolean> => {
+  if (!isElectron()) {
+    // 浏览器环境：使用 localStorage
+    try {
+      localStorage.setItem(ASSET_GRAPH_CONFIG_KEY, JSON.stringify(config))
+      return true
+    } catch (error) {
+      console.error('保存资产图谱配置到 localStorage 失败:', error)
+      return false
+    }
+  }
+
+  // Electron 环境：保存到 .ocean 目录
+  try {
+    const result = await window.electronAPI!.saveAssetGraphConfig(config)
+    return result.success
+  } catch (error) {
+    console.error('保存资产图谱配置失败:', error)
     return false
   }
 }

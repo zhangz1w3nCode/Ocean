@@ -130,6 +130,7 @@
     "err.8486054c09": "无法确认线上当前版本，已中止通过: {{p1}}",
     "err.8510761352": "未知的创建方式: {{p1}}",
     "err.87077db853": "非法的 git 引用: {{p1}}",
+    "err.8745e27d26": "未设置项目路径",
     "err.897455c863": "任务不存在: {{p1}}",
     "err.8aee6efb81": "上下文文件夹与已有文件冲突: {{p1}}",
     "err.8b27e5e011": "非法任务名称",
@@ -1172,6 +1173,13 @@
         "ipc-error"
       ],
       "occurrences": 1
+    },
+    "err.8745e27d26": {
+      "source": "electron/launch.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
     },
     "err.897455c863": {
       "source": "electron/core/task.ts",

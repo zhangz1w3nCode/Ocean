@@ -130,6 +130,7 @@
     "err.8486054c09": "Could not confirm the current online version; approval aborted: {{p1}}",
     "err.8510761352": "Unknown create method: {{p1}}",
     "err.87077db853": "Invalid git reference: {{p1}}",
+    "err.8745e27d26": "Project path is not set",
     "err.897455c863": "Task does not exist: {{p1}}",
     "err.8aee6efb81": "Context folder conflicts with an existing file: {{p1}}",
     "err.8b27e5e011": "Invalid task name",

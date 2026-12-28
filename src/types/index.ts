@@ -26,6 +26,19 @@ export interface KnowledgeGraphConfig {
   chargeStrength: number     // 节点互斥力 (0-200)
 }
 
+// 资产图谱配置（结构与知识图谱一致，独立持久化，互不影响）
+export interface AssetGraphConfig {
+  nodeSize: number           // 节点大小 (3-10)
+  linkDistance: number       // 连线长度
+  linkWidth: number          // 连线粗细 (0.30-1.0)
+  labelSize: number          // 节点标签大小 (4-10)
+  relationLabelSize: number  // 关系标签大小 (3-7)
+  showRelationLabel: boolean // 是否展示节点关系标签
+  centerForce: number        // 向心力 (0-0.1)
+  linkStrength: number       // 相连节点吸引力 (0-1)
+  chargeStrength: number     // 节点互斥力 (0-200)
+}
+
 // 资产来源：决定 agent frontmatter 读取/写入哪一侧块（pi / claude / codex）
 export type AssetRoot = 'claude' | 'pi' | 'codex'
 
