@@ -1,14 +1,16 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Network, Settings } from 'lucide-react'
 import { useAppStore, type AssetsSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: AssetsSubPage; label: string; icon: typeof Network }[] = [
-  { id: 'reference-graph', label: '资产图谱', icon: Network },
-  { id: 'settings', label: '设置', icon: Settings },
+  { id: 'reference-graph', label: 'nav.referenceGraph', icon: Network },
+  { id: 'settings', label: 'nav.settings', icon: Settings },
 ]
 
 export const AssetsSidebar: FC = () => {
+  const { t } = useTranslation('assets')
   const { assetsSubPage, setAssetsSubPage } = useAppStore()
 
   return (
@@ -36,7 +38,7 @@ export const AssetsSidebar: FC = () => {
               )}
               {isActive && <div className="w-1" />}
               <Icon size={20} strokeWidth={1.5} />
-              <span className="flex-1 text-left">{item.label}</span>
+              <span className="flex-1 text-left">{t(item.label)}</span>
             </motion.button>
           </div>
         )

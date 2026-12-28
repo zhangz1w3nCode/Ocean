@@ -1,4 +1,5 @@
 // 浏览器端 window.electronAPI 适配层。
+import i18n from './i18n'
 // 桌面端由 electron/preload.dev.cjs 注入 electronAPI；网页端由本模块注入同形实现：
 // INVOKE_METHODS 全集走 HTTP，2 个事件订阅（instance-detail-delta / agent-loop-event）共用一条 SSE。
 // 集合需与 preload 方法保持同步（同步性由 webApiShim.test 从源码推导校验）。
@@ -106,21 +107,21 @@ const listeners = new Map<string, Set<PushCallback>>()
 
 // 网页端空实现：审核托管属 P2 桌面端能力，网页端只保证调用不抛错（storage.ts 据此降级）
 const WEB_STUB_METHODS: Record<string, () => unknown> = {
-  reviewGitStatus: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, pendingCommits: 0, pendingReviews: 0, syncState: 'unmanaged', syncBranch: '' }),
-  reviewGitInit: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewGitBranchSet: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewGitLegacyRemove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewList: () => ({ success: false, error: '审核托管暂仅支持桌面端', pending: [], rejected: [], approved: [] }),
-  reviewDetail: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [], binaryFiles: [], deletedFiles: [], skippedPruneFiles: [] }),
-  reviewApprove: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewReject: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewLlmOptions: () => ({ success: false, error: '审核托管暂仅支持桌面端', piProviders: [] }),
-  reviewAssetHistory: () => ({ success: false, error: '审核托管暂仅支持桌面端', managed: false, commits: [] }),
-  reviewAssetDiff: () => ({ success: false, error: '审核托管暂仅支持桌面端', files: [] }),
-  loadReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端', config: null }),
-  saveReviewConfig: () => ({ success: false, error: '审核托管暂仅支持桌面端' }),
-  reviewSyncPlan: () => ({ success: false, error: '审核托管暂仅支持桌面端', counts: {}, total: 0, untrackedFiles: [], modifiedFiles: [], normalizeFiles: [], hasChanges: false, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
-  reviewSyncApply: () => ({ success: false, error: '审核托管暂仅支持桌面端', changed: false, normalizedFiles: [], addedFiles: [], modifiedFiles: [], counts: {}, total: 0, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
+  reviewGitStatus: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), managed: false, pendingCommits: 0, pendingReviews: 0, syncState: 'unmanaged', syncBranch: '' }),
+  reviewGitInit: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
+  reviewGitBranchSet: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
+  reviewGitLegacyRemove: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
+  reviewList: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), pending: [], rejected: [], approved: [] }),
+  reviewDetail: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), files: [], binaryFiles: [], deletedFiles: [], skippedPruneFiles: [] }),
+  reviewApprove: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
+  reviewReject: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
+  reviewLlmOptions: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), piProviders: [] }),
+  reviewAssetHistory: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), managed: false, commits: [] }),
+  reviewAssetDiff: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), files: [] }),
+  loadReviewConfig: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), config: null }),
+  saveReviewConfig: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
+  reviewSyncPlan: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), counts: {}, total: 0, untrackedFiles: [], modifiedFiles: [], normalizeFiles: [], hasChanges: false, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
+  reviewSyncApply: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), changed: false, normalizedFiles: [], addedFiles: [], modifiedFiles: [], counts: {}, total: 0, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
 }
 
 function ensureEventSource(): void {

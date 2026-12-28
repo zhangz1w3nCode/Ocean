@@ -1,10 +1,11 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactDiffViewer from 'react-diff-viewer-continued'
 import { Clock, FileText, History, Loader2, ShieldCheck, ShieldX } from 'lucide-react'
 import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
-import { REVIEW_KIND_LABELS, formatRelativeTime } from '../../utils/reviewFilters'
+import { reviewKindLabel, formatRelativeTime } from '../../utils/reviewFilters'
 import { loadReviewDetail } from '../../utils/storage'
 import { ReviewReferenceImpact } from '../reference/ReviewReferenceImpact'
 // 与 CLI 同一份实现（review-text 是纯文本模块，无 node 依赖才能进渲染进程；
@@ -55,6 +56,7 @@ export const FileListNote: FC<{
   files: string[]
   defaultExpanded?: boolean
 }> = ({ tone, summary, files, defaultExpanded = false }) => {
+  const { t } = useTranslation('review')
   const [expanded, setExpanded] = useState(defaultExpanded)
   if (files.length === 0) return null
   const toneStyles = noteToneStyles[tone]
@@ -68,7 +70,7 @@ export const FileListNote: FC<{
         {/* 折叠态：只列首个文件名（过长则截断），一行高度 */}
         {!expanded && (
           <span className={`flex-1 min-w-0 truncate text-xs font-mono ${toneStyles.file}`}>
-            {multi ? `${files[0]} 等 ${files.length} 个` : files[0]}
+            {multi ? t('detail.multiFiles', { name: files[0], count: files.length }) : files[0]}
           </span>
         )}
         {expanded && <span className="flex-1" />}
@@ -79,7 +81,7 @@ export const FileListNote: FC<{
             aria-expanded={expanded}
             className={`shrink-0 text-xs underline decoration-dotted underline-offset-2 ${toneStyles.file}`}
           >
-            {expanded ? '收起' : '展开'}
+            {expanded ? t('detail.collapse') : t('detail.expand')}
           </button>
         )}
       </div>
@@ -97,11 +99,12 @@ export const FileListNote: FC<{
 
 /** 二进制文件提示：不进快照、不参与 diff，通过时也不会被改写或删除 */
 export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
+  const { t } = useTranslation('review')
   if (files.length === 0) return null
   return (
     <FileListNote
       tone="neutral"
-      summary="二进制文件（不参与 diff）"
+      summary={t('detail.binarySummary')}
       files={files}
     />
   )
@@ -109,11 +112,12 @@ export const BinaryFilesNote: FC<{ files: string[] }> = ({ files }) => {
 
 /** 快照之外的线上文件：不会被删，只给一行说明，不新建 UI */
 export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
+  const { t } = useTranslation('review')
   if (files.length === 0) return null
   return (
     <FileListNote
       tone="neutral"
-      summary={`${files.length} 个文件不在快照内，通过时保留（不删除）：`}
+      summary={t('detail.notInSnapshot', { count: files.length })}
       files={files}
     />
   )
@@ -153,6 +157,7 @@ export const shouldUseSplitView = (containerWidth: number | null): boolean =>
  * 剥完完全相同（只改了审核字段）时给出明确文案，而不是一片空白。
  */
 export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
+  const { t } = useTranslation('review')
   // 用「自己的容器宽度」判断，而不是 window.innerWidth：弹窗宽度不等于窗口宽度
   const [containerWidth, setContainerWidth] = useState<number | null>(null)
   const observerRef = useRef<ResizeObserver | null>(null)
@@ -173,7 +178,7 @@ export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
   if (before === after) {
     return (
       <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
-        无内容变化（仅审核字段变化）
+        {t('detail.noContentChange')}
       </div>
     )
   }
@@ -210,6 +215,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   onApprove,
   onReject,
 }) => {
+  const { t } = useTranslation('review')
   const [files, setFiles] = useState<ReviewFileDiff[]>([])
   const [binaryFiles, setBinaryFiles] = useState<string[]>([])
   // 快照之内 → 会被写盘；快照之外不会被删的线上文件 → 一行说明；
@@ -266,7 +272,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       bodyScroll
       footer={
         <div className="flex justify-between">
-          <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
+          <Button variant="ghost" size="sm" onClick={onClose}>{t('detail.close')}</Button>
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -276,7 +282,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
               <ShieldX size={14} className="mr-1" />
-              拒绝
+              {t('detail.reject')}
             </Button>
             <Button
               variant="outline"
@@ -295,12 +301,12 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
               {approving ? (
                 <>
                   <Loader2 size={14} className="mr-1 animate-spin" />
-                  处理中…
+                  {t('detail.processing')}
                 </>
               ) : (
                 <>
                   <ShieldCheck size={14} className="mr-1" />
-                  通过
+                  {t('detail.approve')}
                 </>
               )}
             </Button>
@@ -320,24 +326,24 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
           <h2 className="text-xl font-semibold text-macos-text mb-1 truncate">{entry.name}</h2>
           <div className="flex flex-wrap items-center gap-3 text-xs text-macos-text-tertiary">
             <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-sm font-medium ${kindTone[entry.kind]}`}>
-              {REVIEW_KIND_LABELS[entry.kind]}
+              {reviewKindLabel(entry.kind)}
             </span>
             {/* 基线落后于线上：标出来（通过时后端会拒绝并给出原文错误，不做静默禁用） */}
             {entry.stale && (
               <span
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-orange-50 text-orange-600"
-                title="该快照入队早于线上最近一次通过，现在通过会被拒绝（会把线上内容回退到旧版本）"
+                title={t('detail.staleTitle')}
               >
                 <History size={12} />
-                已过时
+                {t('detail.stale')}
               </span>
             )}
             <span className="inline-flex items-center gap-1">
               <Clock size={12} />
               {formatRelativeTime(entry.timestamp)}
             </span>
-            <span>{entry.source === 'create' ? '新建' : '更新'}</span>
-            <span>{files.length || entry.files.length} 个文件</span>
+            <span>{entry.source === 'create' ? t('detail.create') : t('detail.update')}</span>
+            <span>{t('detail.fileCount', { count: files.length || entry.files.length })}</span>
           </div>
         </div>
       </div>
@@ -369,7 +375,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       {/* 基线已落后：给出原因，不把「点了没反应」当交互。文案压到两行以内（原来三行左右，白吃 diff 的高度） */}
       {entry.stale && (
         <div className="mb-1 rounded-lg border border-orange-100 bg-orange-50 px-2.5 py-1.5 text-xs leading-4 text-orange-700">
-          已过时：通过会被拒绝（会把线上内容回退到旧版本），请基于最新线上内容重新编辑后再提交。
+          {t('detail.staleHint')}
         </div>
       )}
 
@@ -387,19 +393,19 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
           套一层 shrink 得比内容矮的包装，会让 diff 容器溢出包装、而溢出量不计入
           body 的 scrollHeight，底部就变成真的滚不出来（被裁）。 */}
       <div className="flex shrink-0 items-center justify-between mb-2">
-        <span className="text-sm font-medium text-macos-text">变更对比</span>
+        <span className="text-sm font-medium text-macos-text">{t('detail.diffTitle')}</span>
         <span className="text-xs text-macos-text-tertiary">{activeFile?.path || ''}</span>
       </div>
       <div className="flex-1 min-h-[120px] max-h-fit overflow-auto rounded-lg border border-gray-100">
         {loading ? (
           <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
-            加载中…
+            {t('detail.loading')}
           </div>
         ) : activeFile ? (
           <ReviewFileDiffView file={activeFile} />
         ) : (
           <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
-            快照文件为空
+            {t('detail.emptySnapshot')}
           </div>
         )}
       </div>

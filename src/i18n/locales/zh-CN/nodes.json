@@ -1,0 +1,56 @@
+{
+  "page": {
+    "create": "新建节点",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除这个节点吗？此操作不可恢复。",
+    "deleteSuccess": "节点删除成功",
+    "deleteFailed": "节点删除失败，请重试",
+    "managedDeleteBlocked": "审核托管中暂不支持删除"
+  },
+  "types": {
+    "process": "处理",
+    "business": "业务"
+  },
+  "modal": {
+    "titleCreate": "创建新节点",
+    "titleEdit": "编辑节点",
+    "cancel": "取消",
+    "create": "创建",
+    "save": "保存",
+    "name": "节点名称 *",
+    "namePlaceholder": "例如：文档解析与内容获取节点",
+    "nameImmutable": "编辑模式下节点名称不可修改",
+    "description": "节点描述",
+    "descriptionPlaceholder": "简要描述这个节点的用途...",
+    "content": "节点内容 *",
+    "edit": "编辑",
+    "preview": "预览",
+    "contentPlaceholder": "在此输入节点内容，支持 Markdown 格式...\n\n例如：\n# 节点说明\n- 这个节点的核心功能是...\n\n提示：输入@和%可引用其他业务内容",
+    "emptyContent": "暂无内容，请切换到编辑模式输入内容",
+    "exitTitle": "确认退出",
+    "exitMessage": "当前有未保存的修改，确定要退出吗？",
+    "exitConfirm": "退出",
+    "keepEditing": "继续编辑",
+    "toast": {
+      "nameRequired": "请输入节点名称",
+      "nameExists": "节点名称已存在，请使用其他名称",
+      "contentRequired": "请输入节点内容",
+      "createSuccess": "节点创建成功",
+      "updateSuccess": "节点更新成功",
+      "createFailed": "节点创建失败，请重试",
+      "updateFailed": "节点更新失败，请重试"
+    }
+  },
+  "detail": {
+    "close": "关闭",
+    "edit": "编辑",
+    "description": "节点描述",
+    "content": "节点内容",
+    "emptyContent": "暂无内容",
+    "noDetails": "暂无详细信息"
+  },
+  "card": {
+    "history": "历史版本",
+    "noContent": "暂无内容"
+  }
+}

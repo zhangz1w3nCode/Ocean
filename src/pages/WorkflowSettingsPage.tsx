@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { Settings, Sparkles, RotateCcw } from 'lucide-react'
 import { Button, Switch, MarkdownEditor, Dropdown, Input } from '../components/ui'
@@ -11,6 +12,7 @@ import {
 } from '../utils/storage'
 
 export const WorkflowSettingsPage: FC = () => {
+  const { t } = useTranslation('workflows')
   const { addToast } = useToastStore()
   const { llmProviders, loadLLMProviders } = useSettingsStore()
   const [llmReviewConfig, setLlmReviewConfig] = useState<LlmReviewConfig>(getDefaultLlmReviewConfig())
@@ -39,7 +41,7 @@ export const WorkflowSettingsPage: FC = () => {
 
   const handleReviewToggle = async (checked: boolean) => {
     if (checked && llmProviders.length === 0) {
-      addToast('请先在「设置 → LLM」中配置模型提供商', 'error')
+      addToast(t('settings.toast.noProvider'), 'error')
       return
     }
     const next = {
@@ -50,7 +52,7 @@ export const WorkflowSettingsPage: FC = () => {
     setLlmReviewConfig(next)
     const ok = await saveLlmReviewConfig(next)
     if (!ok) {
-      addToast('LLM 智能审核配置保存失败', 'error')
+      addToast(t('settings.toast.saveReviewFailed'), 'error')
     }
   }
 
@@ -61,9 +63,9 @@ export const WorkflowSettingsPage: FC = () => {
       setLlmReviewConfig(next)
       const ok = await saveLlmReviewConfig(next)
       if (ok) {
-        addToast('LLM 智能审核配置已保存', 'success')
+        addToast(t('settings.toast.saveReviewSuccess'), 'success')
       } else {
-        addToast('LLM 智能审核配置保存失败', 'error')
+        addToast(t('settings.toast.saveReviewFailed'), 'error')
       }
     } finally {
       setSavingReview(false)
@@ -82,15 +84,15 @@ export const WorkflowSettingsPage: FC = () => {
         <div className="max-w-2xl mx-auto">
           <div className="flex items-center gap-2 mb-6">
             <Settings size={20} className="text-macos-text-secondary" strokeWidth={1.5} />
-            <h2 className="text-base font-medium text-macos-text">工作流设置</h2>
+            <h2 className="text-base font-medium text-macos-text">{t('settings.title')}</h2>
           </div>
 
           <div className="flex flex-col gap-4">
             {/* 工作流存储路径 */}
             <div className="p-4 rounded-lg border border-gray-100">
-              <div className="text-sm font-medium text-macos-text mb-1">工作流存储路径</div>
+              <div className="text-sm font-medium text-macos-text mb-1">{t('settings.storagePath')}</div>
               <div className="text-xs text-macos-text-tertiary">
-                工作流定义和实例数据存储在 .ocean/workflows/ 目录下
+                {t('settings.storagePathDesc')}
               </div>
               <div className="mt-2 px-3 py-2 bg-gray-50 rounded text-xs font-mono text-macos-text-secondary">
                 .ocean/workflows/
@@ -99,17 +101,17 @@ export const WorkflowSettingsPage: FC = () => {
 
             {/* 实例保留策略 */}
             <div className="p-4 rounded-lg border border-gray-100">
-              <div className="text-sm font-medium text-macos-text mb-1">实例保留</div>
+              <div className="text-sm font-medium text-macos-text mb-1">{t('settings.instanceRetention')}</div>
               <div className="text-xs text-macos-text-tertiary">
-                Agent 使用工作流产生的实例将自动存储在对应工作流的 instance/ 目录下，可在"实例"标签页中查看
+                {t('settings.instanceRetentionDesc')}
               </div>
             </div>
 
             {/* 节点存储路径 */}
             <div className="p-4 rounded-lg border border-gray-100">
-              <div className="text-sm font-medium text-macos-text mb-1">节点存储路径</div>
+              <div className="text-sm font-medium text-macos-text mb-1">{t('settings.nodePath')}</div>
               <div className="text-xs text-macos-text-tertiary">
-                节点定义存储在 .ocean/nodes/ 目录下，跨资产来源共享
+                {t('settings.nodePathDesc')}
               </div>
               <div className="mt-2 px-3 py-2 bg-gray-50 rounded text-xs font-mono text-macos-text-secondary">
                 .ocean/nodes/
@@ -121,7 +123,7 @@ export const WorkflowSettingsPage: FC = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Sparkles size={16} className="text-macos-text-secondary" />
-                  <div className="text-sm font-medium text-macos-text">LLM 智能审核产物</div>
+                  <div className="text-sm font-medium text-macos-text">{t('settings.reviewProduct')}</div>
                 </div>
                 <Switch
                   checked={llmReviewConfig.enabled}
@@ -130,10 +132,7 @@ export const WorkflowSettingsPage: FC = () => {
                 />
               </div>
               <div className="mt-2 text-xs text-macos-text-tertiary leading-relaxed">
-                开启后，执行 <span className="font-mono">ocean workflow complete</span> 提交产物时，
-                由下方选定的 LLM 按提示词校验产物是否按照节点内容执行：
-                审核不通过或 LLM 不可用时产物均不写入、状态不推进，提示重新提交；
-                LLM 不可用时会在报错中说明原因（可修复后重试或关闭本开关）。
+                {t('settings.reviewDesc')}
               </div>
 
               {llmReviewConfig.enabled && (
@@ -141,24 +140,24 @@ export const WorkflowSettingsPage: FC = () => {
                   {/* 提供商 / 模型 */}
                   <div className="grid grid-cols-2 gap-4 mt-4">
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-macos-text mb-2">模型提供商</div>
+                      <div className="text-sm font-medium text-macos-text mb-2">{t('settings.provider')}</div>
                       <Dropdown
                         value={selectedProvider?.id || ''}
                         options={providerOptions}
                         onChange={(v) =>
                           setLlmReviewConfig((c) => ({ ...c, providerId: v, model: '' }))
                         }
-                        placeholder={providerOptions.length ? '请选择提供商' : '暂无可用提供商'}
+                        placeholder={providerOptions.length ? t('settings.selectProvider') : t('settings.noProvider')}
                         className="w-full"
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-macos-text mb-2">模型</div>
+                      <div className="text-sm font-medium text-macos-text mb-2">{t('settings.model')}</div>
                       <Dropdown
                         value={llmReviewConfig.model || selectedProvider?.defaultModel || ''}
                         options={modelOptions}
                         onChange={(v) => setLlmReviewConfig((c) => ({ ...c, model: v }))}
-                        placeholder={modelOptions.length ? '请选择模型' : '该提供商暂无模型'}
+                        placeholder={modelOptions.length ? t('settings.selectModel') : t('settings.noModel')}
                         className="w-full"
                       />
                     </div>
@@ -166,17 +165,14 @@ export const WorkflowSettingsPage: FC = () => {
 
                   {/* 审核提示词 */}
                   <div className="flex items-center justify-between mb-2 mt-5">
-                    <span className="text-sm font-medium text-macos-text">审核提示词</span>
+                    <span className="text-sm font-medium text-macos-text">{t('settings.reviewPrompt')}</span>
                     <Button variant="ghost" size="sm" onClick={handleResetPrompt} className="text-gray-600 hover:text-gray-800">
                       <RotateCcw size={14} className="mr-1.5" />
-                      重置为默认
+                      {t('settings.resetDefault')}
                     </Button>
                   </div>
                   <p className="text-xs text-macos-text-tertiary mb-2">
-                    使用 <code className="bg-gray-100 px-1.5 py-0.5 rounded">{'{{node_task}}'}</code> 注入节点任务内容、
-                    <code className="bg-gray-100 px-1.5 py-0.5 rounded">{'{{artifact}}'}</code> 注入产物内容。
-                    提示词只需描述判断标准（是否按节点内容执行、何为敷衍/占位）；
-                    LLM 输出格式由系统自动约束（对用户不可见），无需在提示词中维护
+                    {t('settings.reviewPromptHint')}
                   </p>
                   <MarkdownEditor
                     value={llmReviewConfig.prompt}
@@ -189,7 +185,7 @@ export const WorkflowSettingsPage: FC = () => {
                   <div className="grid grid-cols-3 gap-4 mt-4">
                     <div>
                       <Input
-                        label="温度 (temperature)"
+                        label={t('settings.temperature')}
                         type="number"
                         min={0}
                         max={2}
@@ -205,7 +201,7 @@ export const WorkflowSettingsPage: FC = () => {
                     </div>
                     <div>
                       <Input
-                        label="最大输出 token"
+                        label={t('settings.maxTokens')}
                         type="number"
                         min={128}
                         step={128}
@@ -220,7 +216,7 @@ export const WorkflowSettingsPage: FC = () => {
                     </div>
                     <div>
                       <Input
-                        label="审核超时 (ms)"
+                        label={t('settings.timeout')}
                         type="number"
                         min={5000}
                         step={1000}
@@ -243,7 +239,7 @@ export const WorkflowSettingsPage: FC = () => {
                       onClick={handleSaveReview}
                       disabled={savingReview}
                     >
-                      {savingReview ? '保存中...' : '保存'}
+                      {savingReview ? t('settings.saving') : t('settings.save')}
                     </Button>
                   </div>
                 </>

@@ -1,7 +1,9 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FileText, BookOpen, Wrench, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { ResourceFile, ResourceFileType } from '../../types'
+import { getDateLocale } from '../../utils/format'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface ResourceDetailModalProps {
@@ -16,9 +18,9 @@ const resourceTypeConfig: Record<
   ResourceFileType,
   { label: string; color: string; bgColor: string; icon: typeof FileText }
 > = {
-  rule: { label: '规则说明', color: '#007AFF', bgColor: '#E3F2FD', icon: FileText },
-  reference: { label: '参考文档', color: '#5856D6', bgColor: '#EDE7F6', icon: BookOpen },
-  tool: { label: '工具说明', color: '#34C759', bgColor: '#E8F5E9', icon: Wrench },
+  rule: { label: 'types.rule', color: '#007AFF', bgColor: '#E3F2FD', icon: FileText },
+  reference: { label: 'types.reference', color: '#5856D6', bgColor: '#EDE7F6', icon: BookOpen },
+  tool: { label: 'types.tool', color: '#34C759', bgColor: '#E8F5E9', icon: Wrench },
 }
 
 export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
@@ -27,6 +29,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
   onEdit,
   resource,
 }) => {
+  const { t } = useTranslation('resources')
   if (!resource) return null
 
   const config = resourceTypeConfig[resource.type] || resourceTypeConfig.reference
@@ -35,7 +38,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
   // 格式化日期
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -59,7 +62,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
             onClick={onClose}
             className="text-gray-500"
           >
-            关闭
+            {t('detail.close')}
           </Button>
           <Button
             variant="outline"
@@ -68,7 +71,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
           >
             <Edit3 size={16} className="mr-1.5" />
-            编辑
+            {t('detail.edit')}
           </Button>
         </div>
       }
@@ -97,7 +100,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
                 color: config.color,
               }}
             >
-              {config.label}
+              {t(config.label)}
             </span>
             {/* 更新时间 */}
             <span className="text-sm text-macos-text-tertiary">
@@ -114,7 +117,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} className="text-macos-text-secondary" />
-              资源描述
+              {t('detail.description')}
             </label>
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-sm text-macos-text-secondary">{resource.description}</p>
@@ -126,13 +129,13 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <FileText size={16} className="text-macos-text-secondary" />
-            资源内容
+            {t('detail.content')}
           </label>
           <div className="bg-gray-50 rounded-lg p-4">
             {resource.content ? (
               <MarkdownRenderer content={resource.content} />
             ) : (
-              <p className="text-sm text-macos-text-tertiary">暂无内容</p>
+              <p className="text-sm text-macos-text-tertiary">{t('detail.emptyContent')}</p>
             )}
           </div>
         </div>

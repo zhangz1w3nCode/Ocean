@@ -23,22 +23,28 @@ export function isCliUsable(status: CliCheckResult | null | undefined): boolean 
   return !!status?.installed && status.working === true
 }
 
-export function getCliPathHint(status: CliCheckResult | null | undefined): string | null {
+/**
+ * 文案翻译函数：需绑定 settings 命名空间（调用方传 react-i18next 的 t）。
+ * 文案本体在 src/i18n/locales/{zh-CN,en-US}/settings.json 的 general.cli 下。
+ */
+export type CliTranslate = (key: string, options?: Record<string, unknown>) => string
+
+export function getCliPathHint(status: CliCheckResult | null | undefined, t: CliTranslate): string | null {
   if (!status?.installed || !status.working) return null
-  const target = status.commandPath || '安装目录'
+  const target = status.commandPath || t('general.cli.targetFallback')
   if (status.shellState === 'found') {
-    return `已安装到 ${target}，你的 shell 里也能直接运行 ocean`
+    return t('general.cli.pathHint.found', { target })
   }
   // unknown（超时 / alias / function / 非路径输出 / 未检测到）按中性提示展示，不显示成错误。
-  return `已安装到 ${target}，未检测到 shell 内置命令，可手动把该目录加入 PATH`
+  return t('general.cli.pathHint.unknown', { target })
 }
 
-export function getCliStatusText(status: CliCheckResult | null | undefined): string {
-  if (!status?.installed) return '未安装'
-  if (isCliUsable(status)) return '已安装且可用'
+export function getCliStatusText(status: CliCheckResult | null | undefined, t: CliTranslate): string {
+  if (!status?.installed) return t('general.cli.status.missing')
+  if (isCliUsable(status)) return t('general.cli.status.ok')
   // 超时/无法判定属于 unknown：不误报「未安装」，也不提示「请重新安装」（避免误导用户重装修一个可能只是探测超时的 CLI）。
-  if (status.workingState === 'unknown') return '已安装，状态未知（探测超时）'
-  return '已安装但无法正常运行，请重新安装'
+  if (status.workingState === 'unknown') return t('general.cli.status.unknown')
+  return t('general.cli.status.failed')
 }
 
 export function canInstallCli(status: CliCheckResult | null | undefined): boolean {
@@ -57,33 +63,37 @@ export interface CliToast {
 }
 
 /** 刷新/检测后的 CLI toast 文案（纯函数，便于单测断言三态语义）。 */
-export function getCliCheckToast(status: CliCheckResult | null | undefined): CliToast {
-  if (isCliUsable(status)) return { text: 'CLI 已安装且可用', type: 'success' }
+export function getCliCheckToast(status: CliCheckResult | null | undefined, t: CliTranslate): CliToast {
+  if (isCliUsable(status)) return { text: t('general.cli.toast.ok'), type: 'success' }
   // unknown（探测超时）：中性提示，绝不出现「无法正常运行」这类确定失败措辞。
   if (status?.installed && status.workingState === 'unknown') {
-    return { text: 'CLI 状态未知：探测超时，可稍后刷新', type: 'info' }
+    return { text: t('general.cli.toast.unknown'), type: 'info' }
   }
   if (status?.installed && !status.working) {
-    return { text: 'CLI 已安装但无法正常运行', type: 'warning' }
+    return { text: t('general.cli.toast.failed'), type: 'warning' }
   }
-  if (status?.installed) return { text: getCliStatusText(status), type: 'warning' }
-  return { text: 'CLI 未安装', type: 'info' }
+  if (status?.installed) return { text: getCliStatusText(status, t), type: 'warning' }
+  return { text: t('general.cli.toast.missing'), type: 'info' }
 }
 
 /** 安装完成后再检测得到的 CLI toast 文案（纯函数，unknown 同样给中性提示）。 */
 export function getCliInstallToast(
   status: CliCheckResult | null | undefined,
   fallbackTarget: string,
+  t: CliTranslate,
 ): CliToast {
   if (isCliUsable(status)) {
-    const hint = getCliPathHint(status)
-    return { text: hint ? `CLI 安装成功。${hint}` : 'CLI 安装成功，已可用', type: 'success' }
+    const hint = getCliPathHint(status, t)
+    return {
+      text: hint ? t('general.cli.toast.installOkWithHint', { hint }) : t('general.cli.toast.installOk'),
+      type: 'success',
+    }
   }
   if (status?.installed && status.workingState === 'unknown') {
-    return { text: 'CLI 状态未知：探测超时，可稍后刷新', type: 'info' }
+    return { text: t('general.cli.toast.unknown'), type: 'info' }
   }
   if (status?.installed && !status.working) {
-    return { text: 'CLI 已安装，但无法正常运行', type: 'warning' }
+    return { text: t('general.cli.toast.installFailedWarn'), type: 'warning' }
   }
-  return { text: `CLI 已安装到 ${fallbackTarget}，但暂时无法确认可用性`, type: 'warning' }
+  return { text: t('general.cli.toast.installTarget', { target: fallbackTarget }), type: 'warning' }
 }

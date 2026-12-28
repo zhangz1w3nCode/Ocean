@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect } from 'react'
 import { Wand2, ArrowLeft, Edit3, Eye, Type, FileText } from 'lucide-react'
 import { Modal, Button, MarkdownEditor, MarkdownRenderer, Input, Textarea } from '../ui'
@@ -21,6 +22,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
   workflowName,
   workflowId,
 }) => {
+  const { t } = useTranslation('flow')
   const { addToast } = useToastStore()
   const { skillFiles, createSkill } = useSkillStore()
   const [step, setStep] = useState<Step>('select')
@@ -41,19 +43,8 @@ export const ApplyModal: FC<ApplyModalProps> = ({
   // 去点形式（workflows/x/WORKFLOW.md）只有 Ocean 自己的 resolveAssetRef 能解析。
   const workflowPath = `.ocean/workflows/${workflowName}/WORKFLOW.md`
 
-  // 生成默认技能内容
-  const generateDefaultSkillContent = () => `# 用户需求
-- $ARGUMENTS
-
-# 工作流
-- 位置：\`${workflowPath}\`
-
-# 强制要求
-- 强制按照\`工作流\`的内容执行
-
-# 禁止事项
-- 不按照强制按照\`工作流\`的内容执行 注意替换内容中的工作流位置
-`
+  // 生成默认技能内容：模板走 flow 命名空间，按当前项目语言生成（en 下不能出现中文）。
+  const generateDefaultSkillContent = () => t('apply.defaultSkillContent', { path: workflowPath })
 
   // 弹窗打开时重置状态
   useEffect(() => {
@@ -86,8 +77,8 @@ export const ApplyModal: FC<ApplyModalProps> = ({
   const applyTargets = [
     {
       id: 'skill' as const,
-      name: '技能',
-      description: '创建一个技能，引用当前工作流',
+      name: t('apply.skillName'),
+      description: t('apply.skillDesc'),
       icon: Wand2,
       color: 'bg-violet-100 text-violet-600',
     },
@@ -97,14 +88,14 @@ export const ApplyModal: FC<ApplyModalProps> = ({
 
   const handleCreateSkill = async () => {
     if (!workflowId) {
-      addToast('工作流ID无效', 'error')
+      addToast(t('apply.noWorkflow'), 'error')
       return
     }
 
     // 检查名称是否已存在
     const existingNames = skillFiles.map((s) => s.name)
     if (existingNames.includes(skillName.trim())) {
-      addToast('当前技能已应用', 'warning')
+      addToast(t('apply.alreadyApplied'), 'warning')
       return
     }
 
@@ -128,14 +119,14 @@ export const ApplyModal: FC<ApplyModalProps> = ({
       })
 
       if (result) {
-        addToast('技能创建成功', 'success')
+        addToast(t('apply.createSuccess'), 'success')
         onClose()
       } else {
-        addToast('创建技能失败，请重试', 'error')
+        addToast(t('apply.createFailed'), 'error')
       }
     } catch (error) {
       console.error('创建技能失败:', error)
-      addToast('创建技能失败，请重试', 'error')
+      addToast(t('apply.createFailed'), 'error')
     } finally {
       setIsCreating(false)
     }
@@ -145,15 +136,15 @@ export const ApplyModal: FC<ApplyModalProps> = ({
     // 验证技能表单
     if (selectedTarget === 'skill') {
       if (!skillName.trim()) {
-        addToast('请输入技能名称', 'warning')
+        addToast(t('apply.nameRequired'), 'warning')
         return
       }
       if (!skillDescription.trim()) {
-        addToast('请输入技能描述', 'warning')
+        addToast(t('apply.descRequired'), 'warning')
         return
       }
       if (!skillContent.trim()) {
-        addToast('请输入技能内容', 'warning')
+        addToast(t('apply.contentRequired'), 'warning')
         return
       }
       handleCreateSkill()
@@ -172,12 +163,12 @@ export const ApplyModal: FC<ApplyModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title="应用到"
+        title={t('apply.titleApply')}
         size="lg"
       >
         <div className="space-y-4">
           <p className="text-sm text-gray-500">
-            选择要将工作流 "{workflowName}" 应用到哪个模块
+            {t('apply.desc', { name: workflowName })}
           </p>
 
           <div className="space-y-2">
@@ -214,7 +205,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`创建${targetInfo?.name || ''}`}
+      title={t('apply.titleCreate', { name: targetInfo?.name || '' })}
       size="xl"
       headerLeft={
         <button
@@ -222,13 +213,13 @@ export const ApplyModal: FC<ApplyModalProps> = ({
           className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
         >
           <ArrowLeft size={16} />
-          返回
+          {t('apply.back')}
         </button>
       }
       footer={
         <div className="flex justify-end gap-3">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={isCreating}>
-            取消
+            {t('apply.cancel')}
           </Button>
           <Button
             variant="outline"
@@ -237,7 +228,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
             disabled={isCreating}
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isCreating ? '创建中...' : `创建${targetInfo?.name || ''}`}
+            {isCreating ? t('apply.creating') : t('apply.create', { name: targetInfo?.name || '' })}
           </Button>
         </div>
       }
@@ -247,10 +238,10 @@ export const ApplyModal: FC<ApplyModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-1.5">
             <Type size={16} className={selectedTarget === 'skill' ? 'text-violet-500' : 'text-gray-500'} />
-            {targetInfo?.name}名称 *
+            {t('apply.nameLabel', { name: targetInfo?.name || '' })}
           </label>
           <Input
-            placeholder={`输入${targetInfo?.name || ''}名称...`}
+            placeholder={t('apply.namePlaceholder', { name: targetInfo?.name || '' })}
             value={currentName}
             onChange={(e) => setCurrentName(e.target.value)}
           />
@@ -261,10 +252,10 @@ export const ApplyModal: FC<ApplyModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-1.5">
               <FileText size={16} className="text-violet-500" />
-              技能描述 *
+              {t('apply.skillDescLabel')}
             </label>
             <Textarea
-              placeholder="描述该技能的用途..."
+              placeholder={t('apply.skillDescPlaceholder')}
               value={skillDescription}
               onChange={(e) => setSkillDescription(e.target.value)}
               rows={2}
@@ -274,7 +265,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
 
         {/* 编辑/预览切换 */}
         <div className="flex items-center justify-between">
-          <h4 className="text-sm font-medium text-gray-700">{targetInfo?.name}内容预览（可编辑）：</h4>
+          <h4 className="text-sm font-medium text-gray-700">{t('apply.preview', { name: targetInfo?.name || '' })}</h4>
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
             <button
               type="button"
@@ -286,7 +277,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
               }`}
             >
               <Edit3 size={14} />
-              编辑
+              {t('apply.edit')}
             </button>
             <button
               type="button"
@@ -298,7 +289,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
               }`}
             >
               <Eye size={14} />
-              预览
+              {t('apply.previewBtn')}
             </button>
           </div>
         </div>
@@ -320,7 +311,7 @@ export const ApplyModal: FC<ApplyModalProps> = ({
               <MarkdownRenderer content={currentContent} />
             ) : (
               <p className="text-sm text-gray-400 text-center py-8">
-                暂无内容
+                {t('apply.empty')}
               </p>
             )}
           </div>

@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { Code, FileText, Loader2 } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
@@ -18,6 +19,7 @@ export const CodebaseDetailModal: FC<CodebaseDetailModalProps> = ({
   onEdit,
   codebase,
 }) => {
+  const { t } = useTranslation('codebases')
   const { readCodebase } = useCodebaseStore()
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(false)
@@ -47,7 +49,7 @@ export const CodebaseDetailModal: FC<CodebaseDetailModalProps> = ({
       footer={
         <div className="flex justify-between">
           <Button variant="ghost" size="sm" onClick={onClose}>
-            关闭
+            {t('detail.close')}
           </Button>
           <Button
             variant="outline"
@@ -55,7 +57,7 @@ export const CodebaseDetailModal: FC<CodebaseDetailModalProps> = ({
             onClick={onEdit}
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
           >
-            编辑
+            {t('detail.edit')}
           </Button>
         </div>
       }
@@ -81,13 +83,13 @@ export const CodebaseDetailModal: FC<CodebaseDetailModalProps> = ({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-macos-text-tertiary">
               <Loader2 size={18} className="animate-spin mr-2" />
-              正在加载 README...
+              {t('detail.loadingReadme')}
             </div>
           ) : content ? (
             <MarkdownRenderer content={content} />
           ) : (
             <p className="text-sm text-macos-text-tertiary text-center py-8">
-              暂无 README 内容
+              {t('detail.emptyReadme')}
             </p>
           )}
         </div>

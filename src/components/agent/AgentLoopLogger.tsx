@@ -16,6 +16,7 @@
  */
 
 import type { FC, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useRef, useEffect, useState } from 'react'
 import {
   Brain,
@@ -65,7 +66,7 @@ export const AgentLoopLogger: FC<AgentLoopLoggerProps> = ({
   isRunning,
   expandedSteps,
   onToggleExpand,
-  title = 'Agent 执行日志',
+  title,
   maxHeight = 500,
   className = '',
   emptyContent,
@@ -75,6 +76,7 @@ export const AgentLoopLogger: FC<AgentLoopLoggerProps> = ({
   defaultCollapsed = false,
   collapsible = true
 }) => {
+  const { t } = useTranslation('agents')
   const containerRef = useRef<HTMLDivElement>(null)
   // 整个日志区域的折叠状态
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed)
@@ -110,11 +112,11 @@ export const AgentLoopLogger: FC<AgentLoopLoggerProps> = ({
             />
           )}
           <Brain size={16} className="text-macos-text-secondary" />
-          <span className="text-sm font-medium text-macos-text">{title}</span>
+          <span className="text-sm font-medium text-macos-text">{title ?? t('loop.defaultTitle')}</span>
         </div>
         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {showStepCount && (
-            <span className="text-xs text-macos-text-tertiary">{steps.length} 条记录</span>
+            <span className="text-xs text-macos-text-tertiary">{t('loop.stepsCount', { count: steps.length })}</span>
           )}
           {headerActions}
         </div>
@@ -153,7 +155,7 @@ export const AgentLoopLogger: FC<AgentLoopLoggerProps> = ({
                   style={{ animationDelay: '300ms' }}
                 />
               </div>
-              <span className="text-xs">等待 Agent 响应...</span>
+              <span className="text-xs">{t('loop.waiting')}</span>
             </div>
           )}
         </div>
@@ -170,6 +172,7 @@ interface StepCardProps {
 }
 
 const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
+  const { t } = useTranslation('agents')
   // 判断是否有可展示的详情
   const hasDetails =
     step.content ||
@@ -216,7 +219,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
         <div className="w-5 h-5 rounded flex items-center justify-center bg-white">{getIcon()}</div>
         <span className="text-sm font-medium text-macos-text flex-1">{step.title}</span>
         {step.status === 'running' && (
-          <span className="text-xs text-macos-text-secondary animate-pulse">执行中...</span>
+          <span className="text-xs text-macos-text-secondary animate-pulse">{t('loop.running')}</span>
         )}
         {step.details?.duration && (
           <span className="text-xs text-macos-text-tertiary">{step.details.duration}ms</span>
@@ -235,7 +238,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
         {step.type === 'thinking' && (step.content || step.details?.response) && (
           <div className="bg-white border-t border-gray-100">
             <div className="px-3 py-2">
-              <div className="text-xs text-macos-text-tertiary mb-1 font-medium">思考内容:</div>
+              <div className="text-xs text-macos-text-tertiary mb-1 font-medium">{t('loop.thinking')}</div>
               <pre className="text-xs font-mono text-macos-text whitespace-pre-wrap break-all bg-gray-50 p-2 rounded border border-gray-200 max-h-96 overflow-y-auto">
                 {step.details?.response || step.content}
               </pre>
@@ -249,7 +252,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
             {/* 输入参数 */}
             {step.details?.toolArgs && (
               <div className="px-3 py-2 border-b border-gray-100">
-                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">输入:</div>
+                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">{t('loop.input')}</div>
                 <pre className="text-xs font-mono text-macos-text whitespace-pre-wrap break-all bg-gray-50 p-2 rounded border border-gray-200">
                   {JSON.stringify(step.details.toolArgs, null, 2)}
                 </pre>
@@ -258,7 +261,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
             {/* 输出结果 */}
             {step.details?.response && (
               <div className="px-3 py-2">
-                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">输出:</div>
+                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">{t('loop.output')}</div>
                 <pre className="text-xs font-mono text-macos-text-secondary whitespace-pre-wrap break-all bg-gray-50 p-2 rounded border border-gray-200 max-h-60 overflow-y-auto">
                   {step.details.response}
                 </pre>
@@ -271,7 +274,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
         {step.type === 'tool_result' && step.details?.response && (
           <div className="bg-white border-t border-gray-100">
             <div className="px-3 py-2">
-              <div className="text-xs text-macos-text-tertiary mb-1 font-medium">输出:</div>
+              <div className="text-xs text-macos-text-tertiary mb-1 font-medium">{t('loop.output')}</div>
               <pre className="text-xs font-mono text-macos-text-secondary whitespace-pre-wrap break-all bg-gray-50 p-2 rounded border border-gray-200 max-h-60 overflow-y-auto">
                 {step.details.response}
               </pre>
@@ -284,7 +287,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
           <div className="bg-white border-t border-gray-100">
             {step.content && (
               <div className="px-3 py-2 border-b border-gray-100">
-                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">执行结果:</div>
+                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">{t('loop.result')}</div>
                 <pre className="text-xs font-mono text-macos-text whitespace-pre-wrap break-all bg-gray-50 p-2 rounded border border-gray-200">
                   {step.content}
                 </pre>
@@ -292,7 +295,7 @@ const StepCard: FC<StepCardProps> = ({ step, isExpanded, onToggleExpand }) => {
             )}
             {step.details?.request && (
               <div className="px-3 py-2">
-                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">统计信息:</div>
+                <div className="text-xs text-macos-text-tertiary mb-1 font-medium">{t('loop.stats')}</div>
                 <pre className="text-xs font-mono text-macos-text-secondary whitespace-pre-wrap break-all bg-gray-50 p-2 rounded border border-gray-200">
                   {step.details.request}
                 </pre>
@@ -330,6 +333,7 @@ export const CompactStepList: FC<CompactStepListProps> = ({
   maxHeight = 300,
   className = ''
 }) => {
+  const { t } = useTranslation('agents')
   return (
     <div className={`space-y-2 ${className}`} style={{ maxHeight, overflowY: 'auto' }}>
       {steps.map((step, index) => (
@@ -349,7 +353,7 @@ export const CompactStepList: FC<CompactStepListProps> = ({
       {isRunning && (
         <div className="flex items-center gap-2 px-2 py-1.5 text-macos-text-tertiary text-xs">
           <Loader2 size={12} className="animate-spin" />
-          <span>执行中...</span>
+          <span>{t('loop.running')}</span>
         </div>
       )}
     </div>

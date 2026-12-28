@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion'
 import {
@@ -8,9 +9,11 @@ import {
 import { Button, Dropdown, MarkdownRenderer } from '../components/ui'
 import { useTaskStore } from '../stores/taskStore'
 import { useToastStore } from '../stores/toastStore'
-import type { TaskSummary, TaskContextFile, TaskStatus } from '../types'
+import type { TaskSummary, TaskContextFile } from '../types'
 import { formatRelativeTime } from '../utils/format'
 import { buildContentSavePayload } from '../utils/taskPayload'
+import { TASK_STATUS_VALUES, taskStatusLabel } from '../utils/taskStatus'
+import { taskContextDisplayName, taskContextDisplayPath } from '../utils/taskContextName'
 import { TaskFormModal, TaskContextModal, TaskContextFormModal, TaskContentModal, TaskTimelineModal, TaskTimelineVisual } from '../components/tasks'
 
 // 任务状态配色（列表/详情/标签页统一）
@@ -28,11 +31,10 @@ const statusDotColors: Record<string, string> = {
   '已取消': 'bg-red-400',
 }
 
-const TASK_STATUS_OPTIONS: TaskStatus[] = ['等待处理', '处理中', '已完成', '已取消']
-
 // ===== 列表视图 =====
 
 const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
+  const { t } = useTranslation('tasks')
   const {
     tasks, isLoaded, loadTasks, selectTask,
     listSearchQuery: searchQuery, listFilterStatus: filterStatus, listSortOrder: sortOrder,
@@ -63,17 +65,17 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
           <Dropdown
             value={filterStatus}
             onChange={(v) => setListState({ listFilterStatus: v })}
-            placeholder="全部状态"
+            placeholder={t('page.allStatus')}
             options={[
-              { value: '', label: '全部状态' },
-              ...TASK_STATUS_OPTIONS.map(s => ({ value: s, label: s })),
+              { value: '', label: t('page.allStatus') },
+              ...TASK_STATUS_VALUES.map(s => ({ value: s, label: taskStatusLabel(t, s) })),
             ]}
           />
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-macos-text-tertiary" />
             <input
               type="text"
-              placeholder="搜索"
+              placeholder={t('page.search')}
               value={searchQuery}
               onChange={(e) => setListState({ listSearchQuery: e.target.value })}
               className="pl-9 pr-4 py-2 w-48 text-sm bg-white border border-gray-200 rounded-lg
@@ -97,7 +99,7 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
           >
             <Plus size={16} className="flex-shrink-0" />
             <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-              创建任务
+              {t('page.create')}
             </span>
           </Button>
         </div>
@@ -107,13 +109,13 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
         {filtered.length > 0 ? (
           <div className="w-full">
             <div className="flex items-center px-3 py-2.5 gap-4 text-xs font-medium text-macos-text-tertiary border-b border-gray-100">
-              <span className="flex-1 min-w-0 text-center">任务名称</span>
-              <span className="flex-1 min-w-0 text-center">处理人</span>
-              <span className="flex-1 min-w-0 text-center">关联仓库</span>
-              <span className="flex-1 min-w-0 text-center">标签</span>
-              <span className="flex-1 min-w-0 text-center">状态</span>
+              <span className="flex-1 min-w-0 text-center">{t('page.table.name')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('page.table.handler')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('page.table.codebases')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('page.table.tags')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('page.table.status')}</span>
               <button onClick={() => setListState({ listSortOrder: sortOrder === 'desc' ? 'asc' : 'desc' })} className="flex-1 min-w-0 flex items-center justify-center gap-1 cursor-pointer hover:text-macos-text transition-colors">
-                更新时间
+                {t('page.table.updatedAt')}
                 {sortOrder === 'desc' ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
               </button>
             </div>
@@ -160,7 +162,7 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
                 </div>
                 <div className="flex-1 min-w-0 flex justify-center">
                   <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusColors[task.status] || statusColors['等待处理']}`}>
-                    {task.status}
+                    {taskStatusLabel(t, task.status)}
                   </span>
                 </div>
                 <span className="flex-1 min-w-0 text-xs text-macos-text-tertiary text-center">
@@ -174,8 +176,8 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
             <div className="w-20 h-20 rounded-full bg-gray-100 flex items-center justify-center">
               <ClipboardList size={32} className="text-macos-text-tertiary" strokeWidth={1.5} />
             </div>
-            <p className="text-sm text-macos-text-tertiary mt-4">{isLoaded ? '暂无任务' : '加载中...'}</p>
-            <p className="text-xs text-macos-text-tertiary mt-1">点击右上角「创建任务」开始</p>
+            <p className="text-sm text-macos-text-tertiary mt-4">{isLoaded ? t('page.empty.title') : t('page.loading')}</p>
+            <p className="text-xs text-macos-text-tertiary mt-1">{t('page.empty.hint')}</p>
           </div>
         )}
       </div>
@@ -194,6 +196,7 @@ const DetailField: FC<{ icon: typeof Clock; label: string; children: React.React
 )
 
 const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
+  const { t } = useTranslation('tasks')
   const { selectedTask, detail, isLoadingDetail, showList, refreshDetail, updateTask, saveTaskContext } = useTaskStore()
   const { addToast } = useToastStore()
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -218,14 +221,14 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
   const handleContentSave = async (content: string) => {
     if (!task) return false
     const success = await updateTask(buildContentSavePayload(task, content))
-    if (!success) addToast('保存任务内容失败，请重试', 'error')
+    if (!success) addToast(t('page.toast.saveContentFailed'), 'error')
     return success
   }
 
   const handleSaveContext = async (contextName: string, content: string, folder: string) => {
     if (!task) return false
     const success = await saveTaskContext(task.name, contextName, content, folder)
-    if (!success) addToast('保存上下文失败，请重试', 'error')
+    if (!success) addToast(t('page.toast.saveContextFailed'), 'error')
     return success
   }
 
@@ -254,36 +257,36 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
         <div className="w-full">
           {isLoadingDetail ? (
             <div className="py-20 text-center">
-              <p className="text-sm text-macos-text-tertiary">加载中...</p>
+              <p className="text-sm text-macos-text-tertiary">{t('page.loading')}</p>
             </div>
           ) : detail ? (
             <div className="grid grid-cols-2 gap-4 items-stretch">
               {/* 基本信息（右上角放大按钮 → 更新任务弹窗，任务内容锁定） */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-bold text-macos-text">基本信息</span>
+                  <span className="text-sm font-bold text-macos-text">{t('page.sections.basic')}</span>
                   <button
                     onClick={onEditClick}
                     disabled={!task}
-                    title="更新任务信息"
+                    title={t('page.updateTask')}
                     className="p-1 rounded-md text-macos-text-tertiary hover:text-macos-text hover:bg-gray-100 transition-colors"
                   >
                     <Maximize2 size={14} strokeWidth={1.5} />
                   </button>
                 </div>
                 <div className="flex flex-col gap-2.5">
-                  <DetailField icon={CircleDot} label="状态">
+                  <DetailField icon={CircleDot} label={t('page.detailFields.status')}>
                     <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusColors[task!.status] || statusColors['等待处理']}`}>
-                      {task!.status}
+                      {taskStatusLabel(t, task!.status)}
                     </span>
                   </DetailField>
-                  <DetailField icon={FileText} label="名称">
+                  <DetailField icon={FileText} label={t('page.detailFields.name')}>
                     <span title={task!.name}>{task!.name}</span>
                   </DetailField>
-                  <DetailField icon={User} label="处理人">
-                    {task!.handler || <span className="text-macos-text-tertiary">未分配</span>}
+                  <DetailField icon={User} label={t('page.detailFields.handler')}>
+                    {task!.handler || <span className="text-macos-text-tertiary">{t('page.unassigned')}</span>}
                   </DetailField>
-                  <DetailField icon={GitBranch} label="仓库">
+                  <DetailField icon={GitBranch} label={t('page.detailFields.codebase')}>
                     {task!.relatedCodebases.length > 0 ? (
                       <span className="flex gap-1 overflow-hidden">
                         {task!.relatedCodebases.map(r => (
@@ -294,7 +297,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                       <span className="text-macos-text-tertiary">-</span>
                     )}
                   </DetailField>
-                  <DetailField icon={Tags} label="标签">
+                  <DetailField icon={Tags} label={t('page.detailFields.tags')}>
                     {task!.tags.length > 0 ? (
                       <span className="flex gap-1 overflow-hidden">
                         {task!.tags.map(t => (
@@ -305,7 +308,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                       <span className="text-macos-text-tertiary">-</span>
                     )}
                   </DetailField>
-                  <DetailField icon={Link2} label="关联">
+                  <DetailField icon={Link2} label={t('page.detailFields.related')}>
                     {task!.relatedTasks && task!.relatedTasks.length > 0 ? (
                       <span className="flex gap-1 overflow-hidden flex-wrap">
                         {task!.relatedTasks.map(rt => (
@@ -317,7 +320,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                     )}
                   </DetailField>
                   {/* 绑定工作流 / 实例（可选项，未绑定时不展示具体值） */}
-                  <DetailField icon={Workflow} label="工作流">
+                  <DetailField icon={Workflow} label={t('page.detailFields.workflow')}>
                     {task!.workflow ? (
                       <span className="flex gap-1 overflow-hidden">
                         <span className="text-xs px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-600 truncate max-w-[140px]" title={task!.workflow}>{task!.workflow}</span>
@@ -329,9 +332,9 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                       <span className="text-macos-text-tertiary">-</span>
                     )}
                   </DetailField>
-                  <DetailField icon={Clock} label="创建">
+                  <DetailField icon={Clock} label={t('page.detailFields.created')}>
                     {task!.createdAt ? formatRelativeTime(task!.createdAt) : '-'}
-                  </DetailField>                  <DetailField icon={Clock} label="更新">
+                  </DetailField>                  <DetailField icon={Clock} label={t('page.detailFields.updated')}>
                     {task!.updatedAt ? formatRelativeTime(task!.updatedAt) : '-'}
                   </DetailField>
                 </div>
@@ -340,11 +343,11 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
               {/* 任务内容（右上角放大编辑，支持 md 编辑/预览） */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-bold text-macos-text">任务内容</span>
+                  <span className="text-sm font-bold text-macos-text">{t('page.sections.content')}</span>
                   <button
                     onClick={() => setIsEditContentOpen(true)}
                     disabled={!task}
-                    title="编辑任务内容"
+                    title={t('page.editContent')}
                     className="p-1 rounded-md text-macos-text-tertiary hover:text-macos-text hover:bg-gray-100 transition-colors"
                   >
                     <Maximize2 size={14} strokeWidth={1.5} />
@@ -354,18 +357,18 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                   {task!.content ? (
                     <MarkdownRenderer content={task!.content} className="text-sm" />
                   ) : (
-                    <p className="text-sm text-macos-text-tertiary text-center py-8">暂无任务内容</p>
+                    <p className="text-sm text-macos-text-tertiary text-center py-8">{t('page.noContent')}</p>
                   )}
                 </div>
               </div>
               {/* 处理时间线（整行，内嵌可视化节点链，右上角放大查看完整大图；参照实例「执行进度」形态） */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 col-span-2">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-bold text-macos-text">处理时间线</span>
+                  <span className="text-sm font-bold text-macos-text">{t('page.sections.timeline')}</span>
                   <button
                     onClick={() => setIsTimelineOpen(true)}
                     disabled={!detail || detail.trace.length === 0}
-                    title="查看完整时间线"
+                    title={t('page.viewTimeline')}
                     className="p-1 rounded-md text-macos-text-tertiary hover:text-macos-text hover:bg-gray-100 transition-colors"
                   >
                     <Maximize2 size={14} strokeWidth={1.5} />
@@ -377,7 +380,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
               {/* 任务上下文 */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 col-span-2">
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-sm font-bold text-macos-text">任务上下文管理</span>
+                  <span className="text-sm font-bold text-macos-text">{t('page.sections.context')}</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -386,7 +389,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                   >
                     <Plus size={14} className="flex-shrink-0" />
                     <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-                      添加上下文
+                      {t('page.addContext')}
                     </span>
                   </Button>
                 </div>
@@ -408,11 +411,11 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                         onClick={() => setViewingContext(ctx)}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm font-medium text-macos-text truncate" title={`${ctx.folder}/${ctx.name}`}>{ctx.name}</span>
+                          <span className="text-sm font-medium text-macos-text truncate" title={taskContextDisplayPath(ctx.folder, ctx.name, t)}>{taskContextDisplayName(ctx.name, t)}</span>
                           <StickyNote size={14} className="text-macos-text-tertiary flex-shrink-0" strokeWidth={1.5} />
                         </div>
                         <p className="text-xs text-macos-text-tertiary truncate" title={ctx.content.split('\n')[0] || ''}>
-                          {ctx.content.split('\n')[0] || '（空）'}
+                          {ctx.content.split('\n')[0] || t('page.emptyValue')}
                         </p>
                         <p className="text-[10px] text-macos-text-tertiary mt-1">
                           {ctx.updatedAt ? formatRelativeTime(ctx.updatedAt) : '-'}
@@ -437,14 +440,14 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                     )
                   })()
                 ) : (
-                  <p className="text-sm text-macos-text-tertiary text-center py-8">暂无上下文，点击「添加上下文」创建</p>
+                  <p className="text-sm text-macos-text-tertiary text-center py-8">{t('page.noContext')}</p>
                 )}
               </div>
 
             </div>
           ) : (
             <div className="py-20 text-center">
-              <p className="text-sm text-macos-text-tertiary">无法加载详情数据</p>
+              <p className="text-sm text-macos-text-tertiary">{t('page.loadFailed')}</p>
             </div>
           )}
         </div>
@@ -527,6 +530,7 @@ const TaskTabItem: FC<{ tab: TaskSummary; isActive: boolean }> = ({ tab, isActiv
 }
 
 const TaskTabs: FC = () => {
+  const { t } = useTranslation('tasks')
   const { openTabs, activeTabId, reorderTabs, showList } = useTaskStore()
 
   return (
@@ -536,7 +540,7 @@ const TaskTabs: FC = () => {
         className={`flex items-center gap-1 px-4 py-1.5 rounded-lg text-xs cursor-grab transition-colors flex-shrink-0 ${activeTabId === null ? 'bg-white text-macos-text shadow-sm border border-gray-200' : 'text-macos-text-secondary hover:bg-gray-100 hover:text-macos-text'}`}
       >
         <Home size={14} strokeWidth={1.5} />
-        <span>首页</span>
+        <span>{t('page.home')}</span>
       </button>
       <Reorder.Group
         axis="x"
@@ -557,6 +561,7 @@ const TaskTabs: FC = () => {
 // ===== 页面入口 =====
 
 export const TaskLibraryPage: FC = () => {
+  const { t } = useTranslation('tasks')
   const { activeTabId, tasks, detail, createTask, updateTask } = useTaskStore()
   const { addToast } = useToastStore()
   const showDetail = activeTabId !== null
@@ -564,17 +569,17 @@ export const TaskLibraryPage: FC = () => {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
 
-  const showDetailError = (action: string) => addToast(`${action}失败，请重试`, 'error')
+  const showDetailError = (action: string) => addToast(t('page.toast.actionFailed', { action }), 'error')
 
   const handleCreate = async (payload: Parameters<typeof createTask>[0]) => {
     const success = await createTask(payload)
-    if (!success) showDetailError('创建任务')
+    if (!success) showDetailError(t('page.toast.createAction'))
     return success
   }
 
   const handleUpdate = async (payload: Parameters<typeof updateTask>[0]) => {
     const success = await updateTask(payload)
-    if (!success) showDetailError('更新任务')
+    if (!success) showDetailError(t('page.toast.updateAction'))
     return success
   }
 

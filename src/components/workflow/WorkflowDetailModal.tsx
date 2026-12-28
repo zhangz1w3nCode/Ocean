@@ -1,9 +1,11 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect } from 'react'
 import { GitBranch, MessageSquare, FileText, Loader2 } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { Workflow } from '../../types'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
+import { getDateLocale } from '../../utils/format'
 
 interface WorkflowDetailModalProps {
   isOpen: boolean
@@ -62,6 +64,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
   onEdit,
   workflow,
 }) => {
+  const { t } = useTranslation('workflows')
   const [workflowContent, setWorkflowContent] = useState<string>('')
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -84,12 +87,12 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
           const content = stripFrontmatter(rawContent)
           setWorkflowContent(content)
         } else {
-          setLoadError('无法加载工作流内容，文件可能不存在')
+          setLoadError(t('detail.loadError'))
           setWorkflowContent('')
         }
       } catch (error) {
         console.error('加载工作流内容失败:', error)
-        setLoadError('加载工作流内容失败')
+        setLoadError(t('detail.loadError'))
         setWorkflowContent('')
       } finally {
         setIsLoading(false)
@@ -104,7 +107,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
   // 格式化日期
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -120,7 +123,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
       footer={
         <div className="flex justify-between">
           <Button variant="ghost" size="sm" onClick={onClose}>
-            关闭
+            {t('detail.close')}
           </Button>
           <Button
             variant="outline"
@@ -128,7 +131,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
             onClick={onEdit}
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
           >
-            编辑
+            {t('detail.edit')}
           </Button>
         </div>
       }
@@ -154,7 +157,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
               workflow
             </span>
             <span className="text-sm text-macos-text-tertiary">
-              更新于 {formatDate(workflow.updatedAt)}
+              {t('detail.updatedAt', { date: formatDate(workflow.updatedAt) })}
             </span>
           </div>
         </div>
@@ -167,7 +170,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} />
-              描述
+              {t('detail.description')}
             </label>
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-sm text-macos-text-secondary">{workflow.description}</p>
@@ -179,13 +182,13 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <FileText size={16} />
-            工作流内容
+            {t('detail.content')}
           </label>
           <div className="bg-gray-50 rounded-lg p-4">
             {isLoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 size={20} className="animate-spin text-gray-400 mr-2" />
-                <span className="text-sm text-macos-text-tertiary">正在加载...</span>
+                <span className="text-sm text-macos-text-tertiary">{t('detail.loading')}</span>
               </div>
             ) : loadError ? (
               <p className="text-sm text-red-500 text-center py-4">
@@ -195,7 +198,7 @@ export const WorkflowDetailModal: FC<WorkflowDetailModalProps> = ({
               <MarkdownRenderer content={workflowContent} />
             ) : (
               <p className="text-sm text-macos-text-tertiary text-center py-4">
-                暂无工作流内容
+                {t('detail.emptyContent')}
               </p>
             )}
           </div>

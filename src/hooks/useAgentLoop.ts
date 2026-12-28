@@ -10,6 +10,7 @@
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react'
+import i18n from '../i18n'
 import type { AgentLoopEvent, AgenticToolConfig, LLMProvider } from '../types'
 import { isElectron } from '../utils/storage'
 
@@ -112,16 +113,16 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'info' as const,
-        title: 'Agent 开始执行',
+        title: i18n.t('agentic:loop.started'),
         status: 'success',
-        content: `任务: ${data.task || ''}`
+        content: i18n.t('agentic:loop.task', { task: data.task || '' })
       }
 
     case 'thinking':
       return {
         ...baseStep,
         type: 'thinking' as const,
-        title: 'LLM 思考',
+        title: i18n.t('agentic:loop.thinking'),
         status: 'success',
         content: data.content || '',
         details: {
@@ -133,7 +134,7 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'tool_call' as const,
-        title: `调用工具: ${data.toolName || ''}`,
+        title: i18n.t('agentic:loop.toolCall', { tool: data.toolName || '' }),
         status: 'running',
         details: {
           toolName: data.toolName,
@@ -146,7 +147,7 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'tool_result' as const,
-        title: '工具返回结果',
+        title: i18n.t('agentic:loop.toolResult'),
         status: data.toolSuccess ? 'success' : 'error',
         content: (data.toolOutput as string)?.substring(0, 500) || '',
         details: {
@@ -158,21 +159,21 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'error' as const,
-        title: '执行错误',
+        title: i18n.t('agentic:loop.error'),
         status: 'error',
-        content: data.error || '未知错误'
+        content: data.error || i18n.t('common:state.unknownError')
       }
 
     case 'agent_end':
       return {
         ...baseStep,
         type: 'result' as const,
-        title: data.success ? '执行完成' : '执行失败',
+        title: data.success ? i18n.t('agentic:loop.completed') : i18n.t('agentic:loop.failed'),
         status: data.success ? 'success' : 'error',
         content: data.result || '',
         details: {
           duration: data.duration,
-          request: `总轮次: ${data.totalTurns}\n工具调用: ${data.totalToolCalls}\n耗时: ${data.duration}ms`
+          request: i18n.t('agentic:loop.stats', { turns: data.totalTurns, tools: data.totalToolCalls, duration: data.duration })
         }
       }
 
@@ -180,7 +181,7 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'turn_start' as const,
-        title: `第 ${data.turnNumber} 轮开始`,
+        title: i18n.t('agentic:loop.turnStart', { n: data.turnNumber }),
         status: 'running',
         details: {
           turnNumber: data.turnNumber
@@ -191,7 +192,7 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'turn_end' as const,
-        title: `第 ${data.turnNumber} 轮结束`,
+        title: i18n.t('agentic:loop.turnEnd', { n: data.turnNumber }),
         status: 'success',
         details: {
           turnNumber: data.turnNumber
@@ -202,7 +203,7 @@ function createStepFromEvent(event: AgentLoopEvent): AgentLoopStep {
       return {
         ...baseStep,
         type: 'info' as const,
-        title: '未知事件',
+        title: i18n.t('agentic:loop.unknownEvent'),
         status: 'pending'
       }
   }
@@ -330,13 +331,13 @@ export function useAgentLoop(options: UseAgentLoopOptions = {}): UseAgentLoopRet
           return [...updatedSteps, {
             id: finalStepId,
             type: 'result' as const,
-            title: success ? '执行完成' : '执行失败',
+            title: success ? i18n.t('agentic:loop.completed') : i18n.t('agentic:loop.failed'),
             status: success ? 'success' as const : 'error' as const,
             content: (data.result as string) || '',
             timestamp: new Date(),
             details: {
               duration: data.duration as number,
-              request: `总轮次: ${data.totalTurns}\n工具调用: ${data.totalToolCalls}\n耗时: ${data.duration}ms`
+              request: i18n.t('agentic:loop.stats', { turns: data.totalTurns, tools: data.totalToolCalls, duration: data.duration })
             }
           }]
         })
@@ -348,12 +349,12 @@ export function useAgentLoop(options: UseAgentLoopOptions = {}): UseAgentLoopRet
   const execute = useCallback(async (config: AgentLoopExecuteConfig): Promise<AgentLoopExecuteResult> => {
     // 检查环境
     if (!isElectron() || !window.electronAPI?.runAgentLoop) {
-      throw new Error('Agent Loop 功能仅在 Electron 环境中可用')
+      throw new Error(i18n.t('agentic:loop.electronOnly'))
     }
 
     // 检查是否在运行中
     if (isRunningRef.current) {
-      throw new Error('Agent Loop 正在执行中，请先中止当前任务')
+      throw new Error(i18n.t('agentic:loop.alreadyRunning'))
     }
 
     setIsRunning(true)
@@ -407,13 +408,13 @@ export function useAgentLoop(options: UseAgentLoopOptions = {}): UseAgentLoopRet
             return [...updatedSteps, {
               id: finalStepId,
               type: 'result' as const,
-              title: '执行完成',
+              title: i18n.t('agentic:loop.completed'),
               status: 'success' as const,
               content: result.result || '',
               timestamp: new Date(),
               details: {
                 duration: result.duration,
-                request: `总轮次: ${result.totalTurns}\n工具调用: ${result.totalToolCalls}\n耗时: ${result.duration}ms`
+                request: i18n.t('agentic:loop.stats', { turns: result.totalTurns, tools: result.totalToolCalls, duration: result.duration })
               }
             }]
           }
@@ -437,7 +438,7 @@ export function useAgentLoop(options: UseAgentLoopOptions = {}): UseAgentLoopRet
       addStep({
         id: `step-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
         type: 'error',
-        title: '执行失败',
+        title: i18n.t('agentic:loop.failed'),
         status: 'error',
         content: errorObj.message,
         timestamp: new Date()
@@ -466,7 +467,7 @@ export function useAgentLoop(options: UseAgentLoopOptions = {}): UseAgentLoopRet
       try {
         await window.electronAPI.abortAgentLoop()
       } catch (error) {
-        console.error('中止 Agent Loop 失败:', error)
+        console.error('Failed to abort Agent Loop:', error)
       }
     }
 

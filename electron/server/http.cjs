@@ -12,6 +12,11 @@ const http = require('http')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { readGeneralSettings } = require('./generalSettings.cjs')
+const { resolveLanguage } = require('../i18n.cjs')
+// 与主进程/渲染层共用同一份字典；缺失时降级为「不翻译」，不允许把网页端启动打挂。
+let errorMessages = null
+try { errorMessages = require('../i18n/errors.cjs') } catch { errorMessages = null }
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -171,8 +176,15 @@ function readBody(req) {
   })
 }
 
-function sendJson(res, status, obj) {
-  const body = JSON.stringify(obj)
+// 统一出口：可选的 localize 只作用于直出错误的 error 字段（401/404 等绕过 handler 包装的文案）。
+// 这样这些中文字面量仍留在 `error:` 位置（字典提取器可见），同时按当前项目语言翻译。
+function sendJson(res, status, obj, localize) {
+  let payload = obj
+  if (typeof localize === 'function' && payload && typeof payload === 'object' && typeof payload.error === 'string') {
+    const localized = localize(payload.error)
+    if (localized !== payload.error) payload = { ...payload, error: localized }
+  }
+  const body = JSON.stringify(payload)
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Content-Length': Buffer.byteLength(body),
@@ -180,11 +192,37 @@ function sendJson(res, status, obj) {
   res.end(body)
 }
 
-function createServer({ handlers, pushEmitter, distDir, token: fixedToken }) {
+function createServer({ handlers, pushEmitter, distDir, token: fixedToken, getLanguage }) {
   // 启动随机 token（测试/脚本可用 OCEAN_WEB_TOKEN 固定）
   const token = fixedToken || crypto.randomBytes(24).toString('hex')
   let projectSet = false
+  // 当前项目：用于解析「http.cjs 自身直出」的 401/404 文案语言（handler 结果另有 wrapper 兜底）。
+  let currentProject = null
+  let languageCache = null
   const sseClients = new Set()
+
+  const resolveHttpLanguage = () => {
+    if (typeof getLanguage === 'function') {
+      try { return getLanguage() } catch { return 'zh-CN' }
+    }
+    const key = currentProject || ''
+    if (languageCache && languageCache.project === key) return languageCache.value
+    let value = 'zh-CN'
+    try {
+      value = resolveLanguage({
+        appConfig: currentProject ? { lastProjectPath: currentProject } : null,
+        readGeneralSettings,
+      })
+    } catch { value = 'zh-CN' }
+    languageCache = { project: key, value }
+    return value
+  }
+
+  // 把 http.cjs 直出的错误文案接入同一字典（非 en 原样返回）。
+  const localize = (message) => {
+    if (!errorMessages || typeof errorMessages.localizeMessage !== 'function') return message
+    try { return errorMessages.localizeMessage(message, resolveHttpLanguage()) } catch { return message }
+  }
 
   pushEmitter.on('push', ({ channel, payload }) => {
     const frame = `data: ${JSON.stringify({ channel, payload })}\n\n`
@@ -217,12 +255,22 @@ function createServer({ handlers, pushEmitter, distDir, token: fixedToken }) {
     // 0 个 handler 使用 event 参数（已核实），null 占位即可
     const result = await handler(null, ...args)
     if (channel === 'set-project-path' || channel === 'init-project-dir') projectSet = true
+    if (channel === 'set-project-path') {
+      currentProject = typeof args[0] === 'string' && args[0] ? args[0] : null
+      languageCache = null
+    } else if (channel === 'init-project-dir' && typeof args[0] === 'string' && args[0]) {
+      currentProject = args[0]
+      languageCache = null
+    } else if (channel === 'save-general-settings') {
+      // 语言变更：清掉缓存，下一次直出错误按新 general.json 解析
+      languageCache = null
+    }
     return result === undefined ? { success: true } : result
   }
 
   function serveStatic(res, pathname) {
     if (!fs.existsSync(distDir)) {
-      sendJson(res, 404, { error: `dist 未构建：${distDir}，请先执行 pnpm web:build` })
+      sendJson(res, 404, { error: `dist 未构建：${distDir}，请先执行 pnpm web:build` }, localize)
       return
     }
     let rel
@@ -278,7 +326,7 @@ function createServer({ handlers, pushEmitter, distDir, token: fixedToken }) {
 
     // 鉴权：静态资源（含注入 token 的首页）不需要 token，API 与 SSE 必须带
     if (url.pathname.startsWith('/api/') && requestToken(req, url) !== token) {
-      sendJson(res, 401, { success: false, error: 'invalid or missing token（从服务端首页获取 token）' })
+      sendJson(res, 401, { success: false, error: 'invalid or missing token（从服务端首页获取 token）' }, localize)
       return
     }
 

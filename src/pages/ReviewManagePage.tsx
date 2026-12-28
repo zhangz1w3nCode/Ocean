@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle, Loader2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { Button, Dropdown } from '../components/ui'
@@ -27,7 +28,8 @@ import {
 import type { ReviewConfig } from '../types'
 
 const TYPE_OPTIONS: { value: ReviewTypeFilter; label: string }[] = [
-  { value: 'all', label: '全部类型' },
+  // 本页 t() 已绑定 review 命名空间，筛选项一律用相对 key（带 review. 前缀会渲染原始 key）
+  { value: 'all', label: 'manage.allTypes' },
   ...(Object.keys(REVIEW_KIND_LABELS) as Array<keyof typeof REVIEW_KIND_LABELS>).map((kind) => ({
     value: kind,
     label: REVIEW_KIND_LABELS[kind],
@@ -35,9 +37,9 @@ const TYPE_OPTIONS: { value: ReviewTypeFilter; label: string }[] = [
 ]
 
 const STATUS_LABELS: Record<ReviewStatusFilter, string> = {
-  pending: '待审',
-  rejected: '已拒绝',
-  approved: '已通过',
+  pending: 'manage.status.pending',
+  rejected: 'manage.status.rejected',
+  approved: 'manage.status.approved',
 }
 
 // 状态筛选文案固定，不带数量：数量会随实时刷新跳动，筛选器只承担“选哪个状态”的职责
@@ -48,6 +50,7 @@ const buildStatusOptions = (): { value: string; label: string }[] => [
 ]
 
 export const ReviewManagePage: FC = () => {
+  const { t } = useTranslation('review')
   const { status, pending, rejected, approved, loading, load, approve, reject } = useReviewStore()
   const { addToast } = useToastStore()
   const { llmProviders, loadLLMProviders } = useSettingsStore()
@@ -96,9 +99,9 @@ export const ReviewManagePage: FC = () => {
             detailEntry.kind,
           )
           if (generated) message = generated
-          else addToast('生成提交信息失败，改用默认提交信息', 'warning')
+          else addToast(t('manage.toast.generateCommitFailed'), 'warning')
         } else {
-          addToast('未找到可用的 LLM，改用默认提交信息', 'warning')
+          addToast(t('manage.toast.noLlm'), 'warning')
         }
       } catch (error) {
         console.error('生成提交信息失败，改用默认信息:', error)
@@ -107,10 +110,10 @@ export const ReviewManagePage: FC = () => {
 
     const res = await approve(detailEntry, message)
     if (res.success) {
-      addToast('审核通过', 'success')
+      addToast(t('manage.toast.approved'), 'success')
       setDetailEntry(null)
     } else {
-      addToast(`审核通过失败：${res.error || '未知错误'}`, 'error')
+      addToast(t('manage.toast.approveFailed', { error: res.error || t('common:state.unknownError') }), 'error')
     }
   }
 
@@ -118,11 +121,11 @@ export const ReviewManagePage: FC = () => {
     if (!rejectEntry) return
     const res = await reject(rejectEntry, reason)
     if (res.success) {
-      addToast('已拒绝，快照保留在审核队列', 'success')
+      addToast(t('manage.toast.rejected'), 'success')
       setRejectEntry(null)
       setDetailEntry(null)
     } else {
-      addToast(`拒绝失败：${res.error || '未知错误'}`, 'error')
+      addToast(t('manage.toast.rejectFailed', { error: res.error || t('common:state.unknownError') }), 'error')
     }
   }
 
@@ -137,9 +140,9 @@ export const ReviewManagePage: FC = () => {
             <div className="w-20 h-20 rounded-full bg-gray-100 flex items-center justify-center mb-4">
               <ShieldCheck size={32} className="text-macos-text-tertiary" />
             </div>
-            <p className="text-sm font-medium text-macos-text mb-1">尚未开启资产 git 托管</p>
+            <p className="text-sm font-medium text-macos-text mb-1">{t('manage.notManagedTitle')}</p>
             <p className="text-xs text-macos-text-tertiary mb-4">
-              开启后，六类资产的创建与更新会先进入审核队列，通过后才落盘并产生提交
+              {t('manage.notManagedDesc')}
             </p>
             <Button
               variant="outline"
@@ -147,7 +150,7 @@ export const ReviewManagePage: FC = () => {
               onClick={() => setReviewSubPage('settings')}
               className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg"
             >
-              去设置
+              {t('manage.goSettings')}
             </Button>
           </>
         )}
@@ -161,13 +164,13 @@ export const ReviewManagePage: FC = () => {
       <div className="h-16 px-6 flex items-center justify-end gap-3">
         <Dropdown
           value={typeFilter}
-          options={TYPE_OPTIONS}
+          options={TYPE_OPTIONS.map((o) => ({ ...o, label: t(o.label) }))}
           onChange={(v) => setTypeFilter(v as ReviewTypeFilter)}
           className="w-28"
         />
         <Dropdown
           value={statusFilter}
-          options={buildStatusOptions()}
+          options={buildStatusOptions().map((o) => ({ ...o, label: t(o.label) }))}
           onChange={(v) => setStatusFilter(v as ReviewStatusFilter)}
           className="w-32"
         />
@@ -191,7 +194,7 @@ export const ReviewManagePage: FC = () => {
             onClick={() => { void load({ force: true }) }}
             disabled={loading}
             className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg px-3 py-2"
-            title="刷新"
+            title={t('manage.refresh')}
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </Button>
@@ -203,7 +206,7 @@ export const ReviewManagePage: FC = () => {
         {statusFilter === 'pending' && status.pendingCommits > 0 && (
           <div className="max-w-6xl mx-auto mb-3 flex items-start gap-1.5 text-xs text-amber-600">
             <AlertCircle size={14} className="mt-0.5 shrink-0" />
-            <span>存在 {status.pendingCommits} 个未提交变更（不影响保存与入队；审核通过只提交该资产范围内的变更）</span>
+            <span>{t('manage.pendingCommits', { count: status.pendingCommits })}</span>
           </div>
         )}
 
@@ -229,10 +232,10 @@ export const ReviewManagePage: FC = () => {
             </div>
             <p className="text-xs text-macos-text-tertiary">
               {statusFilter === 'pending'
-                ? '暂无待审变更：资产的创建与更新会先进入这里'
+                ? t('manage.empty.pending')
                 : statusFilter === 'rejected'
-                  ? '暂无已拒绝的变更'
-                  : '暂无已通过的提交'}
+                  ? t('manage.empty.rejected')
+                  : t('manage.empty.approved')}
             </p>
           </div>
         )}

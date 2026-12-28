@@ -42,10 +42,16 @@ export interface AssetGraphConfig {
 // 资产来源：决定 agent frontmatter 读取/写入哪一侧块（pi / claude / codex）
 export type AssetRoot = 'claude' | 'pi' | 'codex'
 
+// 界面语言（项目级偏好，持久化在当前项目 .ocean/setting/general.json）
+export type AppLanguage = 'zh-CN' | 'en-US'
+
 // 应用配置
 export interface AppConfig {
   recentProjects: Project[]     // 最近打开的项目列表
   lastProjectPath: string | null  // 上次打开的项目路径
+  // 上次使用的界面语言：仅当没有可用的 lastProjectPath（或该项目没有语言记录）时作为冷启动回落。
+  // 每次项目语言变化都会同步更新，保证「项目管理页」这类无项目界面沿用上次语言。
+  lastLanguage?: AppLanguage
   maxRecentProjects: number     // 最大最近项目数
   sidebarNavOrder?: string[]    // 侧边栏导航项顺序（存储 PageType 的 id）
   knowledgeGraphConfig?: KnowledgeGraphConfig  // 知识图谱配置
@@ -492,7 +498,8 @@ export interface TaskContextFile {
 export interface TaskTraceEvent {
   ts: string
   type: string
-  message: string
+  /** 历史字段：仅改造前的旧事件有中文说明；新事件只写 type + 参数，展示层按语言组装。 */
+  message?: string
   from?: string
   to?: string
   fields?: string[]

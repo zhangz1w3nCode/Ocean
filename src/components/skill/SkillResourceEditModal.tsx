@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Modal, Input, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { Edit3, Eye } from 'lucide-react'
@@ -24,8 +25,9 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
   initialData = null,
   existingNames = [],
   filePlaceholder = 'filename',
-  contentPlaceholder = '# 在此输入文件内容...',
+  contentPlaceholder,
 }) => {
+  const { t } = useTranslation('skills')
   const { addToast } = useToastStore()
   const [fileName, setFileName] = useState('')
   const [fileContent, setFileContent] = useState('')
@@ -60,15 +62,15 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
 
   const handleSubmit = async () => {
     if (!fileName.trim()) {
-      addToast('请输入文件名', 'warning')
+      addToast(t('resourceEdit.toast.nameRequired'), 'warning')
       return
     }
     if (!fileContent.trim()) {
-      addToast('请输入文件内容', 'warning')
+      addToast(t('resourceEdit.toast.contentRequired'), 'warning')
       return
     }
     if (mode === 'create' && existingNames.includes(fileName.trim())) {
-      addToast('文件名已存在', 'warning')
+      addToast(t('resourceEdit.toast.nameExists'), 'warning')
       return
     }
 
@@ -78,7 +80,7 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
       initialSnapshot.current = getSnapshot()
       onClose()
     } else {
-      addToast('保存失败', 'error')
+      addToast(t('resourceEdit.toast.saveFailed'), 'error')
     }
   }
 
@@ -88,20 +90,20 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
         layoutKey="skill-resource"
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'create' ? '新建文件' : '编辑文件'}
+        title={mode === 'create' ? t('resourceEdit.titleCreate') : t('resourceEdit.titleEdit')}
         size="lg"
         footer={
           <div className="flex justify-end gap-3">
-            <Button variant="ghost" size="sm" onClick={() => handleClose()}>取消</Button>
+            <Button variant="ghost" size="sm" onClick={() => handleClose()}>{t('resourceEdit.cancel')}</Button>
             <Button variant="outline" size="sm" onClick={handleSubmit} className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg">
-              {mode === 'create' ? '创建' : '保存'}
+              {mode === 'create' ? t('resourceEdit.create') : t('resourceEdit.save')}
             </Button>
           </div>
         }
       >
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden pr-2 space-y-4">
           <div>
-            <label className="block text-xs text-gray-500 mb-1">文件名</label>
+            <label className="block text-xs text-gray-500 mb-1">{t('resourceEdit.fileName')}</label>
             <Input
               placeholder={filePlaceholder}
               value={fileName}
@@ -110,12 +112,12 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
               autoFocus
             />
             {mode === 'edit' && (
-              <p className="mt-1 text-xs text-macos-text-tertiary">编辑模式下文件名不可修改</p>
+              <p className="mt-1 text-xs text-macos-text-tertiary">{t('resourceEdit.fileNameImmutable')}</p>
             )}
           </div>
           <div className="flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs text-gray-500">文件内容</label>
+              <label className="block text-xs text-gray-500">{t('resourceEdit.fileContent')}</label>
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
                 <button
                   type="button"
@@ -127,7 +129,7 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('resourceEdit.edit')}
                 </button>
                 <button
                   type="button"
@@ -139,14 +141,14 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('resourceEdit.preview')}
                 </button>
               </div>
             </div>
             {viewMode === 'edit' ? (
               <div className="flex-1 min-h-0">
                 <MarkdownEditor
-                  placeholder={contentPlaceholder}
+                  placeholder={contentPlaceholder ?? t('resourceEdit.contentPlaceholder')}
                   value={fileContent}
                   onChange={(e) => setFileContent(e.target.value)}
                   className="font-mono text-sm h-full"
@@ -158,7 +160,7 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
                   <MarkdownRenderer content={fileContent} />
                 ) : (
                   <p className="text-sm text-macos-text-tertiary text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('resourceEdit.emptyContent')}
                   </p>
                 )}
               </div>
@@ -169,10 +171,10 @@ export const SkillResourceEditModal: FC<SkillResourceEditModalProps> = ({
 
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('resourceEdit.exitTitle')}
+        message={t('resourceEdit.exitMessage')}
+        confirmText={t('resourceEdit.exitConfirm')}
+        cancelText={t('resourceEdit.keepEditing')}
         onConfirm={() => {
           setShowConfirm(false)
           onClose()

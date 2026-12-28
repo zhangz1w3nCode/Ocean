@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Play, Square, X, Clock, FileText, ArrowRight, ListChecks, StickyNote } from 'lucide-react'
@@ -20,15 +21,18 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { formatRelativeTime } from '../../utils/format'
+import { taskStatusLabel } from '../../utils/taskStatus'
+import { formatTaskTraceMessage, taskTraceFieldLabel } from '../../utils/taskTrace'
+import { taskContextDisplayName } from '../../utils/taskContextName'
 import type { TaskTraceEvent } from '../../types'
 
 // 时间线事件类型标签与徽标配色（列表/可视化图/弹窗共用）
 export const traceTypeLabels: Record<string, string> = {
-  'task-created': '创建任务',
-  'task-updated': '更新字段',
-  'status-changed': '状态变更',
-  'context-created': '新增上下文',
-  'context-updated': '更新上下文',
+  'task-created': 'timeline.eventType.taskCreated',
+  'task-updated': 'timeline.eventType.taskUpdated',
+  'status-changed': 'timeline.eventType.statusChanged',
+  'context-created': 'timeline.eventType.contextCreated',
+  'context-updated': 'timeline.eventType.contextUpdated',
 }
 
 export const traceTypeColors: Record<string, string> = {
@@ -93,6 +97,7 @@ const traceRingColors: Record<string, string> = {
   'context-updated': 'ring-gray-100',
 }
 const TimelineEventNode: FC<NodeProps<TimelineEventNodeType>> = ({ data, selected }) => {
+  const { t } = useTranslation('tasks')
   const evt = data.evt
   return (
     <div
@@ -104,14 +109,14 @@ const TimelineEventNode: FC<NodeProps<TimelineEventNodeType>> = ({ data, selecte
       <div className="flex items-center gap-2 flex-wrap">
         <div className={`w-2 h-2 rounded-full flex-shrink-0 ${traceDotColors[evt.type] || 'bg-gray-400'}`} />
         <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${traceTypeColors[evt.type] || 'bg-gray-100 text-gray-500'}`}>
-          {traceTypeLabels[evt.type] || evt.type}
+          {traceTypeLabels[evt.type] ? t(traceTypeLabels[evt.type]) : evt.type}
         </span>
         <span className="text-[10px] text-macos-text-tertiary font-mono" title={evt.ts}>
           {evt.ts ? formatRelativeTime(evt.ts) : '-'}
         </span>
       </div>
-      <p className="text-xs text-macos-text break-words mt-1 leading-relaxed" title={evt.message}>
-        {evt.message || '-'}
+      <p className="text-xs text-macos-text break-words mt-1 leading-relaxed" title={formatTaskTraceMessage(evt, t)}>
+        {formatTaskTraceMessage(evt, t) || '-'}
       </p>
     </div>
   )
@@ -204,6 +209,7 @@ interface TaskTimelineVisualProps {
 // 事件按时间正序从左到右排成横向节点链（带箭头连线），画布平移/缩放/自适应视野，
 // 详情页内嵌卡片与放大弹窗共用。
 export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status, fullHeight = false }) => {
+  const { t } = useTranslation('tasks')
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [panelWidth, setPanelWidth] = useState(PANEL_DEFAULT_W)
   const isTerminal = status === '已完成' || status === '已取消'
@@ -225,10 +231,10 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
       id, type, position: { x, y: 10 }, data: { label }, draggable: false, selectable: false, focusable: false,
     })
     return [
-      marker('tl-start', 'timeline-start', '开始', 0),
+      marker('tl-start', 'timeline-start', t('timeline.start'), 0),
       ...eventNodes,
       // 结束节点仅在任务终态出现（已完成/已取消）
-      ...(isTerminal ? [marker('tl-end', 'timeline-end', '结束', (sorted.length + 1) * 300)] : []),
+      ...(isTerminal ? [marker('tl-end', 'timeline-end', t('timeline.end'), (sorted.length + 1) * 300)] : []),
     ]
   }, [trace, isTerminal, selectedNodeId])
 
@@ -312,7 +318,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
   const panelW = Math.max(PANEL_MIN_W, Math.min(panelWidth, (box.w || panelWidth + PANEL_EDGE_GAP) - PANEL_EDGE_GAP))
 
   if (trace.length === 0) {
-    return <p className="text-sm text-macos-text-tertiary text-center py-8">暂无事件记录</p>
+    return <p className="text-sm text-macos-text-tertiary text-center py-8">{t('timeline.empty')}</p>
   }
 
   return (
@@ -358,7 +364,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
               <div className="flex items-center gap-2 min-w-0">
                 <div className={`w-2 h-2 rounded-full flex-shrink-0 ${traceDotColors[selectedEvent.type] || 'bg-gray-400'}`} />
                 <span className={`text-xs px-2 py-0.5 rounded-md font-medium flex-shrink-0 ${traceTypeColors[selectedEvent.type] || 'bg-gray-100 text-gray-500'}`}>
-                  {traceTypeLabels[selectedEvent.type] || selectedEvent.type}
+                  {traceTypeLabels[selectedEvent.type] ? t(traceTypeLabels[selectedEvent.type]) : selectedEvent.type}
                 </span>
               </div>
               <button
@@ -373,26 +379,26 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                 <div className="flex items-start gap-2">
                   <Clock size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                   <div className="min-w-0">
-                    <p className="text-xs text-macos-text-tertiary mb-0.5">发生时间</p>
+                    <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.occurredAt')}</p>
                     <p className="text-sm text-macos-text font-mono break-all">{selectedEvent.ts}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2">
                   <FileText size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                   <div className="min-w-0">
-                    <p className="text-xs text-macos-text-tertiary mb-0.5">说明</p>
-                    <p className="text-sm text-macos-text break-words">{selectedEvent.message || '-'}</p>
+                    <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.description')}</p>
+                    <p className="text-sm text-macos-text break-words">{formatTaskTraceMessage(selectedEvent, t) || '-'}</p>
                   </div>
                 </div>
                 {selectedEvent.from != null && selectedEvent.to != null && (
                   <div className="flex items-start gap-2">
                     <ArrowRight size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                     <div className="min-w-0">
-                      <p className="text-xs text-macos-text-tertiary mb-0.5">状态变更</p>
+                      <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.statusChange')}</p>
                       <p className="text-sm text-macos-text flex items-center gap-1.5 flex-wrap">
-                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.from)}`}>{selectedEvent.from}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.from)}`}>{taskStatusLabel(t, selectedEvent.from)}</span>
                         <ArrowRight size={12} className="text-macos-text-tertiary" />
-                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.to)}`}>{selectedEvent.to}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusBadgeClass(selectedEvent.to)}`}>{taskStatusLabel(t, selectedEvent.to)}</span>
                       </p>
                     </div>
                   </div>
@@ -401,10 +407,10 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                   <div className="flex items-start gap-2">
                     <ListChecks size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                     <div className="min-w-0">
-                      <p className="text-xs text-macos-text-tertiary mb-0.5">变更字段</p>
+                      <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.changedFields')}</p>
                       <p className="text-sm text-macos-text flex gap-1 flex-wrap">
                         {selectedEvent.fields.map(f => (
-                          <span key={f} className="text-xs px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-600">{f}</span>
+                          <span key={f} className="text-xs px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-600">{taskTraceFieldLabel(t, f)}</span>
                         ))}
                       </p>
                     </div>
@@ -414,8 +420,8 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                   <div className="flex items-start gap-2">
                     <StickyNote size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                     <div className="min-w-0">
-                      <p className="text-xs text-macos-text-tertiary mb-0.5">上下文</p>
-                      <p className="text-sm text-macos-text break-words">{selectedEvent.name}</p>
+                      <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.context')}</p>
+                      <p className="text-sm text-macos-text break-words">{taskContextDisplayName(selectedEvent.name, t)}</p>
                     </div>
                   </div>
                 )}

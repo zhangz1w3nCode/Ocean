@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { Plus, Trash2, X, FileCode, FileText, FolderOpen, Edit3 } from 'lucide-react'
 import { Modal, Button, Textarea, Input, ConfirmModal } from '../ui'
@@ -16,25 +17,25 @@ interface SkillResourceManagerProps {
 
 const resourceTypeConfig = {
   scripts: {
-    label: '脚本文件',
+    label: 'resourceTypes.scripts.label',
     icon: FileCode,
     color: 'text-violet-600',
     bgColor: 'bg-violet-50',
-    description: '存放 Python、JavaScript 等脚本文件',
+    description: 'resourceTypes.scripts.description',
   },
   references: {
-    label: '参考文档',
+    label: 'resourceTypes.references.label',
     icon: FileText,
     color: 'text-blue-600',
     bgColor: 'bg-blue-50',
-    description: '存放技术文档、API 说明等',
+    description: 'resourceTypes.references.description',
   },
   examples: {
-    label: '示例文档',
+    label: 'resourceTypes.examples.label',
     icon: FolderOpen,
     color: 'text-green-600',
     bgColor: 'bg-green-50',
-    description: '存放使用示例、案例说明等',
+    description: 'resourceTypes.examples.description',
   },
 }
 
@@ -57,6 +58,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [deletingFileName, setDeletingFileName] = useState<string | null>(null)
 
+  const { t } = useTranslation('skills')
   const config = resourceTypeConfig[resourceType]
   const IconComponent = config.icon
 
@@ -91,12 +93,12 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
   // 保存到草稿
   const handleSave = () => {
     if (!fileName.trim()) {
-      addToast('请输入文件名', 'warning')
+      addToast(t('resourceManager.toast.nameRequired'), 'warning')
       return
     }
 
     if (!fileContent.trim()) {
-      addToast('请输入文件内容', 'warning')
+      addToast(t('resourceManager.toast.contentRequired'), 'warning')
       return
     }
 
@@ -107,7 +109,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
         ? files.map((f) => (f.name === name ? { name, content: fileContent } : f))
         : [...files, { name, content: fileContent }],
     )
-    addToast('已加入草稿，保存技能后生效', 'info')
+    addToast(t('resourceManager.toast.added'), 'info')
     resetEditState()
   }
 
@@ -121,7 +123,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
   const handleConfirmDelete = () => {
     if (!deletingFileName) return
     onChange(files.filter((f) => f.name !== deletingFileName))
-    addToast('已从草稿移除，保存技能后生效', 'info')
+    addToast(t('resourceManager.toast.removed'), 'info')
     setDeleteConfirmOpen(false)
     setDeletingFileName(null)
   }
@@ -131,12 +133,12 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
-        title={`管理 ${config.label}`}
+        title={t('resourceManager.manage', { label: t(config.label) })}
         size="xl"
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={handleClose}>
-              关闭
+              {t('resourceManager.close')}
             </Button>
           </div>
         }
@@ -150,7 +152,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
                 {resourceType}/
               </span>
             </div>
-            <p className="text-xs text-gray-500">{config.description}</p>
+            <p className="text-xs text-gray-500">{t(config.description)}</p>
           </div>
 
           {/* 编辑区域 */}
@@ -158,7 +160,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
             <div className="space-y-3 border border-gray-200 rounded-lg p-4">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-medium text-gray-700">
-                  {editingFileName ? '编辑文件' : '新建文件'}
+                  {editingFileName ? t('resourceManager.editFile') : t('resourceManager.newFile')}
                 </h4>
                 <button
                   onClick={resetEditState}
@@ -169,7 +171,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs text-gray-500 mb-1">文件名</label>
+                <label className="block text-xs text-gray-500 mb-1">{t('resourceManager.fileName')}</label>
                 <Input
                   placeholder={resourceType === 'scripts' ? 'main.py' : 'api-docs.md'}
                   value={fileName}
@@ -179,9 +181,9 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs text-gray-500 mb-1">文件内容</label>
+                <label className="block text-xs text-gray-500 mb-1">{t('resourceManager.fileContent')}</label>
                 <Textarea
-                  placeholder={resourceType === 'scripts' ? '# 脚本内容...' : '# 文档内容...'}
+                  placeholder={resourceType === 'scripts' ? t('resourceManager.scriptPlaceholder') : t('resourceManager.docPlaceholder')}
                   value={fileContent}
                   onChange={(e) => setFileContent(e.target.value)}
                   rows={10}
@@ -191,10 +193,10 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
 
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={resetEditState}>
-                  取消
+                  {t('resourceManager.cancel')}
                 </Button>
                 <Button variant="outline" size="sm" onClick={handleSave}>
-                  保存
+                  {t('resourceManager.save')}
                 </Button>
               </div>
             </div>
@@ -230,8 +232,8 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
                   ))
                 ) : (
                   <div className="p-8 text-center">
-                    <p className="text-sm text-gray-400 mb-2">暂无文件</p>
-                    <p className="text-xs text-gray-300">点击下方按钮添加文件</p>
+                    <p className="text-sm text-gray-400 mb-2">{t('resourceManager.emptyTitle')}</p>
+                    <p className="text-xs text-gray-300">{t('resourceManager.emptyHint')}</p>
                   </div>
                 )}
               </div>
@@ -244,7 +246,7 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
                 className="w-full border-dashed"
               >
                 <Plus size={16} />
-                添加文件
+                {t('resourceManager.addFile')}
               </Button>
             </>
           )}
@@ -254,10 +256,10 @@ export const SkillResourceManager: FC<SkillResourceManagerProps> = ({
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message={`确定要从草稿中移除文件 "${deletingFileName}" 吗？保存技能后生效。`}
-        confirmText="移除"
-        cancelText="取消"
+        title={t('resourceManager.deleteTitle')}
+        message={t('resourceManager.deleteMessage', { name: deletingFileName })}
+        confirmText={t('resourceManager.remove')}
+        cancelText={t('resourceManager.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={() => {
           setDeleteConfirmOpen(false)

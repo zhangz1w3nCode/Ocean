@@ -442,7 +442,7 @@ describe('工作流绑定（可选项）', () => {
     const updated = await upd({ name: '甲', content: '正文', workflow: 'wf1', workflowInstance: 'ins1' })
     expect(updated.workflow).toBe('wf1')
     expect(updated.workflowInstance).toBe('ins1')
-    expect((await detail('甲')).trace.find(e => e.type === 'task-updated')!.fields).toEqual(expect.arrayContaining(['绑定工作流', '绑定实例']))
+    expect((await detail('甲')).trace.find(e => e.type === 'task-updated')!.fields).toEqual(expect.arrayContaining(['workflow', 'workflow-instance']))
     const rawBound = fs.readFileSync(path.join(root, '.ocean', 'tasks', '甲', 'TASK.md'), 'utf-8')
     expect(rawBound).toContain('workflow: wf1')
     expect(rawBound).toContain('workflow_instance: ins1')
@@ -525,8 +525,9 @@ describe('context 文件夹', () => {
     await saveCtx({ taskName: '甲', contextName: '需求', folder: '方案', content: 'x' })
     const events = (await detail('甲')).trace.filter(e => e.type === 'context-created')
     expect(events.map(e => e.folder)).toEqual(['调研', '方案'])
-    expect(events[0].message).toContain('调研/需求')
-    expect(events[1].message).toContain('方案/需求')
+    // 新事件不再把中文说明写进 trace：路径由 folder + name 结构提供，展示层按语言组装。
+    expect(events.map(e => `${e.folder}/${e.name}`)).toEqual(['调研/需求', '方案/需求'])
+    expect(events.every(e => e.message === undefined)).toBe(true)
   })
 
   it('searchTasks 命中文件夹内上下文并以「文件夹/主题」标注位置', async () => {
@@ -551,5 +552,41 @@ describe('context 文件夹', () => {
     const r = await saveTaskContext(root, { taskName: '甲', contextName: 'x', folder: '调研', content: 'y' })
     if (r.success !== false) throw new Error('预期失败')
     expect(r.error).toContain('上下文文件夹与已有文件冲突')
+  })
+})
+
+describe('trace 结构化存储（新事件不写中文 message，旧事件兼容读取）', () => {
+  it('新事件只写 type + 参数，不写 message', async () => {
+    await mk('甲', '正文', { context: '上下文正文', contextFolder: 'research' })
+    await upd({ name: '甲', content: '新正文', handler: '张三', status: '处理中' })
+    await saveCtx({ taskName: '甲', contextName: '背景', folder: 'research', content: '上下文' })
+
+    const events = (await detail('甲')).trace
+    expect(events.map((e) => e.type)).toEqual([
+      'task-created',
+      'context-created',
+      'task-updated',
+      'status-changed',
+      'context-created',
+    ])
+    for (const event of events) expect(event.message, JSON.stringify(event)).toBeUndefined()
+    expect(events.find((e) => e.type === 'task-updated')!.fields).toEqual(['content', 'handler'])
+    expect(events.find((e) => e.type === 'status-changed')).toMatchObject({ from: '等待处理', to: '处理中' })
+    expect(events.find((e) => e.type === 'context-created')).toMatchObject({ name: '初始上下文', folder: 'research' })
+  })
+
+  it('旧 trace.jsonl（中文 message + 中文字段标签）仍能读回，字段原样保留', async () => {
+    await mk('乙')
+    const tracePath = path.join(root, '.ocean', 'tasks', '乙', 'trace', 'trace.jsonl')
+    fs.appendFileSync(tracePath, [
+      JSON.stringify({ ts: '2026-01-01T00:00:00.000Z', type: 'task-updated', fields: ['处理人'], message: '更新字段：处理人' }),
+      JSON.stringify({ ts: '2026-01-01T00:00:01.000Z', type: 'status-changed', from: '等待处理', to: '处理中', message: '状态变更：等待处理 → 处理中' }),
+    ].join('\n') + '\n', 'utf-8')
+
+    const events = (await detail('乙')).trace
+    expect(events.slice(-2)).toEqual([
+      { ts: '2026-01-01T00:00:00.000Z', type: 'task-updated', fields: ['处理人'], message: '更新字段：处理人' },
+      { ts: '2026-01-01T00:00:01.000Z', type: 'status-changed', from: '等待处理', to: '处理中', message: '状态变更：等待处理 → 处理中' },
+    ])
   })
 })

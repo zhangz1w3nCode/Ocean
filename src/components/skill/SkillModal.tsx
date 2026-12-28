@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, Wand2, Eye, Edit3, MessageSquare, FileCode, FileText, FolderOpen, Plus, Trash2, PenLine, Brain, Bot, Loader2 } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer, OptimizeModal } from '../ui'
@@ -43,25 +44,25 @@ type TabType = 'content' | 'scripts' | 'references' | 'examples'
 
 const tabConfig = {
   content: {
-    label: '技能内容',
+    label: 'tabs.content',
     icon: Wand2,
     color: 'text-violet-600',
     bgColor: 'bg-violet-50',
   },
   scripts: {
-    label: '脚本',
+    label: 'tabs.scripts',
     icon: FileCode,
     color: 'text-violet-600',
     bgColor: 'bg-violet-50',
   },
   references: {
-    label: '参考文档',
+    label: 'tabs.references',
     icon: FileText,
     color: 'text-blue-600',
     bgColor: 'bg-blue-50',
   },
   examples: {
-    label: '示例',
+    label: 'tabs.examples',
     icon: FolderOpen,
     color: 'text-green-600',
     bgColor: 'bg-green-50',
@@ -76,6 +77,7 @@ export const SkillModal: FC<SkillModalProps> = ({
   initialData,
   existingNames = [],
 }) => {
+  const { t } = useTranslation('skills')
   const { addToast } = useToastStore()
   const { agenticConfig, loadAgenticConfig } = useSettingsStore()
   const { currentProject } = useProjectStore()
@@ -108,13 +110,13 @@ export const SkillModal: FC<SkillModalProps> = ({
         // 执行成功后直接填充内容
         setContent(result.result)
         setCreateMode('manual')
-        addToast('创建成功', 'success')
+        addToast(t('modal.toast.created'), 'success')
       } else {
-        addToast(result.error || 'Agentic 执行失败', 'error')
+        addToast(result.error || t('modal.toast.agenticFailed'), 'error')
       }
     },
     onError: (error) => {
-      addToast(error.message || 'Agentic 执行失败', 'error')
+      addToast(error.message || t('modal.toast.agenticFailed'), 'error')
     }
   })
 
@@ -231,7 +233,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     // 验证用户描述
     if (!userDescription.trim()) {
       setInvalidFields(new Set(['userDescription']))
-      addToast('请输入技能描述', 'warning')
+      addToast(t('modal.toast.descRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -239,25 +241,25 @@ export const SkillModal: FC<SkillModalProps> = ({
     // 从配置文件获取启用 LLM 提供商
     const defaultProvider = await getDefaultLLMProvider()
     if (!defaultProvider) {
-      addToast('请先在设置中配置并启用 LLM 提供商', 'warning')
+      addToast(t('modal.toast.noProvider'), 'warning')
       return
     }
 
     // 校验 Base URL
     if (!defaultProvider.baseUrl) {
-      addToast('请先配置 Base URL', 'warning')
+      addToast(t('modal.toast.missingBaseUrl'), 'warning')
       return
     }
 
     // 校验 API Key
     if (!defaultProvider.apiKey) {
-      addToast('请先配置 API Key', 'warning')
+      addToast(t('modal.toast.missingApiKey'), 'warning')
       return
     }
 
     // 校验模型
     if (!defaultProvider.defaultModel) {
-      addToast('请先配置默认模型', 'warning')
+      addToast(t('modal.toast.missingModel'), 'warning')
       return
     }
 
@@ -274,7 +276,7 @@ export const SkillModal: FC<SkillModalProps> = ({
       )
 
       if (!result.success || !result.content) {
-        addToast(result.error || 'LLM 调用失败', 'error')
+        addToast(result.error || t('modal.toast.llmCallFailed'), 'error')
         setIsGenerating(false)
         return
       }
@@ -282,7 +284,7 @@ export const SkillModal: FC<SkillModalProps> = ({
       // 解析返回的内容
       const parsed = parseLlmContent(result.content)
       if (!parsed) {
-        addToast('无法解析 LLM 返回的内容，请检查提示词模板', 'warning')
+        addToast(t('modal.toast.parseFailed'), 'warning')
         setIsGenerating(false)
         return
       }
@@ -292,9 +294,9 @@ export const SkillModal: FC<SkillModalProps> = ({
 
       // 切换到手动模式以进行编辑
       setCreateMode('manual')
-      addToast('创建成功', 'success')
+      addToast(t('modal.toast.created'), 'success')
     } catch (error) {
-      addToast('生成失败: ' + (error instanceof Error ? error.message : '未知错误'), 'error')
+      addToast(t('modal.toast.generateFailed', { error: error instanceof Error ? error.message : t('common:state.unknownError') }), 'error')
     } finally {
       setIsGenerating(false)
     }
@@ -305,26 +307,26 @@ export const SkillModal: FC<SkillModalProps> = ({
     // 验证用户描述
     if (!userDescription.trim()) {
       setInvalidFields(new Set(['userDescription']))
-      addToast('请输入技能描述', 'warning')
+      addToast(t('modal.toast.descRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 检查是否在 Electron 环境
     if (!isElectron()) {
-      addToast('Agentic 功能仅在 Electron 环境中可用', 'warning')
+      addToast(t('modal.toast.agenticUnavailable'), 'warning')
       return
     }
 
     // 检查 Agentic 是否启用
     if (!agenticConfig.enabled) {
-      addToast('请先在设置中启用 Agentic 模式', 'warning')
+      addToast(t('modal.toast.agenticDisabled'), 'warning')
       return
     }
 
     // 检查项目是否已选择
     if (!currentProject?.path) {
-      addToast('请先选择一个项目', 'warning')
+      addToast(t('modal.toast.projectRequired'), 'warning')
       return
     }
 
@@ -338,7 +340,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     } else {
       // 降级处理：模板中没有占位符，在末尾追加用户描述
       console.warn('[Agentic Skill Create] 模板中未找到 {{userDescription}} 占位符，将自动追加用户描述')
-      task = `${promptTemplate}\n\n## 用户需求\n${userDescription}`
+      task = `${promptTemplate}\n\n## ${t('modal.userRequirement')}\n${userDescription}`
     }
 
     // 获取启用的工具
@@ -354,7 +356,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     }
 
     if (!selectedProvider) {
-      addToast('未找到可用的 LLM 提供商', 'error')
+      addToast(t('modal.toast.noUsableProvider'), 'error')
       return
     }
 
@@ -387,7 +389,7 @@ export const SkillModal: FC<SkillModalProps> = ({
   const handleAbortAgentic = async () => {
     try {
       await abortAgenticLoop()
-      addToast('已发送中止信号', 'warning')
+      addToast(t('modal.toast.abortSent'), 'warning')
     } catch (error) {
       console.error('中止 Agentic 失败:', error)
     }
@@ -397,7 +399,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     // 验证技能名称
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入技能名称', 'warning')
+      addToast(t('modal.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -406,14 +408,14 @@ export const SkillModal: FC<SkillModalProps> = ({
     const nameRegex = /^[a-zA-Z0-9_-]+$/
     if (!nameRegex.test(name.trim())) {
       setInvalidFields(new Set(['name']))
-      addToast('技能名称只能包含字母、数字、中划线和下划线', 'warning')
+      addToast(t('modal.toast.nameInvalid'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 创建模式下检查名称唯一性
     if (mode === 'create' && existingNames.includes(name.trim())) {
-      addToast('技能名称已存在，请使用其他名称', 'warning')
+      addToast(t('modal.toast.nameExists'), 'warning')
       return
     }
 
@@ -421,7 +423,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     if (!content.trim()) {
       setActiveTab('content')
       setInvalidFields(new Set(['content']))
-      addToast('请输入技能内容', 'warning')
+      addToast(t('modal.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -441,18 +443,18 @@ export const SkillModal: FC<SkillModalProps> = ({
       // 托管开启时只进审核队列（store 已弹「已进入审核队列」），不再谎报创建成功；
       // 与线上无差异时更不能再报成功（store 已弹「与线上无差异，未入队」）
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(mode === 'create' ? '技能创建成功' : '技能更新成功', 'success')
+        addToast(mode === 'create' ? t('modal.toast.createSuccess') : t('modal.toast.updateSuccess'), 'success')
       }
       // 非文本文件没有写进快照：必须说出来，否则用户以为已经保存（P1-A / P2-R2）
       if (outcome.skippedBinaryFiles && outcome.skippedBinaryFiles.length > 0) {
         addToast(
-          `${outcome.skippedBinaryFiles.length} 个非文本文件未纳入审核快照（原文件保持不变）：${outcome.skippedBinaryFiles.join(', ')}`,
+          t('modal.toast.skippedBinary', { count: outcome.skippedBinaryFiles.length, files: outcome.skippedBinaryFiles.join(', ') }),
           'warning'
         )
       }
       handleClose(true)
     } else {
-      addToast(outcome.error || (mode === 'create' ? '技能创建失败，请重试' : '技能更新失败，请重试'), 'error')
+      addToast(outcome.error || (mode === 'create' ? t('modal.toast.createFailed') : t('modal.toast.updateFailed')), 'error')
     }
   }
 
@@ -550,7 +552,7 @@ export const SkillModal: FC<SkillModalProps> = ({
   const handleSaveResourceCallback = async (fileName: string, fileContent: string) => {
     if (activeTab === 'content') return false
     setDraftResources((current) => upsertSkillDraftFile(current, activeTab, fileName, fileContent))
-    addToast('已加入草稿，保存技能后生效', 'info')
+    addToast(t('modal.toast.addedToDraft'), 'info')
     return true
   }
 
@@ -565,7 +567,7 @@ export const SkillModal: FC<SkillModalProps> = ({
     if (activeTab === 'content' || !deletingFileName) return
     const removing = deletingFileName
     setDraftResources((current) => removeSkillDraftFile(current, activeTab, removing))
-    addToast('已从草稿移除，保存技能后生效', 'info')
+    addToast(t('modal.toast.removedFromDraft'), 'info')
     setDeleteConfirmOpen(false)
     setDeletingFileName(null)
   }
@@ -587,11 +589,11 @@ export const SkillModal: FC<SkillModalProps> = ({
   const getContentPlaceholder = () => {
     switch (activeTab) {
       case 'scripts':
-        return '# 在此输入脚本内容...'
+        return t('modal.scriptDefault')
       case 'references':
-        return '# 在此输入参考文档内容...'
+        return t('modal.referenceDefault')
       case 'examples':
-        return '# 在此输入示例文档内容...'
+        return t('modal.exampleDefault')
       default:
         return ''
     }
@@ -608,7 +610,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-yellow-50 flex items-center justify-center">
             <PenLine size={24} className="text-yellow-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">手动创建</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.createMode.manual')}</span>
         </button>
         <button
           onClick={() => setCreateMode('smart')}
@@ -617,7 +619,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-pink-50 flex items-center justify-center">
             <Brain size={24} className="text-pink-400" />
           </div>
-          <span className="text-sm font-medium text-gray-700">LLM创建</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.createMode.llm')}</span>
         </button>
         <button
           onClick={() => setCreateMode('agentic')}
@@ -626,7 +628,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center">
             <Bot size={24} className="text-blue-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">Agentic创建</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.createMode.agentic')}</span>
         </button>
       </div>
     </div>
@@ -639,10 +641,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <MessageSquare size={16} className="text-macos-text-secondary" />
-          描述你想要创建的技能
+          {t('modal.createPrompt')}
         </label>
         <Textarea
-          placeholder="例如：帮我创建一个代码分析技能，可以检查代码质量、发现潜在问题..."
+          placeholder={t('modal.createPlaceholder')}
           value={userDescription}
           onChange={(e) => {
             setUserDescription(e.target.value)
@@ -669,7 +671,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           }}
           disabled={isGenerating}
         >
-          返回选择
+          {t('modal.backToSelect')}
         </Button>
         <Button
           variant="outline"
@@ -681,12 +683,12 @@ export const SkillModal: FC<SkillModalProps> = ({
           {isGenerating ? (
             <>
               <Loader2 size={14} className="animate-spin mr-1.5" />
-              正在生成...
+              {t('modal.generating')}
             </>
           ) : (
             <>
               <Wand2 size={14} className="mr-1.5" />
-              开始生成
+              {t('modal.startGenerate')}
             </>
           )}
         </Button>
@@ -701,10 +703,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <Bot size={16} className="text-macos-text-secondary" />
-          描述你想要创建的技能
+          {t('modal.createPrompt')}
         </label>
         <Textarea
-          placeholder="例如：帮我创建一个代码分析技能，可以检查代码质量、发现潜在问题...&#10;&#10;Agentic 模式会：&#10;1. 首先查看 .ocean/skills/ 目录下已有的技能文档&#10;2. 参考已有文档的格式和风格&#10;3. 根据你的描述创建新的技能文档"
+          placeholder={t('modal.agenticPlaceholder')}
           value={userDescription}
           onChange={(e) => {
             setUserDescription(e.target.value)
@@ -742,7 +744,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           }}
           disabled={isAgenticRunning}
         >
-          返回选择
+          {t('modal.backToSelect')}
         </Button>
         <Button
           variant="outline"
@@ -760,12 +762,12 @@ export const SkillModal: FC<SkillModalProps> = ({
           {isAgenticRunning ? (
             <>
               <Loader2 size={14} className="animate-spin mr-1.5" />
-              中止生成
+              {t('modal.abortGenerate')}
             </>
           ) : (
             <>
               <Wand2 size={14} className="mr-1.5" />
-              开始生成
+              {t('modal.startGenerate')}
             </>
           )}
         </Button>
@@ -800,10 +802,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <Type size={16} className="text-macos-text-secondary" />
-          技能名称 *
+          {t('modal.name')}
         </label>
         <Input
-          placeholder="例如：code-analyzer"
+          placeholder={t('modal.namePlaceholder')}
           value={name}
           onChange={(e) => {
             setName(e.target.value)
@@ -814,10 +816,10 @@ export const SkillModal: FC<SkillModalProps> = ({
           invalid={invalidFields.has('name')}
         />
         {mode === 'edit' && (
-          <p className="mt-1 text-xs text-macos-text-tertiary">编辑模式下技能名称不可修改</p>
+          <p className="mt-1 text-xs text-macos-text-tertiary">{t('modal.nameImmutable')}</p>
         )}
         {mode === 'create' && (
-          <p className="mt-1 text-xs text-macos-text-tertiary">只能包含字母、数字、中划线和下划线</p>
+          <p className="mt-1 text-xs text-macos-text-tertiary">{t('modal.nameRule')}</p>
         )}
       </div>
 
@@ -825,10 +827,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <MessageSquare size={16} className="text-macos-text-secondary" />
-          技能描述
+          {t('modal.description')}
         </label>
         <Textarea
-          placeholder="简要描述这个技能的用途..."
+          placeholder={t('modal.descriptionPlaceholder')}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           rows={4}
@@ -857,7 +859,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                 }`}
               >
                 <Icon size={16} className={isActive && 'color' in config ? config.color : ''} />
-                {config.label}
+                {t(config.label)}
               </button>
             )
           })}
@@ -871,7 +873,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           <div className="flex items-center justify-between mb-1.5">
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
               <Wand2 size={16} className="text-violet-500" />
-              技能内容 *
+              {t('modal.content')}
             </label>
             <div className="flex items-center gap-2">
               {/* 优化按钮 - 编辑模式和手动创建模式显示 */}
@@ -880,7 +882,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                   type="button"
                   onClick={() => setShowOptimizeModal(true)}
                   disabled={!content.trim()}
-                  title="优化技能内容"
+                  title={t('modal.optimizeTitle')}
                   className="flex items-center justify-center w-7 h-7 rounded-md bg-gradient-to-r from-rose-400 via-fuchsia-500 to-indigo-500 text-white hover:from-rose-500 hover:via-fuchsia-600 hover:to-indigo-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
                 >
                   <Wand2 size={14} />
@@ -898,7 +900,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('modal.edit')}
                 </button>
                 <button
                   type="button"
@@ -910,7 +912,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('modal.preview')}
                 </button>
               </div>
             </div>
@@ -920,7 +922,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           {viewMode === 'edit' && (
             <div className="flex-1 min-h-0">
               <MarkdownEditor
-                placeholder="在此输入技能内容，支持 Markdown 格式...&#10;&#10;例如：&#10;# 技能说明&#10;这是一个代码分析技能...&#10;&#10;提示：输入@和%可引用其他业务内容 "
+                placeholder={t('modal.contentPlaceholder')}
                 value={content}
                 onChange={(e) => {
                   setContent(e.target.value)
@@ -944,7 +946,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                 <MarkdownRenderer content={content} />
               ) : (
                 <p className="text-sm text-macos-text-tertiary text-center py-8">
-                  暂无内容，请切换到编辑模式输入内容
+                  {t('modal.emptyContent')}
                 </p>
               )}
             </div>
@@ -966,7 +968,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           {/* 未纳入草稿的非文本文件：明确告知，避免用户以为文件丢了或编辑已生效 */}
           {skippedDraftFiles.length > 0 && (
             <div className="text-xs bg-amber-50 text-amber-700 rounded-lg p-3">
-              {skippedDraftFiles.length} 个非文本文件未纳入草稿（原文件保持不变）：{skippedDraftFiles.join(', ')}
+              {t('modal.skippedDraft', { count: skippedDraftFiles.length, files: skippedDraftFiles.join(', ') })}
             </div>
           )}
 
@@ -1003,8 +1005,8 @@ export const SkillModal: FC<SkillModalProps> = ({
               ))
             ) : (
               <div className="p-8 text-center">
-                <p className="text-sm text-gray-400 mb-2">暂无文件</p>
-                <p className="text-xs text-gray-300">点击下方按钮添加文件</p>
+                <p className="text-sm text-gray-400 mb-2">{t('modal.emptyFiles')}</p>
+                <p className="text-xs text-gray-300">{t('modal.addFileHint')}</p>
               </div>
             )}
           </div>
@@ -1017,7 +1019,7 @@ export const SkillModal: FC<SkillModalProps> = ({
             className="w-full border-dashed"
           >
             <Plus size={16} />
-            添加文件
+            {t('modal.addFile')}
           </Button>
         </div>
       )}
@@ -1025,8 +1027,8 @@ export const SkillModal: FC<SkillModalProps> = ({
       {/* 创建模式提示 */}
       {mode === 'create' && createMode === 'manual' && (
         <div className="text-xs text-macos-text-tertiary bg-violet-50 rounded-lg p-3">
-          <p className="font-medium text-violet-700 mb-1">创建提示</p>
-          <p>可以在各标签页先添加脚本、参考文档、示例文件，点「创建」时一次性提交（托管时只产生一条审核记录）。</p>
+          <p className="font-medium text-violet-700 mb-1">{t('modal.createHintTitle')}</p>
+          <p>{t('modal.createHintBody')}</p>
         </div>
       )}
     </div>
@@ -1046,7 +1048,7 @@ export const SkillModal: FC<SkillModalProps> = ({
         persistLayout={mode === 'edit' || createMode !== 'select'}
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'create' ? '' : '编辑技能'}
+        title={mode === 'create' ? '' : t('modal.titleEdit')}
         size={mode === 'create' && createMode === 'select' ? 'sm' : 'xl'}
         footer={
           showFooter ? (
@@ -1067,7 +1069,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                   }
                 }}
               >
-                {mode === 'edit' ? '取消' : '返回选择'}
+                {mode === 'edit' ? t('modal.cancel') : t('modal.back')}
               </Button>
               <Button
                 variant="outline"
@@ -1075,7 +1077,7 @@ export const SkillModal: FC<SkillModalProps> = ({
                 onClick={handleSubmit}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
               >
-                {mode === 'create' ? '创建' : '保存'}
+                {mode === 'create' ? t('modal.create') : t('modal.save')}
               </Button>
             </div>
           ) : undefined
@@ -1087,10 +1089,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('modal.exitConfirm.title')}
+        message={t('modal.exitConfirm.message')}
+        confirmText={t('modal.exitConfirm.confirm')}
+        cancelText={t('modal.exitConfirm.cancel')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />
@@ -1098,10 +1100,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       {/* 确认返回选择弹窗 */}
       <ConfirmModal
         isOpen={showBackConfirm}
-        title="确认返回"
-        message="当前有未保存的内容，确定要返回吗？"
-        confirmText="返回"
-        cancelText="继续编辑"
+        title={t('modal.backConfirm.title')}
+        message={t('modal.backConfirm.message')}
+        confirmText={t('modal.backConfirm.confirm')}
+        cancelText={t('modal.backConfirm.cancel')}
         onConfirm={handleConfirmBack}
         onCancel={handleCancelBack}
       />
@@ -1109,10 +1111,10 @@ export const SkillModal: FC<SkillModalProps> = ({
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message={`确定要从草稿中删除文件 "${deletingFileName}" 吗？保存并审核通过后才会从技能目录删除。`}
-        confirmText="删除"
-        cancelText="取消"
+        title={t('modal.deleteFileConfirm.title')}
+        message={t('modal.deleteFileConfirm.message', { name: deletingFileName })}
+        confirmText={t('modal.deleteFileConfirm.confirm')}
+        cancelText={t('modal.deleteFileConfirm.cancel')}
         onConfirm={handleConfirmDeleteResource}
         onCancel={() => {
           setDeleteConfirmOpen(false)
@@ -1128,9 +1130,9 @@ export const SkillModal: FC<SkillModalProps> = ({
           currentContent={content}
           onConfirm={(optimizedContent) => {
             setContent(optimizedContent)
-            addToast('已应用优化结果', 'success')
+            addToast(t('modal.toast.optimizeApplied'), 'success')
           }}
-          title="优化技能内容"
+          title={t('modal.optimizeTitle')}
           templateType="skill-optimize"
         />
       )}
@@ -1144,7 +1146,7 @@ export const SkillModal: FC<SkillModalProps> = ({
           }}
           onEdit={handleEditFromDetail}
           resource={viewingResource}
-          tabLabel={currentTabConfig.label}
+          tabLabel={t(currentTabConfig.label)}
           TabIcon={currentTabConfig.icon}
           tabColor={currentTabConfig.color}
         />

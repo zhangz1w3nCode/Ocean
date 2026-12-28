@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Modal } from './Modal'
 
 interface ContentDiffModalProps {
@@ -20,9 +21,10 @@ export const ContentDiffModal: FC<ContentDiffModalProps> = ({
   onClose,
   oldContent,
   newContent,
-  oldTitle = '原始内容',
-  newTitle = '优化后内容',
+  oldTitle,
+  newTitle,
 }) => {
+  const { t } = useTranslation('ui')
   // 计算差异
   const diffResult = useMemo(() => {
     const oldLines = oldContent.split('\n')
@@ -148,7 +150,7 @@ export const ContentDiffModal: FC<ContentDiffModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="内容对比"
+      title={t('diff.title')}
       size="xl"
     >
       <div className="space-y-4">
@@ -156,25 +158,25 @@ export const ContentDiffModal: FC<ContentDiffModalProps> = ({
         <div className="flex items-center gap-4 text-xs text-gray-500 px-4 py-2 bg-gray-50 rounded-lg">
           <div className="flex items-center gap-1.5">
             <div className="w-4 h-4 bg-red-100 border border-red-200 rounded" />
-            <span>删除的内容</span>
+            <span>{t('diff.removed')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <div className="w-4 h-4 bg-green-100 border border-green-200 rounded" />
-            <span>新增的内容</span>
+            <span>{t('diff.added')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <div className="w-4 h-4 bg-white border border-gray-200 rounded" />
-            <span>未改变的内容</span>
+            <span>{t('diff.unchanged')}</span>
           </div>
         </div>
 
         {/* 标题栏 */}
         <div className="grid grid-cols-2 gap-4">
           <div className="text-sm font-medium text-gray-700 px-4 py-2 bg-gray-50 border border-gray-200 rounded-t-lg">
-            {oldTitle}
+            {oldTitle ?? t('diff.oldTitle')}
           </div>
           <div className="text-sm font-medium text-gray-700 px-4 py-2 bg-gray-50 border border-gray-200 rounded-t-lg">
-            {newTitle}
+            {newTitle ?? t('diff.newTitle')}
           </div>
         </div>
 
@@ -275,15 +277,15 @@ export const ContentDiffModal: FC<ContentDiffModalProps> = ({
         <div className="flex items-center justify-center gap-6 text-xs text-gray-500 pt-2 border-t border-gray-100">
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-red-100 border border-red-200 rounded" />
-            <span>删除 {diffResult.filter(r => r.type === 'removed').length} 行</span>
+            <span>{t('diff.counts.removed', { count: diffResult.filter(r => r.type === 'removed').length })}</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-green-100 border border-green-200 rounded" />
-            <span>新增 {diffResult.filter(r => r.type === 'added').length} 行</span>
+            <span>{t('diff.counts.added', { count: diffResult.filter(r => r.type === 'added').length })}</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-white border border-gray-200 rounded" />
-            <span>未改变 {diffResult.filter(r => r.type === 'unchanged').length} 行</span>
+            <span>{t('diff.counts.unchanged', { count: diffResult.filter(r => r.type === 'unchanged').length })}</span>
           </div>
         </div>
       </div>

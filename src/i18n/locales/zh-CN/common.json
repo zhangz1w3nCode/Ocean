@@ -1,0 +1,49 @@
+{
+  "sidebar": {
+    "agents": "智能体",
+    "skills": "技能",
+    "knowledges": "知识",
+    "assets": "资产",
+    "workflows": "工作流",
+    "review": "审核",
+    "tasks": "任务",
+    "codebases": "代码库",
+    "resources": "资源文件",
+    "settings": "设置",
+    "switchProject": "切换项目"
+  },
+  "actions": {
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "edit": "编辑",
+    "preview": "预览",
+    "resetToDefault": "重置为默认",
+    "add": "添加",
+    "create": "新建",
+    "close": "关闭",
+    "confirm": "确认",
+    "back": "返回",
+    "search": "搜索",
+    "refresh": "刷新",
+    "copy": "复制",
+    "clear": "清除",
+    "retry": "重试",
+    "rename": "重命名",
+    "duplicate": "复制"
+  },
+  "state": {
+    "loading": "加载中...",
+    "saving": "保存中...",
+    "noContent": "暂无内容",
+    "noResults": "未找到结果",
+    "unknownError": "未知错误",
+    "none": "无",
+    "notSet": "未设置"
+  },
+  "confirm": {
+    "deleteTitle": "确认删除",
+    "delete": "删除",
+    "cancel": "取消"
+  }
+}

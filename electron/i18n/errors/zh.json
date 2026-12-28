@@ -1,0 +1,2203 @@
+{
+  "generatedBy": "scripts/i18n/build-main-error-dictionaries.mjs",
+  "note": "中文原文快照：由源码中「会到达界面的错误文案」自动抽取。key = err.<sha1(原文)[0:10]>（只由原文决定）。请勿手改，改源码后重新生成。",
+  "messages": {
+    "err.0035100225": "--graph-file 文件不存在: {{p1}}",
+    "err.01a7ab60fd": "工作流草稿无法解析: {{p1}}（{{p2}}）",
+    "err.026f19a330": "写入 error.md 失败: {{p1}}",
+    "err.02f8c3b03e": "创建 trace 目录失败: {{p1}}",
+    "err.041e6e8d05": "非法局部节点名: {{p1}}（不能包含 / 或越界路径）",
+    "err.052bd283af": "topic 不能为空",
+    "err.06f0aec588": "资源不存在: {{p1}}",
+    "err.070c32038e": "单文件资产只接受 {{p1}}",
+    "err.0baa31249a": "工作流校验未通过: {{p1}}",
+    "err.0c911ddd7f": "非法的分支名: {{p1}}",
+    "err.0c96754cdd": "LLM API 返回 {{p1}}",
+    "err.0dc217cba1": "读取 context.md 失败: {{p1}}",
+    "err.0e5ebda5e6": "上下文主题与已有文件夹冲突: {{p1}}/{{p2}}",
+    "err.0ea59f4932": "非法资产名: {{p1}}{{p2}}",
+    "err.11238118d0": "技能描述为必填项（与 GUI ApplyModal.tsx:148 验证一致）",
+    "err.124029692d": "未找到节点 {{p1}} ({{p2}}) 的产物",
+    "err.139ad99cc2": "文件不存在: {{p1}}",
+    "err.15ffba6353": "上下文内容不能为空",
+    "err.1612ed0a04": "入队失败: {{p1}}",
+    "err.16ab42dacd": "工作流已存在: {{p1}}；编辑已通过版本直接 add-node/connect（会自动派生草稿），提交用 ocean workflow save {{p2}}",
+    "err.171e711a92": "资源已存在: {{p1}}",
+    "err.18e984b712": "删除 .ocean/knowledges/.git 失败: {{p1}}",
+    "err.19c94ce28c": "描述必须是字符串",
+    "err.1a4452b909": "reference.graphDepth 必须为正整数，已回落为 {{p1}}",
+    "err.1b1528b5b3": "节点 {{p1}} ({{p2}}) 仅 {{p3}} 个版本，需至少 2 个版本才能对比",
+    "err.1b3dfe3f76": "未指定导出路径",
+    "err.1de96c4ae5": "资产托管仓库不可用，已拒绝{{p1}}: {{p2}}",
+    "err.1eb3852117": "reference 生成/校验失败: {{p1}}",
+    "err.2198d446b7": "回退工作区手动变更失败: {{p1}}",
+    "err.224575ea1d": "暂存区出现不属于同步范围的路径（已中止提交）: {{p1}}",
+    "err.23e6a7325d": "import 需要 --graph-file <path>",
+    "err.24c023c568": "content 不能为空",
+    "err.26de407931": "LLM 响应无法解析为判定结果（期望 {\"pass\": true|false, \"reason\": \"...\"}）",
+    "err.2909bd5dff": "reference 自动生成后找不到待审快照主 Markdown",
+    "err.29a8ecd5c8": "创建参数无效",
+    "err.2a15d7cd29": "不是有效的 Ocean 工作流导出包：缺少 manifest.json",
+    "err.2b22bc300d": "工作流 flow.json 格式非法: {{p1}}",
+    "err.2c74952580": "WORKFLOW.md 不存在: {{p1}}",
+    "err.2ff356237f": "top 必须是正整数",
+    "err.3107e9afe1": "复制 instance.md 失败: {{p1}}",
+    "err.3111a652b7": "尚未开启资产托管",
+    "err.352681ab7f": "reference 字段不是合法 YAML: {{p1}}",
+    "err.3848014fe9": "技能不存在: {{p1}}",
+    "err.3a69c5adc5": "business 节点 {{p1}} 存在多条出边",
+    "err.3b601af8b1": "当前已是结束节点",
+    "err.3bc06351ae": "分支 {{p1}} 不存在",
+    "err.3c8ce6ace2": "压缩包条目为绝对路径: {{p1}}",
+    "err.3d10541464": "新 domain 不能是旧 domain 的父路径",
+    "err.3d202fd7c7": "需开启资产托管后才有版本历史（先运行 ocean review init 开启托管）",
+    "err.3e0524a1de": "资产托管仓库不可用，审核通过已中止: {{p1}}",
+    "err.3f637bce5a": "待审快照的 reference 声明与正文解析结果不一致，已拒绝通过: {{p1}}",
+    "err.3fb80fff13": "没有可校验 reference 的主 Markdown",
+    "err.40dd7d0710": "待审条目不存在",
+    "err.42602da0f2": "局部节点已存在: {{p1}}",
+    "err.4285309fa6": "读取 {{p1}} 的资产目录树失败: {{p2}}",
+    "err.42f2628132": "压缩包含未预期的条目: {{p1}}",
+    "err.4388790d2d": "请求超时（{{p1}}ms，可在工作流设置「审核超时」中调整）",
+    "err.44d05a0754": "新 domain 不能是旧 domain 的子路径",
+    "err.46c2613085": "写入 status.json 失败: {{p1}}",
+    "err.483d30a681": "reference 项缺少合法的 type/name: {{p1}}",
+    "err.4acc2cdcfa": "节点 {{p1}} 仅执行 {{p2}} 次，需至少 2 次才能对比",
+    "err.4c5229e2ca": "智能体已存在: {{p1}}",
+    "err.51253ba9be": "资产托管仓库不可用，已拒绝{{p1}}（避免绕过审核直写线上）: {{p2}}",
+    "err.518064454b": "写入产物失败：产物未按照节点内容执行/格式输出{{p1}}\n",
+    "err.5215c8a853": "无法解析的 WikiLink，已进入 unresolved: {{p1}}",
+    "err.525a8b244b": "请通过 --node 或 --invoke 指定要查看的产物",
+    "err.53abefd7c8": "实例不存在: {{p1}}",
+    "err.53d314696b": "产物行数超过 {{p1}} 行上限，已跳过 diff 计算",
+    "err.542c5f134a": "非法工作流名称: {{p1}}",
+    "err.54849f0b4c": "本地添加方式必须提供源目录路径",
+    "err.5541887aa1": "当前无执行中的业务节点",
+    "err.5583a9aa22": "该待审快照入队时基于 {{p1}}，线上当前已是 {{p2}}，通过它会把线上内容回退到旧版本。请基于最新线上内容重新编辑后再提交审核；确认要以该旧快照为准时可用 CLI 的 --force 强制通过",
+    "err.5623ee34b8": "拒绝原因不能为空",
+    "err.5655265b9f": "读取产物文件失败 {{p1}}: {{p2}}",
+    "err.57a1112ca0": "未找到节点: {{p1}}",
+    "err.58619b4e03": "当前节点未完成，先 complete/choose",
+    "err.58b8f82ad7": "分支 {{p1}} 不存在，可选: {{p2}}",
+    "err.5b74131ac6": "超出最大重试次数 {{p1}}",
+    "err.5c9ee631f3": "审核托管中{{p1}}随工作流保存一起提交：请在工作流编辑器里保存工作流（局部节点不直写线上）",
+    "err.5eac83e59f": "存在没有连接到任何其他节点的孤立节点",
+    "err.5ec3a59dad": "flowData 不是合法 JSON: {{p1}}",
+    "err.60b9f076a5": "context 必须是非负整数",
+    "err.60d9225267": "代码库缺少 README.md: {{p1}}",
+    "err.630751f7cd": "reference 字段必须是数组",
+    "err.63ee5454aa": "上下文文件夹不能为空",
+    "err.64470bc7d5": "下一个节点不存在",
+    "err.65aecb4c19": "创建实例目录失败: {{p1}}",
+    "err.65e4af5a5b": "读取 status.json 失败 {{p1}}: {{p2}}",
+    "err.669db6faf1": "写入 .gitignore 失败: {{p1}}",
+    "err.669fe70ece": "源目录不存在: {{p1}}",
+    "err.68919de7ad": "压缩包条目含上级目录: {{p1}}",
+    "err.6be7fa6e35": "工作流不存在: {{p1}}",
+    "err.6dd4ea044b": "--graph-file 不是合法 JSON: {{p1}}（{{p2}}）",
+    "err.6e348b56e0": "非法工作流名: {{p1}}（工作流名不能包含 /）",
+    "err.6e9a23ea72": "超出最大步数 {{p1}}",
+    "err.6eea2c3432": "工作流草稿格式非法（缺少 flow.nodes / flow.edges）: {{p1}}",
+    "err.6f71b1155c": ".ocean/.git 不是独立仓库根（rev-parse 返回 {{p1}}）",
+    "err.6fd53f80c2": "上下文文件夹不能为空，不能以 . 开头，且不能包含 / \\ .. 等非法字符",
+    "err.6fde193efc": "frontmatter 不是映射结构",
+    "err.70c33e4677": "节点不存在: {{p1}}",
+    "err.727b9900fe": "代码库名称不能为空",
+    "err.72dff8bf4b": "节点引用不在支持的目录内，已跳过：{{p1}}（节点「{{p2}}」）",
+    "err.74df2fdf7f": "工作流名称为空，无法导出/导入",
+    "err.74e7cffbb5": "节点引用缺少文件名：{{p1}}（节点「{{p2}}」）",
+    "err.754906e094": "写入 context.md 失败: {{p1}}",
+    "err.75b94847bb": "源路径不是目录: {{p1}}",
+    "err.75ba0c5df2": "托管分支还没有基线提交",
+    "err.75dd4d1d8a": "没有草稿: {{p1}}",
+    "err.76c3655e19": "未找到 .ocean 目录，请用 --root 指定项目根",
+    "err.789cb56ff3": "资产托管仓库不可用（{{p1}}已中止，不会直写线上）: {{p2}}",
+    "err.78a2208cb7": "未选择项目目录",
+    "err.78ff17a1bc": "待审快照的 reference 自动生成失败: {{p1}}",
+    "err.79a667470e": "非法的代码库名称: {{p1}}",
+    "err.79abd1477a": "检索选项无效",
+    "err.7a55288cb5": "分支不存在: {{p1}}",
+    "err.7b34f17bb6": "非法的局部节点文件名: {{p1}}",
+    "err.7beadfc6b7": "git clone 超时（{{p1}}s）已中止",
+    "err.7c13c75534": "不是有效的 Ocean 工作流导出包：格式标识不匹配",
+    "err.7d2c1bd1d0": "请通过 --node 指定节点",
+    "err.7e5fedf0f8": "reference.graphDepth 必须为正整数",
+    "err.80339d7a45": "压缩包条目含盘符: {{p1}}",
+    "err.80d2b37cc1": "读取 {{p1}}:{{p2}} 失败: {{p3}}",
+    "err.812bf09390": "写回待审快照 reference 失败: {{p1}}",
+    "err.818891b36f": "工作流不存在或未保存设计文件: {{p1}}",
+    "err.8335ce9077": "写入初始上下文时必须指定上下文文件夹",
+    "err.8486054c09": "无法确认线上当前版本，已中止通过: {{p1}}",
+    "err.8510761352": "未知的创建方式: {{p1}}",
+    "err.87077db853": "非法的 git 引用: {{p1}}",
+    "err.8745e27d26": "未设置项目路径",
+    "err.897455c863": "任务不存在: {{p1}}",
+    "err.8aee6efb81": "上下文文件夹与已有文件冲突: {{p1}}",
+    "err.8b27e5e011": "非法任务名称",
+    "err.8c76638337": "检测到资产目录内的旧 git 仓库: {{p1}}；请先删除这些 .git 再开启资产托管",
+    "err.8e0a247f8a": "reference 字段重复 {{p1}} 次，拒绝按首个字段猜测",
+    "err.8fc2bb048a": "不是有效的 Ocean 工作流导出包：无法解压（文件不是 zip 或已损坏）",
+    "err.8fc59e0742": "知识不存在: {{p1}}",
+    "err.90906ec697": "复制失败: {{p1}}",
+    "err.923971d352": "写入失败: {{p1}}",
+    "err.930b6c3711": "写入拒绝状态失败",
+    "err.940cc47740": "请先指定任务处理人，再推进到「处理中」",
+    "err.94896ad8d0": "frontmatter 无法解析: {{p1}}",
+    "err.954dad526d": "未找到节点 {{p1}} ({{p2}}) 的产物，无法更新",
+    "err.96858f1ac5": "domain 已存在: {{p1}}",
+    "err.974d93d38c": "解析 flow.json 失败: {{p1}}",
+    "err.99647f1e7e": "搜索关键词不能为空",
+    "err.9b0221edcb": "工作流不存在: {{p1}}（没有可派生的已通过版本），请先执行 ocean workflow create {{p2}}",
+    "err.9b0dbecdcb": "URL 添加方式必须提供仓库地址",
+    "err.9cf290ad52": "未找到执行ID: {{p1}}",
+    "err.9e7d29caa1": "meta-data/flow.json 不是合法 JSON: {{p1}}",
+    "err.9e88d833f7": "代码库已存在: {{p1}}",
+    "err.9ee3a03793": "检测到资产目录内的旧 git 仓库: {{p1}}；请先删除这些 .git 再同步资产",
+    "err.9ef5864ceb": "写入 detail.md 失败: {{p1}}",
+    "err.a0cd9de205": "installIpcErrorLocalization: ipcMain.handle 不可写，无法安装错误文案映射",
+    "err.a344a96822": "非法的文件路径: {{p1}}",
+    "err.a7509c7213": "目录型资产快照缺少主文件 {{p1}}（线上也不存在），拒绝入队",
+    "err.a7681cf4ec": "非法的 --to 引用: {{p1}}（{{p2}}；可用短 SHA / HEAD / HEAD~2 / tag）",
+    "err.a7b2329d94": "上下文参数无效",
+    "err.a7de6501cb": "{{p1}}必须是字符串",
+    "err.a7e83e0b21": "复制 flow.json 快照失败: {{p1}}",
+    "err.a90d8948ed": "节点 {{p1}} ({{p2}}) 仅 1 个版本，需至少 2 个版本才能对比",
+    "err.a94ce2e4c0": "读取 flow.json 失败 {{p1}}: {{p2}}",
+    "err.a97a146c62": "检索关键词不能为空",
+    "err.a9ae34af92": "任务名称不能为空，且不能包含 / \\ .. 等非法字符",
+    "err.ab1a6dd3b8": "不是有效的 Ocean 工作流导出包：缺少 workflow/meta-data/flow.json",
+    "err.ab4e3a7381": "git 调用失败: {{p1}}",
+    "err.aba2b5e572": "草稿已存在: {{p1}}；继续编辑，或 ocean workflow save / discard {{p2}}",
+    "err.ac581ccad4": "{{p1}}不能包含 / \\ .. 等非法字符",
+    "err.ad66a5e464": "资产托管仓库不可用，无法初始化: {{p1}}",
+    "err.aeb08da742": "代码库不存在: {{p1}}",
+    "err.aef40e60e5": "任务内容不能为空",
+    "err.af381ce2ac": "写入线上文件失败: {{p1}}",
+    "err.b01e06b210": "结束节点没有连接到其他节点",
+    "err.b0fe4ec7d8": "智能体不存在: {{p1}}",
+    "err.b3982ae72c": "工作流缺少 start 节点",
+    "err.b54194c87f": "上下文文件夹需与初始上下文一同使用",
+    "err.b6898bdec9": "没有可写入的工作流文件",
+    "err.b7c846caab": "未知资产类型: {{p1}}（可用：{{p2}}）",
+    "err.b7f31d1189": "无效的状态: {{p1}}，可选: {{p2}}",
+    "err.b887e6309f": "没有可提交的路径",
+    "err.b8d6328e55": "存在无法从起始节点到达的节点，请检查节点连线",
+    "err.b9d962d0c5": "超出最大环回次数 {{p1}}",
+    "err.baf3cfad24": "domain 不存在: {{p1}}",
+    "err.bd82abc6d0": "同资产存在更新的待审快照 {{p1}}，现在通过 {{p2}} 会把线上内容回退到旧版本。请先通过较新的快照；确认要以旧快照为准时可用 CLI 的 --force 强制通过",
+    "err.beb5573af1": "工作流已存在: {{p1}}",
+    "err.bf5635060c": "当前状态「{{p1}}」不能变更为「{{p2}}」",
+    "err.c0161b9b57": "项目根路径无效",
+    "err.c016e66fed": "上下文主题不能为空",
+    "err.c0c7674e07": "节点已存在: {{p1}}",
+    "err.c11bbdefb1": "读取 --graph-file 失败: {{p1}}（{{p2}}）",
+    "err.c1ffb8fd43": "reference 声明与实际引用不一致（缺失 {{p1}}，多余 {{p2}}）",
+    "err.c25980a1b5": "技能目录已存在: {{p1}}",
+    "err.c307babaa7": "LLM 响应内容为空{{p1}}{{p2}}",
+    "err.c3080e47db": "用户中止",
+    "err.c311114bc6": "知识已存在: {{p1}}",
+    "err.c33c2e9329": "目标文件夹已存在: .ocean/workflows/{{p1}}/",
+    "err.c36f018056": "替换 status.json 失败: {{p1}}",
+    "err.c3efe8fb3d": "子进程已拉起但端口 {{p1}} 未在 10s 内就绪",
+    "err.c49364a9ea": "导出包版本 {{p1}} 高于当前支持的版本 {{p2}}，请升级 Ocean",
+    "err.c49f08b5e7": "写入初始上下文时必须提供合法文件夹（不能为空、不能以 . 开头、不能包含 / \\ .. 等非法字符）",
+    "err.c4c44197dd": "更新参数无效",
+    "err.c593061fa3": "写入 reference.graphDepth 失败: {{p1}}",
+    "err.c64e7f4cfa": "没有可写入的文件",
+    "err.c65e7b82ad": "工作流名称不能包含路径分隔符: {{p1}}",
+    "err.c738c4fd8d": "无法启动 git: {{p1}}",
+    "err.c7b837abe7": "节点 {{p1}} 无出边",
+    "err.c8bb80cdcf": "当前无待决策节点",
+    "err.ca2bb495e4": "未找到 {{p1}} ({{p2}}) {{p3}} 的产物",
+    "err.ca486a0012": "导出包内的 flow.json 无法解析",
+    "err.caba74518e": "invalid or missing token（从服务端首页获取 token）",
+    "err.cad71731f9": "资产 {{p1}}/{{p2}} 在 {{p3}} 与 {{p4}} 两个版本里都不存在（可用 ocean review list --status approved 查看已通过资产）",
+    "err.cbb29f553d": "资产托管仓库不可用，审核拒绝已中止: {{p1}}",
+    "err.cbcfbbfbc6": "局部节点文件缺失，已跳过：{{p1}}",
+    "err.cc155a4331": "工作流不能为空，请添加节点",
+    "err.cc3f44ee62": "flowData 缺少 nodes/edges 数组",
+    "err.ccf9e7d6f5": "没有 frontmatter（不是旧版工作流文件）",
+    "err.cd35e5f00e": "非法资产名: {{p1}}",
+    "err.cd3b3a7363": "非法的 --from 引用: {{p1}}（{{p2}}；可用短 SHA / HEAD / HEAD~2 / tag）",
+    "err.cecf60a1d3": "--graph-file 必须是 { nodes, edges } 形式的图，或 { flow: { nodes, edges } } 的草稿文件",
+    "err.d074a00c1c": "缺少结束节点，请添加一个结束节点",
+    "err.d2dc63fadf": "存在未提交的草稿: {{p1}}；请先 ocean workflow save {{p2}} 或 ocean workflow discard {{p3}}",
+    "err.d337ef098c": "工作流校验未通过: {{p1}}\n草稿已保留: {{p2}}",
+    "err.d3b3c95f73": "节点 {{p1}} ({{p2}}) 未写入产物，请补写后再 next",
+    "err.d400bfc20e": "审核托管中暂不支持{{p1}}",
+    "err.d48d6a2832": "起始节点没有连接到其他节点",
+    "err.d4ce3fbbca": "git clone 失败（退出码 {{p1}}）",
+    "err.d57a29a5f2": "读取失败: {{p1}}",
+    "err.d591141665": "创建产物目录失败: {{p1}}",
+    "err.d6e6aac08f": "任务名称不能为空",
+    "err.d6f032fb56": "资产托管仓库不可用，同步资产已中止: {{p1}}",
+    "err.d78aee690c": "该条目已被处理",
+    "err.d7909bc37e": "README 内容必须是字符串",
+    "err.d79df4568a": "节点不是 decision 类型: {{p1}}",
+    "err.d8dc059548": "全局节点文件缺失，已跳过：{{p1}}",
+    "err.d8fd2befa0": "没有草稿: {{p1}}；编辑命令会产生草稿，自动化可直接用 ocean workflow import {{p2}} --graph-file <path>",
+    "err.daf05f17f0": "决策节点不存在",
+    "err.de8a40c6c2": "上下文主题不能为空，且不能包含 / \\ .. 等非法字符",
+    "err.de970ff7ea": "写入 trace.jsonl 失败: {{p1}}",
+    "err.df5de3d356": "无法解析分支 {{p1}} 的根提交",
+    "err.df79a38e28": "缺少 flowData（无法还原流程图）",
+    "err.dfc730713c": "写入产物失败：LLM 智能审核不可用（{{p1}}）\n",
+    "err.e0efab2af3": "没有可生成 reference 的主 Markdown",
+    "err.e21e095944": "存在分支节点的分支未连接，请检查分支连线",
+    "err.e2278edf40": "未知资产类型: {{p1}}",
+    "err.e29339be4e": "资产托管仓库不可用，已拒绝写入（不会直写线上）: {{p1}}",
+    "err.e383237cb4": "工作流缺少 WORKFLOW.md，导入后需要重新生成设计文档",
+    "err.e3ec2d04d0": "写入 {{p1}} 失败: {{p2}}",
+    "err.e8f8d7789b": "目标已存在且不是软链: {{p1}}",
+    "err.ea87987ff0": "{{p1}}/{{p2}}.md 不是合法 UTF-8 文本（可能是其它编码或二进制），已拒绝覆盖，原文件保持不变",
+    "err.eaaa7c8cd2": "当前节点不存在",
+    "err.ebeccd83ee": "绑定工作流实例时必须同时绑定工作流",
+    "err.ebf0713226": "decision 节点必须提供判断内容（condition 不能为空）",
+    "err.ed9f2f8668": "{{p1}}必须是字符串数组",
+    "err.ee2bea2922": "reference.graphDepth 读取失败，已回落为 {{p1}}: {{p2}}",
+    "err.ee95e80341": "任务名称已存在",
+    "err.f002cde48b": "reference.graphDepth 配置解析失败，已回落为 {{p1}}",
+    "err.f2060056ef": "局部节点缺少内容: {{p1}}",
+    "err.f237eb7d80": "局部节点不存在: {{p1}}",
+    "err.f29798dfc4": "缺少起始节点，请添加一个起始节点",
+    "err.f2c3abf134": "执行超时",
+    "err.f2d4852593": "decision 节点需要分支选择",
+    "err.f409cba4e1": "不是有效的 Ocean 工作流导出包：manifest.json 无法解析",
+    "err.f40e625851": "git clone 失败: {{p1}}",
+    "err.f454b00357": "请通过 --output / --output-file / stdin 提供产物",
+    "err.f599f8a81d": "写入审核标记失败: {{p1}}",
+    "err.f6a8129abb": "端口 {{p1}} 已被占用（可能是手动启动的网页端），如需桌面托管请先停掉占用进程",
+    "err.f6bfe976c3": "dist 未构建：{{p1}}，请先执行 pnpm web:build",
+    "err.f8b3b01bd7": "不支持的节点类型: {{p1}}",
+    "err.fa6bc1cbf9": "请通过 --invoke 指定执行ID",
+    "err.faf93e5836": "非法的提交 hash: {{p1}}",
+    "err.fb28a0d7ae": "API 请求失败: {{p1}} {{p2}}\n{{p3}}",
+    "err.fba19b1ae0": "同步状态校验失败: {{p1}}",
+    "err.fc1018859a": "上下文文件夹不能是符号链接: {{p1}}",
+    "err.fefb0f8c16": "非法的 domain 路径: {{p1}}",
+    "err.ff69e51997": "工作流名称过长（上限 100 字符）"
+  },
+  "meta": {
+    "err.0035100225": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.01a7ab60fd": {
+      "source": "electron/core/workflow-draft.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.026f19a330": {
+      "source": "electron/core/artifact.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.02f8c3b03e": {
+      "source": "electron/core/state.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.041e6e8d05": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.052bd283af": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.06f0aec588": {
+      "source": "electron/core/resource.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.070c32038e": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.0baa31249a": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.0c911ddd7f": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 5
+    },
+    "err.0c96754cdd": {
+      "source": "electron/core/llm_review.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.0dc217cba1": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.0e5ebda5e6": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.0ea59f4932": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.11238118d0": {
+      "source": "electron/core/skill.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.124029692d": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.139ad99cc2": {
+      "source": "electron/source/desktop/workflowPackage.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.15ffba6353": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.1612ed0a04": {
+      "source": "electron/core/review-queue.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.16ab42dacd": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.171e711a92": {
+      "source": "electron/core/resource.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.18e984b712": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.19c94ce28c": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.1a4452b909": {
+      "source": "electron/core/reference-graph.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.1b1528b5b3": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.1b3dfe3f76": {
+      "source": "electron/source/desktop/workflowPackage.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.1de96c4ae5": {
+      "source": "electron/source/desktop/workflowAssetSave.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.1eb3852117": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.2198d446b7": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.224575ea1d": {
+      "source": "electron/core/review-sync.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.23e6a7325d": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.24c023c568": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.26de407931": {
+      "source": "electron/core/llm_review.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.2909bd5dff": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.29a8ecd5c8": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.2a15d7cd29": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.2b22bc300d": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.2c74952580": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.2ff356237f": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.3107e9afe1": {
+      "source": "electron/core/instance.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3111a652b7": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 6
+    },
+    "err.352681ab7f": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.3848014fe9": {
+      "source": "electron/core/skill.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3a69c5adc5": {
+      "source": "electron/core/graph.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3b601af8b1": {
+      "source": "electron/core/graph.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3bc06351ae": {
+      "source": "electron/core/graph.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3c8ce6ace2": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3d10541464": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3d202fd7c7": {
+      "source": "electron/core/review-diff.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3e0524a1de": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.3f637bce5a": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.3fb80fff13": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.40dd7d0710": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.42602da0f2": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.4285309fa6": {
+      "source": "electron/core/review-diff.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.42f2628132": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.4388790d2d": {
+      "source": "electron/core/llm_review.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.44d05a0754": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.46c2613085": {
+      "source": "electron/core/state.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.483d30a681": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.4acc2cdcfa": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.4c5229e2ca": {
+      "source": "electron/core/agent.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.51253ba9be": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.518064454b": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.5215c8a853": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
+    "err.525a8b244b": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.53abefd7c8": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.53d314696b": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.542c5f134a": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.54849f0b4c": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.5541887aa1": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.5583a9aa22": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
+    "err.5623ee34b8": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.5655265b9f": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.57a1112ca0": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.58619b4e03": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.58b8f82ad7": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.5b74131ac6": {
+      "source": "electron/core/limits.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.5c9ee631f3": {
+      "source": "electron/source/desktop/workflowAssetSave.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.5eac83e59f": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.5ec3a59dad": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.60b9f076a5": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.60d9225267": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.630751f7cd": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.63ee5454aa": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.64470bc7d5": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.65aecb4c19": {
+      "source": "electron/core/instance.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.65e4af5a5b": {
+      "source": "electron/core/state.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.669db6faf1": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.669fe70ece": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.68919de7ad": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.6be7fa6e35": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 3
+    },
+    "err.6dd4ea044b": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.6e348b56e0": {
+      "source": "electron/core/workflow-draft.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.6e9a23ea72": {
+      "source": "electron/core/limits.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.6eea2c3432": {
+      "source": "electron/core/workflow-draft.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.6f71b1155c": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.6fd53f80c2": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.6fde193efc": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.70c33e4677": {
+      "source": "electron/core/graph.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 5
+    },
+    "err.727b9900fe": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 4
+    },
+    "err.72dff8bf4b": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.74df2fdf7f": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.74e7cffbb5": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.754906e094": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.75b94847bb": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.75ba0c5df2": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.75dd4d1d8a": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.76c3655e19": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.789cb56ff3": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.78a2208cb7": {
+      "source": "electron/source/desktop/workflowPackage.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.78ff17a1bc": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.79a667470e": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 4
+    },
+    "err.79abd1477a": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.7a55288cb5": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.7b34f17bb6": {
+      "source": "electron/source/desktop/workflowAssetSave.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.7beadfc6b7": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
+    "err.7c13c75534": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.7d2c1bd1d0": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.7e5fedf0f8": {
+      "source": "electron/core/reference-graph.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.80339d7a45": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.80d2b37cc1": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.812bf09390": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.818891b36f": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.8335ce9077": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.8486054c09": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.8510761352": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.87077db853": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.8745e27d26": {
+      "source": "electron/launch.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.897455c863": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.8aee6efb81": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.8b27e5e011": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.8c76638337": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.8e0a247f8a": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.8fc2bb048a": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.8fc59e0742": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.90906ec697": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.923971d352": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error",
+        "reason"
+      ],
+      "occurrences": 2
+    },
+    "err.930b6c3711": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.940cc47740": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.94896ad8d0": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.954dad526d": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.96858f1ac5": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.974d93d38c": {
+      "source": "electron/core/model.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.99647f1e7e": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.9b0221edcb": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.9b0dbecdcb": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.9cf290ad52": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.9e7d29caa1": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
+    "err.9e88d833f7": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.9ee3a03793": {
+      "source": "electron/core/review-sync.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.9ef5864ceb": {
+      "source": "electron/core/artifact.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.a0cd9de205": {
+      "source": "electron/i18n/errors.cjs",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.a344a96822": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.a7509c7213": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.a7681cf4ec": {
+      "source": "electron/core/review-diff.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.a7b2329d94": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.a7de6501cb": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.a7e83e0b21": {
+      "source": "electron/core/instance.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.a90d8948ed": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.a94ce2e4c0": {
+      "source": "electron/core/model.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.a97a146c62": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.a9ae34af92": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.ab1a6dd3b8": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ab4e3a7381": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.aba2b5e572": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ac581ccad4": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.ad66a5e464": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.aeb08da742": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.aef40e60e5": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 4
+    },
+    "err.af381ce2ac": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b01e06b210": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b0fe4ec7d8": {
+      "source": "electron/core/agent.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.b3982ae72c": {
+      "source": "electron/core/instance.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.b54194c87f": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b6898bdec9": {
+      "source": "electron/source/desktop/workflowAssetSave.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b7c846caab": {
+      "source": "electron/core/review-diff.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.b7f31d1189": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b887e6309f": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b8d6328e55": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.b9d962d0c5": {
+      "source": "electron/core/limits.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.baf3cfad24": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.bd82abc6d0": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.beb5573af1": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.bf5635060c": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c0161b9b57": {
+      "source": "electron/source/desktop/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 11
+    },
+    "err.c016e66fed": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c0c7674e07": {
+      "source": "electron/core/node.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c11bbdefb1": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c1ffb8fd43": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c25980a1b5": {
+      "source": "electron/core/skill.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c307babaa7": {
+      "source": "electron/core/llm_review.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c3080e47db": {
+      "source": "electron/launch.cjs",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c311114bc6": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c33c2e9329": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "reason"
+      ],
+      "occurrences": 1
+    },
+    "err.c36f018056": {
+      "source": "electron/core/state.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c3efe8fb3d": {
+      "source": "electron/server/webServerHost.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c49364a9ea": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c49f08b5e7": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c4c44197dd": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c593061fa3": {
+      "source": "electron/core/reference-graph.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c64e7f4cfa": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.c65e7b82ad": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c738c4fd8d": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
+    "err.c7b837abe7": {
+      "source": "electron/core/graph.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.c8bb80cdcf": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ca2bb495e4": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.ca486a0012": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.caba74518e": {
+      "source": "electron/server/http.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.cad71731f9": {
+      "source": "electron/core/review-diff.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.cbb29f553d": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.cbcfbbfbc6": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.cc155a4331": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.cc3f44ee62": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.ccf9e7d6f5": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.cd35e5f00e": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error",
+        "throw"
+      ],
+      "occurrences": 7
+    },
+    "err.cd3b3a7363": {
+      "source": "electron/core/review-diff.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.cecf60a1d3": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.d074a00c1c": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d2dc63fadf": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.d337ef098c": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.d3b3c95f73": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.d400bfc20e": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d48d6a2832": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d4ce3fbbca": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d57a29a5f2": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "reason"
+      ],
+      "occurrences": 1
+    },
+    "err.d591141665": {
+      "source": "electron/core/artifact.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.d6e6aac08f": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 4
+    },
+    "err.d6f032fb56": {
+      "source": "electron/core/review-sync.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d78aee690c": {
+      "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.d7909bc37e": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 3
+    },
+    "err.d79df4568a": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.d8dc059548": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.d8fd2befa0": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.daf05f17f0": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.de8a40c6c2": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.de970ff7ea": {
+      "source": "electron/core/state.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.df5de3d356": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.df79a38e28": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.dfc730713c": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.e0efab2af3": {
+      "source": "electron/core/reference.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.e21e095944": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.e2278edf40": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error",
+        "throw"
+      ],
+      "occurrences": 4
+    },
+    "err.e29339be4e": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.e383237cb4": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.e3ec2d04d0": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.e8f8d7789b": {
+      "source": "electron/cli-install.cjs",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ea87987ff0": {
+      "source": "electron/core/asset-write.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.eaaa7c8cd2": {
+      "source": "electron/core/executor.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.ebeccd83ee": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 2
+    },
+    "err.ebf0713226": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ed9f2f8668": {
+      "source": "electron/source/desktop/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.ee2bea2922": {
+      "source": "electron/core/reference-graph.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.ee95e80341": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f002cde48b": {
+      "source": "electron/core/reference-graph.ts",
+      "categories": [
+        "warning"
+      ],
+      "occurrences": 1
+    },
+    "err.f2060056ef": {
+      "source": "electron/source/desktop/workflowAssetSave.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f237eb7d80": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 3
+    },
+    "err.f29798dfc4": {
+      "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f2c3abf134": {
+      "source": "electron/launch.cjs",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.f2d4852593": {
+      "source": "electron/core/graph.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.f409cba4e1": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.f40e625851": {
+      "source": "electron/core/codebases.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f454b00357": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.f599f8a81d": {
+      "source": "electron/core/review-sync.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f6a8129abb": {
+      "source": "electron/server/webServerHost.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f6bfe976c3": {
+      "source": "electron/server/http.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.f8b3b01bd7": {
+      "source": "electron/core/workflow.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.fa6bc1cbf9": {
+      "source": "electron/core/artifact_query.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.faf93e5836": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.fb28a0d7ae": {
+      "source": "electron/launch.cjs",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
+    },
+    "err.fba19b1ae0": {
+      "source": "electron/core/review-sync.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.fc1018859a": {
+      "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.fefb0f8c16": {
+      "source": "electron/core/knowledge.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ff69e51997": {
+      "source": "electron/core/workflow-package.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    }
+  }
+}

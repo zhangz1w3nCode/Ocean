@@ -141,8 +141,8 @@ const electronAPI = {
     ipcRenderer.invoke('load-skill-template-file', templateType),
 
   // 项目级通用设置 API（<项目>/.ocean/setting/general.json）
-  loadGeneralSettings: () => ipcRenderer.invoke('load-general-settings'),
-  saveGeneralSettings: (settings) => ipcRenderer.invoke('save-general-settings', settings),
+  loadGeneralSettings: (projectPath) => ipcRenderer.invoke('load-general-settings', projectPath),
+  saveGeneralSettings: (settings, projectPath) => ipcRenderer.invoke('save-general-settings', settings, projectPath),
 
   // 网页端宿主 API（仅桌面端主进程提供；网页端经 HTTP 访问会被拒绝）
   webServerStatus: () => ipcRenderer.invoke('web-server-status'),

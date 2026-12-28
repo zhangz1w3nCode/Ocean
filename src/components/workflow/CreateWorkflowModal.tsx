@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { FileText, Type, PenLine, Upload } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal } from '../ui'
@@ -25,6 +26,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
   onConfirm,
   existingNames = [],
 }) => {
+  const { t } = useTranslation('workflows')
   const { addToast } = useToastStore()
   const [mode, setMode] = useState<Mode>('select')
   const [name, setName] = useState('')
@@ -73,7 +75,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     // 验证工作流名称
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入工作流名称', 'warning')
+      addToast(t('create.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -81,7 +83,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     // 检查名称唯一性
     if (existingNames.includes(name.trim())) {
       setInvalidFields(new Set(['name']))
-      addToast('工作流名称已存在，请使用其他名称', 'warning')
+      addToast(t('create.toast.nameExists'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -123,30 +125,30 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
   // 选择要导入的包并预检冲突（不写盘）
   const handlePickImport = async () => {
     if (!isElectron() || !window.electronAPI?.pickWorkflowPackageImportPath) {
-      addToast('导入仅支持桌面端', 'warning')
+      addToast(t('create.toast.importDesktopOnly'), 'warning')
       return
     }
     const root = useProjectStore.getState().currentProject?.path || ''
     if (!root) {
-      addToast('未选择项目目录，无法导入', 'error')
+      addToast(t('create.toast.noProject'), 'error')
       return
     }
     const pkgModule = loadWorkflowPackageModule()
     if (!pkgModule) {
-      addToast('导入模块未就绪，请重新构建桌面端', 'error')
+      addToast(t('create.toast.importNotReady'), 'error')
       return
     }
 
     const picked = await window.electronAPI.pickWorkflowPackageImportPath()
     if (!picked?.success) {
-      addToast(`选择导入文件失败${picked?.error ? `：${picked.error}` : ''}`, 'error')
+      addToast(`${t('create.toast.pickFailed')}${picked?.error ? `: ${picked.error}` : ''}`, 'error')
       return
     }
     if (!picked.path) return // 用户取消
 
     const inspected = pkgModule.inspectWorkflowPackage(root, picked.path)
     if (!inspected.success) {
-      addToast(`无法导入：${inspected.error ?? '未知错误'}`, 'error')
+      addToast(t('create.toast.importFailed', { error: inspected.error ?? t('common:state.unknownError') }), 'error')
       return
     }
     setPendingImport(inspected)
@@ -159,7 +161,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     const root = useProjectStore.getState().currentProject?.path || ''
     const pkgModule = loadWorkflowPackageModule()
     if (!root || !pkgModule) {
-      addToast('导入模块未就绪', 'error')
+      addToast(t('create.toast.importNotReady'), 'error')
       return
     }
 
@@ -167,13 +169,13 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
     try {
       const result = pkgModule.importWorkflowPackage(root, pendingImport.path)
       if (!result.success) {
-        addToast(`导入失败：${result.error ?? '未知错误'}`, 'error')
+        addToast(t('create.toast.importFailed', { error: result.error ?? t('common:state.unknownError') }), 'error')
         return
       }
 
       await useWorkflowStore.getState().loadWorkflows()
 
-      addToast('导入成功', 'success')
+      addToast(t('create.toast.importSuccess'), 'success')
 
       setPendingImport(null)
       handleClose(true)
@@ -193,7 +195,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-yellow-50 flex items-center justify-center">
             <PenLine size={24} className="text-yellow-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">手动创建</span>
+          <span className="text-sm font-medium text-gray-700">{t('create.modes.manual')}</span>
         </button>
         <button
           onClick={handlePickImport}
@@ -202,7 +204,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center">
             <Upload size={24} className="text-blue-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">外部导入</span>
+          <span className="text-sm font-medium text-gray-700">{t('create.modes.import')}</span>
         </button>
       </div>
     </div>
@@ -212,14 +214,14 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
   const importConfirmMessage = (() => {
     if (!pendingImport) return ''
     const parts: string[] = [
-      `将导入工作流「${pendingImport.manifest?.workflowName ?? ''}」（全局节点 ${pendingImport.manifest?.counts?.globalNodes ?? 0} 个、局部节点 ${pendingImport.manifest?.counts?.localNodes ?? 0} 个）`,
+      t('create.importSummary', { name: pendingImport.manifest?.workflowName ?? '', global: pendingImport.manifest?.counts?.globalNodes ?? 0, local: pendingImport.manifest?.counts?.localNodes ?? 0 }),
     ]
     if (pendingImport.workflowExists) {
-      parts.push('目标项目已存在同名工作流，其设计文件将被覆盖')
+      parts.push(t('create.overwriteWarning'))
     }
     if (pendingImport.conflictingNodes?.length) {
       parts.push(
-        `另有 ${pendingImport.conflictingNodes.length} 个同名全局节点将被覆盖，引用它们的其他工作流会一并受影响`,
+        t('create.conflictNodes', { count: pendingImport.conflictingNodes.length }),
       )
     }
     return parts.join('；')
@@ -230,12 +232,12 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'select' ? '新建工作流' : '创建新工作流'}
+        title={mode === 'select' ? t('create.titleSelect') : t('create.titleCreate')}
         footer={
           mode === 'manual' ? (
             <div className="flex justify-end gap-3">
               <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-                取消
+                {t('create.cancel')}
               </Button>
               <Button
                 variant="outline"
@@ -243,7 +245,7 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
                 onClick={handleSubmit}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
               >
-                创建
+                {t('create.create')}
               </Button>
             </div>
           ) : undefined
@@ -257,10 +259,10 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
             <div>
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
                 <Type size={16} className="text-macos-text-secondary" />
-                工作流名称 *
+                {t('create.name')}
               </label>
               <Input
-                placeholder="例如：订单处理流程"
+                placeholder={t('create.namePlaceholder')}
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value)
@@ -275,10 +277,10 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
             <div>
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
                 <FileText size={16} className="text-macos-text-secondary" />
-                描述（可选）
+                {t('create.description')}
               </label>
               <Textarea
-                placeholder="简要描述这个工作流的用途..."
+                placeholder={t('create.descriptionPlaceholder')}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={3}
@@ -291,10 +293,10 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
       {/* 导入确认（覆盖写入说明） */}
       <ConfirmModal
         isOpen={pendingImport !== null}
-        title="确认导入"
+        title={t('create.importTitle')}
         message={importConfirmMessage}
-        confirmText={importing ? '导入中...' : '覆盖导入'}
-        cancelText="取消"
+        confirmText={importing ? t('create.importing') : t('create.confirmImport')}
+        cancelText={t('create.cancel')}
         onConfirm={handleConfirmImport}
         onCancel={() => setPendingImport(null)}
       />
@@ -302,10 +304,10 @@ export const CreateWorkflowModal: FC<CreateWorkflowModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('create.exitConfirm.title')}
+        message={t('create.exitConfirm.message')}
+        confirmText={t('create.exitConfirm.confirm')}
+        cancelText={t('create.exitConfirm.cancel')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />

@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Edit, Trash2, Zap } from 'lucide-react'
 import type { CLIAgent, CLIAgentType } from '../../types'
 import { Button } from '../ui/Button'
@@ -36,6 +37,7 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
   onSetDefault,
   onToggleEnabled,
 }) => {
+  const { t } = useTranslation('settings')
   const badge = getAgentTypeBadge(agent.type)
 
   return (
@@ -61,7 +63,7 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
                 onTest()
               }}
               className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
-              title="测试可执行文件"
+              title={t('cliAgent.test')}
             >
               <Zap size={14} />
             </button>
@@ -72,7 +74,7 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
                 onEdit()
               }}
               className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
-              title="编辑"
+              title={t('cliAgent.edit')}
             >
               <Edit size={14} />
             </button>
@@ -83,7 +85,7 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
                 onDelete()
               }}
               className="p-1.5 rounded-md hover:bg-red-50 text-macos-text-secondary hover:text-macos-error opacity-0 group-hover:opacity-100 transition-opacity"
-              title="删除"
+              title={t('cliAgent.delete')}
             >
               <Trash2 size={14} />
             </button>
@@ -102,11 +104,11 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
       <div className="mx-4 mb-4 p-4 rounded-lg bg-gray-50">
         <div className="space-y-1">
           <p className="text-xs text-gray-500 truncate">
-            <span className="font-medium">路径:</span> {agent.executablePath}
+            <span className="font-medium">{t('cliAgent.pathLabel')}</span> {agent.executablePath}
           </p>
           {agent.description && (
             <p className="text-xs text-gray-500 truncate">
-              <span className="font-medium">描述:</span> {agent.description}
+              <span className="font-medium">{t('cliAgent.descLabel')}</span> {agent.description}
             </p>
           )}
         </div>
@@ -114,7 +116,7 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
         {/* 开关控制 */}
         <div className="space-y-2 pt-3 mt-3 border-t border-gray-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-gray-600">设为默认</span>
+            <span className="text-xs text-gray-600">{t('cliAgent.setDefaultShort')}</span>
             <Switch
               checked={agent.isDefault}
               onChange={onSetDefault}
@@ -122,7 +124,7 @@ export const CLIAgentCard: FC<CLIAgentCardProps> = ({
             />
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-xs text-gray-600">启用</span>
+            <span className="text-xs text-gray-600">{t('cliAgent.enableShort')}</span>
             <Switch
               checked={agent.isEnabled}
               onChange={(checked) => onToggleEnabled(checked)}

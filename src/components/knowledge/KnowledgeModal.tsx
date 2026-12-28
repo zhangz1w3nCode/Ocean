@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, BookOpen, Eye, Edit3, MessageSquare, Tag, Plus, X, Check, PenLine, Bot, Loader2, Wand2, FolderOpen, ChevronRight } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -35,6 +36,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
   existingNames = [],
   isNameLocked = false,
 }) => {
+  const { t } = useTranslation('knowledge')
   const { addToast } = useToastStore()
   const { agenticConfig, loadAgenticConfig } = useSettingsStore()
   const { currentProject } = useProjectStore()
@@ -89,13 +91,13 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
         // 执行成功后直接填充内容
         setContent(result.result)
         setCreateMode('manual')
-        addToast('创建成功', 'success')
+        addToast(t('modal.toast.created'), 'success')
       } else {
-        addToast(result.error || 'Agentic 执行失败', 'error')
+        addToast(result.error || t('modal.toast.agenticFailed'), 'error')
       }
     },
     onError: (error) => {
-      addToast(error.message || 'Agentic 执行失败', 'error')
+      addToast(error.message || t('modal.toast.agenticFailed'), 'error')
     }
   })
 
@@ -173,13 +175,13 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
 
     // 检查标签是否已存在
     if (tags.includes(trimmedTag)) {
-      addToast('标签已存在', 'warning')
+      addToast(t('modal.toast.tagExists'), 'warning')
       return
     }
 
     // 限制标签长度
     if (trimmedTag.length > 20) {
-      addToast('标签长度不能超过20个字符', 'warning')
+      addToast(t('modal.toast.tagTooLong'), 'warning')
       return
     }
 
@@ -214,26 +216,26 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
     // 验证用户描述
     if (!userDescription.trim()) {
       setInvalidFields(new Set(['userDescription']))
-      addToast('请输入知识描述', 'warning')
+      addToast(t('modal.toast.descRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 检查是否在 Electron 环境
     if (!isElectron()) {
-      addToast('Agentic 功能仅在 Electron 环境中可用', 'warning')
+      addToast(t('modal.toast.agenticUnavailable'), 'warning')
       return
     }
 
     // 检查 Agentic 是否启用
     if (!agenticConfig.enabled) {
-      addToast('请先在设置中启用 Agentic 模式', 'warning')
+      addToast(t('modal.toast.agenticDisabled'), 'warning')
       return
     }
 
     // 检查项目是否已选择
     if (!currentProject?.path) {
-      addToast('请先选择一个项目', 'warning')
+      addToast(t('modal.toast.projectRequired'), 'warning')
       return
     }
 
@@ -247,7 +249,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
     } else {
       // 降级处理：模板中没有占位符，在末尾追加用户描述
       console.warn('[Agentic Knowledge Create] 模板中未找到 {{userDescription}} 占位符，将自动追加用户描述')
-      task = `${promptTemplate}\n\n## 用户需求\n${userDescription}`
+      task = `${promptTemplate}\n\n## ${t('modal.userRequirement')}\n${userDescription}`
     }
 
     // 获取启用的工具
@@ -263,7 +265,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
     }
 
     if (!selectedProvider) {
-      addToast('未找到可用的 LLM 提供商', 'error')
+      addToast(t('modal.toast.noUsableProvider'), 'error')
       return
     }
 
@@ -296,7 +298,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
   const handleAbortAgentic = async () => {
     try {
       await abortAgenticLoop()
-      addToast('已发送中止信号', 'warning')
+      addToast(t('modal.toast.abortSent'), 'warning')
     } catch (error) {
       console.error('中止 Agentic 失败:', error)
     }
@@ -306,21 +308,21 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
     // 验证知识名称
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入知识名称', 'warning')
+      addToast(t('modal.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 创建模式下检查名称唯一性
     if (mode === 'create' && existingNames.includes(name.trim())) {
-      addToast('知识名称已存在，请使用其他名称', 'warning')
+      addToast(t('modal.toast.nameExists'), 'warning')
       return
     }
 
     // 验证内容
     if (!content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入知识内容', 'warning')
+      addToast(t('modal.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -342,12 +344,12 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功；
       // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(mode === 'create' ? '知识创建成功' : '知识更新成功', 'success')
+        addToast(mode === 'create' ? t('modal.toast.createSuccess') : t('modal.toast.updateSuccess'), 'success')
       }
       handleClose(true)
     } else {
       // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
-      addToast(outcome.error || (mode === 'create' ? '知识创建失败，请重试' : '知识更新失败，请重试'), 'error')
+      addToast(outcome.error || (mode === 'create' ? t('modal.toast.createFailed') : t('modal.toast.updateFailed')), 'error')
     }
   }
 
@@ -411,7 +413,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center">
             <PenLine size={24} className="text-blue-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">手动创建</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.createMode.manual')}</span>
         </button>
         <button
           onClick={() => setCreateMode('agentic')}
@@ -420,7 +422,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-purple-50 flex items-center justify-center">
             <Bot size={24} className="text-purple-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">Agentic创建</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.createMode.agentic')}</span>
         </button>
       </div>
     </div>
@@ -433,10 +435,10 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <Bot size={16} className="text-macos-text-secondary" />
-          描述你想要创建的知识
+          {t('modal.createPrompt')}
         </label>
         <Textarea
-          placeholder="例如：帮我创建一个代码规范的知识文档，包含命名规范、代码风格、注释规范等内容...&#10;&#10;Agentic 模式会：&#10;1. 首先查看 .ocean/knowledges/ 目录下已有的知识文档&#10;2. 参考已有文档的格式和风格&#10;3. 根据你的描述创建新的知识文档"
+          placeholder={t('modal.agenticPlaceholder')}
           value={userDescription}
           onChange={(e) => {
             setUserDescription(e.target.value)
@@ -474,7 +476,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
           }}
           disabled={isAgenticRunning}
         >
-          返回选择
+          {t('modal.back')}
         </Button>
         <Button
           variant="outline"
@@ -492,12 +494,12 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
           {isAgenticRunning ? (
             <>
               <Loader2 size={14} className="animate-spin mr-1.5" />
-              中止生成
+              {t('modal.abortGenerate')}
             </>
           ) : (
             <>
               <Wand2 size={14} className="mr-1.5" />
-              开始生成
+              {t('modal.startGenerate')}
             </>
           )}
         </Button>
@@ -512,10 +514,10 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <Type size={16} className="text-macos-text-secondary" />
-          知识名称 *
+          {t('modal.name')}
         </label>
         <Input
-          placeholder="例如：业务知识文档"
+          placeholder={t('modal.namePlaceholder')}
           value={name}
           onChange={(e) => {
             setName(e.target.value)
@@ -527,7 +529,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
         />
         {(mode === 'edit' || isNameLocked) && (
           <p className="mt-1 text-xs text-macos-text-tertiary">
-            {isNameLocked ? '全局索引文件名固定为 INDEX' : '编辑模式下知识名称不可修改'}
+            {isNameLocked ? t('modal.nameLocked') : t('modal.nameImmutable')}
           </p>
         )}
       </div>
@@ -536,10 +538,10 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <MessageSquare size={16} className="text-macos-text-secondary" />
-          知识摘要
+          {t('modal.summary')}
         </label>
         <Textarea
-          placeholder="简要说明这个知识的摘要..."
+          placeholder={t('modal.summaryPlaceholder')}
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
           rows={2}
@@ -550,7 +552,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <FolderOpen size={16} className="text-macos-text-secondary" />
-          知识分类
+          {t('modal.category')}
         </label>
         <button
           type="button"
@@ -565,13 +567,13 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
                 <span className="text-gray-700">{category}</span>
               </>
             ) : (
-              <span>点击选择分类（留空表示根目录）</span>
+              <span>{t('modal.categoryHint')}</span>
             )}
           </span>
           <ChevronRight size={14} className="text-gray-400 flex-shrink-0" />
         </button>
         <p className="mt-1 text-xs text-macos-text-tertiary">
-          分类路径对应子目录结构，支持多级分类
+          {t('modal.categoryPathHint')}
         </p>
       </div>
 
@@ -579,7 +581,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <Tag size={16} className="text-macos-text-secondary" />
-          知识标签
+          {t('modal.tags')}
         </label>
         <div className="flex flex-wrap items-center gap-2">
           {/* 已添加的标签 */}
@@ -608,7 +610,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
                 value={newTagInput}
                 onChange={(e) => setNewTagInput(e.target.value)}
                 onKeyDown={handleTagKeyDown}
-                placeholder="输入标签"
+                placeholder={t('modal.tagPlaceholder')}
                 className="px-2.5 py-1 w-24 text-sm border border-gray-300 rounded-full focus:outline-none focus:border-gray-400"
               />
               <button
@@ -633,11 +635,11 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1 border border-dashed border-gray-300 text-gray-500 rounded-full text-sm hover:border-gray-400 hover:text-gray-600 transition-colors"
             >
               <Plus size={14} />
-              添加标签
+              {t('modal.addTag')}
             </button>
           )}
         </div>
-        <p className="mt-1 text-xs text-macos-text-tertiary">标签用于分类和检索知识文档</p>
+        <p className="mt-1 text-xs text-macos-text-tertiary">{t('modal.tagsHint')}</p>
       </div>
 
       {/* 知识内容 */}
@@ -645,7 +647,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
         <div className="flex items-center justify-between mb-1.5">
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
             <BookOpen size={16} className="text-macos-text-secondary" />
-            知识内容 *
+            {t('modal.content')}
           </label>
           {/* 编辑/预览切换 */}
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -659,7 +661,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
               }`}
             >
               <Edit3 size={14} />
-              编辑
+              {t('modal.edit')}
             </button>
             <button
               type="button"
@@ -671,7 +673,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
               }`}
             >
               <Eye size={14} />
-              预览
+              {t('modal.preview')}
             </button>
           </div>
         </div>
@@ -679,7 +681,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
         {/* 编辑模式 */}
         {viewMode === 'edit' && (
           <MarkdownEditor
-            placeholder="在此输入知识内容，支持 Markdown 格式...&#10;&#10;例如：&#10;# 知识说明&#10;- 这是业务知识...&#10;&#10;提示：输入@和%可引用其他业务内容"
+            placeholder={t('modal.contentPlaceholder')}
             value={content}
             onChange={(e) => {
               setContent(e.target.value)
@@ -703,7 +705,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
               <MarkdownRenderer content={content} />
             ) : (
               <p className="text-sm text-macos-text-tertiary text-center py-8">
-                暂无内容，请切换到编辑模式输入内容
+                {t('modal.emptyContent')}
               </p>
             )}
           </div>
@@ -740,7 +742,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
         persistLayout={mode === 'edit' || createMode !== 'select'}
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'create' ? '' : '编辑知识'}
+        title={mode === 'create' ? '' : t('modal.titleEdit')}
         size={mode === 'create' && createMode === 'select' ? 'sm' : 'xl'}
         footer={
           showFooter ? (
@@ -761,7 +763,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
                   }
                 }}
               >
-                {mode === 'edit' ? '取消' : '返回选择'}
+                {mode === 'edit' ? t('modal.cancel') : t('modal.back')}
               </Button>
               <Button
                 variant="outline"
@@ -769,7 +771,7 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
                 onClick={handleSubmit}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
               >
-                {mode === 'create' ? '创建' : '保存'}
+                {mode === 'create' ? t('modal.create') : t('modal.save')}
               </Button>
             </div>
           ) : undefined
@@ -781,10 +783,10 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('modal.exitConfirm.title')}
+        message={t('modal.exitConfirm.message')}
+        confirmText={t('modal.exitConfirm.confirm')}
+        cancelText={t('modal.exitConfirm.cancel')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />
@@ -792,10 +794,10 @@ export const KnowledgeModal: FC<KnowledgeModalProps> = ({
       {/* 确认返回选择弹窗 */}
       <ConfirmModal
         isOpen={showBackConfirm}
-        title="确认返回"
-        message="当前有未保存的内容，确定要返回吗？"
-        confirmText="返回"
-        cancelText="继续编辑"
+        title={t('modal.backConfirm.title')}
+        message={t('modal.backConfirm.message')}
+        confirmText={t('modal.backConfirm.confirm')}
+        cancelText={t('modal.backConfirm.cancel')}
         onConfirm={handleConfirmBack}
         onCancel={handleCancelBack}
       />

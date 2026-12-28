@@ -89,7 +89,11 @@ function runGitClone(url: string, dest: string): Promise<{ ok: boolean; message:
     child.on('close', (code, signal) => {
       if (code === 0) resolve({ ok: true, message: '' })
       else if (signal === 'SIGTERM') resolve({ ok: false, message: `git clone 超时（${GIT_CLONE_TIMEOUT_MS / 1000}s）已中止` })
-      else resolve({ ok: false, message: stderr.trim() || `git clone 失败（退出码 ${code}）` })
+      else {
+        // 兜底文案单独赋值：错误字典按 message 变量自动抽取，保证 en 下这段也不出中文。
+        const cloneFailedMessage = `git clone 失败（退出码 ${code}）`
+        resolve({ ok: false, message: stderr.trim() || cloneFailedMessage })
+      }
     })
   })
 }

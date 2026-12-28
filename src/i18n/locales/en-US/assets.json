@@ -1,0 +1,10 @@
+{
+  "nav": {
+    "referenceGraph": "Asset Graph",
+    "settings": "Settings"
+  },
+  "page": {
+    "title": "Asset Settings",
+    "reserved": "This page is reserved"
+  }
+}

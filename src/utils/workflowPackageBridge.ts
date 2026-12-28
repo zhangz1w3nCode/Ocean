@@ -1,3 +1,6 @@
+import i18n from '../i18n'
+import { localizeMainErrorResult } from '../i18n/mainErrorMessages'
+
 // 工作流导入/导出的桌面端桥接：渲染进程通过 window.require 直连编译产物
 // （electron/dist/source/desktop/workflowPackage.js），与 taskStore/codebaseStore 同一套路。
 // 网页端没有 Node 能力，返回 null，由调用方提示"仅桌面端支持"。
@@ -72,6 +75,18 @@ function resolveCandidates(): string[] {
   return candidates
 }
 
+// 直连模块的 error 文案不经过主进程 handler，在桥接层统一翻一次（en 项目生效，zh 原样）。
+function wrapPackageModule(mod: WorkflowPackageModule): WorkflowPackageModule {
+  return {
+    saveWorkflowPackage: (root, workflowName, targetPath, appVersion) =>
+      localizeMainErrorResult(mod.saveWorkflowPackage(root, workflowName, targetPath, appVersion), i18n.language),
+    inspectWorkflowPackage: (root, packagePath) =>
+      localizeMainErrorResult(mod.inspectWorkflowPackage(root, packagePath), i18n.language),
+    importWorkflowPackage: (root, packagePath) =>
+      localizeMainErrorResult(mod.importWorkflowPackage(root, packagePath), i18n.language),
+  }
+}
+
 export function loadWorkflowPackageModule(): WorkflowPackageModule | null {
   if (moduleCache !== undefined) return moduleCache
   try {
@@ -89,7 +104,7 @@ export function loadWorkflowPackageModule(): WorkflowPackageModule | null {
         exists = false
       }
       if (exists) {
-        moduleCache = req(candidate) as WorkflowPackageModule
+        moduleCache = wrapPackageModule(req(candidate) as WorkflowPackageModule)
         return moduleCache
       }
     }
