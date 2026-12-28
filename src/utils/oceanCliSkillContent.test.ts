@@ -21,16 +21,24 @@ const indexOfSection = (title: string): number => {
   return at
 }
 
-// 模板中 reference 文档必须覆盖 CLI 导出的全部子命令、核心 flag 与 doctor 退出码语义。
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// `ocean reference <sub>` 之后必须是非标识符字符（空白 / 行尾 / 标点）。
+// 旧写法用 toContain('ocean reference in') 会被 'ocean reference init ...' 前缀满足：
+// 删掉 `in` 那一行也不会失败（P2-7 假阴性）。这里用词边界正则堵住。
+const hasReferenceSubcommand = (content: string, subcommand: string): boolean =>
+  new RegExp(`ocean reference ${escapeRegExp(subcommand)}(?![A-Za-z0-9_-])`).test(content)
+
+// 模板 / README 中 reference 文档必须覆盖 CLI 导出的全部子命令、核心 flag 与 doctor 退出码语义。
 const expectReferenceCoverage = (content: string): void => {
   for (const subcommand of REFERENCE_SUBCOMMANDS) {
-    expect(content, `模板缺少子命令: ocean reference ${subcommand}`).toContain(`ocean reference ${subcommand}`)
+    expect(hasReferenceSubcommand(content, subcommand), `缺少子命令: ocean reference ${subcommand}`).toBe(true)
   }
   for (const flag of ['--reference', '--center', '--depth', '--format']) {
-    expect(content, `模板缺少 flag: ${flag}`).toContain(flag)
+    expect(content, `缺少 flag: ${flag}`).toContain(flag)
   }
-  const doctorLine = content.split('\n').find((line) => line.includes('ocean reference doctor'))
-  expect(doctorLine, '模板缺少 ocean reference doctor 命令行').toBeDefined()
+  const doctorLine = content.split('\n').find((line) => hasReferenceSubcommand(line, 'doctor'))
+  expect(doctorLine, '缺少 ocean reference doctor 命令行').toBeDefined()
   expect(doctorLine).toContain('error')
   expect(doctorLine).toContain('exit 1')
 }
@@ -62,10 +70,22 @@ describe('ocean-cli skill 生成源', () => {
   it('覆盖 reference 全部子命令、核心 flags 与 doctor 退出码说明，且缺失时断言会失败', () => {
     expectReferenceCoverage(SKILL_CONTENT)
 
-    // 模拟模板漂移：删掉 out 子命令后，同一组断言必须失败，证明防漂移测试不是空转。
-    const mutated = SKILL_CONTENT.replace('ocean reference out ', 'ocean reference removed ')
-    expect(mutated).not.toBe(SKILL_CONTENT)
-    expect(() => expectReferenceCoverage(mutated)).toThrow(/缺少子命令/)
+    // 变异自测：分别删掉 out / in，同一组断言都必须失败，证明防漂移测试不是空转。
+    const removeOut = SKILL_CONTENT.replace('ocean reference out ', 'ocean reference removed ')
+    expect(removeOut).not.toBe(SKILL_CONTENT)
+    expect(() => expectReferenceCoverage(removeOut)).toThrow(/缺少子命令/)
+
+    // `in` 是最容易假阳性的一个：它必须是 `ocean reference in `（后接空白），不能被 `init` 前缀满足。
+    const removeIn = SKILL_CONTENT.replace('ocean reference in ', 'ocean reference removed ')
+    expect(removeIn).not.toBe(SKILL_CONTENT)
+    expect(() => expectReferenceCoverage(removeIn)).toThrow(/缺少子命令/)
+  })
+
+  it('README / README_CN 也覆盖 reference 全部子命令（防文档漂移）', () => {
+    for (const file of ['README.md', 'README_CN.md']) {
+      const content = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+      expectReferenceCoverage(content)
+    }
   })
 
   it('写明一键同步的边界：排除项不写入不 stage、二进制原样入库、不动队列、幂等、无改动不提交', () => {

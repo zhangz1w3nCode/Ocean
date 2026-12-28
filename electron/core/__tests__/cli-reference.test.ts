@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { renderReferenceFrontmatter, type AssetReference } from '../reference'
+import { initReviewGit } from '../review-git'
 
 /**
  * CLI 层回归：ocean reference（in/out/impact/graph/doctor）与 create/update 的 --reference。
@@ -313,6 +314,78 @@ describe.skipIf(!CLI_EXISTS)('create/update 的 --reference 校验（子进程�
   })
 })
 
+
+describe.skipIf(!CLI_EXISTS)('ocean reference init（子进程）', () => {
+  it('未托管：exit 2 并提示先 ocean review init', () => {
+    const root = project()
+    const r = run(root, ['reference', 'init'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('请先运行 ocean review init')
+  })
+
+  it('未托管 + --json：失败也返回与成功同一个对象形状（stdout，exit 2）', () => {
+    const root = project()
+    const r = run(root, ['reference', 'init', '--json'])
+    expect(r.code).toBe(2)
+    const report = JSON.parse(r.stdout)
+    expect(report).toMatchObject({
+      schemaVersion: 1,
+      success: false,
+      total: 0,
+      results: [],
+      counts: { upToDate: 0, queued: 0, pendingExists: 0, failed: 0 },
+      notManaged: true,
+    })
+    expect(report.error).toContain('请先运行 ocean review init')
+  })
+
+  it('托管项目：--json 结构正确、入队后 review list 可见、二次执行不新增', () => {
+    const root = project()
+    initReviewGit(root)
+    // 基线提交后写入已漂移的存量资产：正文有引用，但 frontmatter 没有/错误的 reference
+    write(root, 'skills/base/SKILL.md', asset('base', [], 'base body'))
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\n[[`skills/base/SKILL.md`]]\n')
+    write(root, 'resources/r.md', asset('r', [ref('nodes', 'nope')], '[[`nodes/a.md`]]'))
+
+    const first = run(root, ['reference', 'init', '--json'])
+    expect(first.code).toBe(0)
+    const report = JSON.parse(first.stdout)
+    expect(report).toMatchObject({
+      schemaVersion: 1,
+      success: true,
+      total: 3,
+      results: expect.any(Array),
+      counts: { upToDate: 1, queued: 2, pendingExists: 0, failed: 0 },
+    })
+
+    const pending = run(root, ['review', 'list', '--status', 'pending', '--json'])
+    expect(pending.code).toBe(0)
+    expect(JSON.parse(pending.stdout).map((e: any) => `${e.kind}/${e.name}`).sort()).toEqual([
+      'nodes/a',
+      'resources/r',
+    ])
+
+    const second = run(root, ['reference', 'init', '--json'])
+    expect(second.code).toBe(0)
+    const report2 = JSON.parse(second.stdout)
+    expect(report2.counts).toMatchObject({ queued: 0, pendingExists: 2 })
+    expect(JSON.parse(run(root, ['review', 'list', '--status', 'pending', '--json']).stdout)).toHaveLength(2)
+  })
+
+  it('有 failed 时文本标题为 OK (N failed)，不谎报全部成功', () => {
+    const root = project()
+    initReviewGit(root)
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    // 正文畸形 -> 单项 failed
+    write(root, 'nodes/bad.md', '---\nname: bad\n---\n\n[[`nodes/t.md`\n')
+    const r = run(root, ['reference', 'init'])
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('Reference Init  OK (1 failed)')
+    // 不能只打印一个笼统的 OK（旧实现会这样，误导为全部成功）
+    expect(r.stdout).not.toMatch(/Reference Init {2}OK\n/)
+  })
+})
+
 describe.skipIf(!CLI_EXISTS)('ocean reference 帮助', () => {
   it('--help 列出 in/out/impact/graph/doctor 与 --reference 语义', () => {
     const root = project()
@@ -322,6 +395,7 @@ describe.skipIf(!CLI_EXISTS)('ocean reference 帮助', () => {
     expect(r.stdout).toContain('in')
     expect(r.stdout).toContain('out')
     expect(r.stdout).toContain('doctor')
+    expect(r.stdout).toContain('init')
     expect(r.stdout).toContain('--reference')
   })
 })
