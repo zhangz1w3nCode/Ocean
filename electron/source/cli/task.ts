@@ -390,6 +390,49 @@ export async function handleTask(root: string, args: Args): Promise<void> {
       break
     }
 
+// 任务事件说明（CLI 终端输出固定中文；界面侧走 src/utils/taskTrace.ts 的 i18n 版本）。
+// 新事件只存结构化字段；旧事件的 message 原文保留，作为缺字段时的回落。
+const TRACE_FIELD_ZH: Record<string, string> = {
+  content: '任务内容',
+  handler: '处理人',
+  'related-codebases': '关联仓库',
+  tags: '标签',
+  'related-tasks': '关联任务',
+  workflow: '绑定工作流',
+  'workflow-instance': '绑定实例',
+  任务内容: '任务内容',
+  处理人: '处理人',
+  关联仓库: '关联仓库',
+  标签: '标签',
+  关联任务: '关联任务',
+  绑定工作流: '绑定工作流',
+  绑定实例: '绑定实例',
+}
+
+function formatTraceMessage(e: { type?: string; message?: string; fields?: string[]; from?: string; to?: string; name?: string; folder?: string | null }): string {
+  switch (e.type) {
+    case 'task-created':
+      return '创建任务'
+    case 'task-updated': {
+      const fields = Array.isArray(e.fields) ? e.fields.filter((f) => typeof f === 'string') : []
+      if (fields.length > 0) return `更新字段：${fields.map((f) => TRACE_FIELD_ZH[f] ?? f).join('、')}`
+      break
+    }
+    case 'status-changed':
+      if (e.from != null && e.to != null) return `状态变更：${e.from} → ${e.to}`
+      break
+    case 'context-created':
+    case 'context-updated': {
+      const path = e.folder && e.name ? `${e.folder}/${e.name}` : (e.name || e.folder || '')
+      if (path) return `${e.type === 'context-created' ? '新增' : '更新'}上下文：${path}`
+      break
+    }
+    default:
+      break
+  }
+  return e.message || e.type || '-'
+}
+
     case 'trace': {
       const name = taskName(cmd, args)
       const events = unwrap(await taskCore.readTaskDetail(root, name)).detail.trace
@@ -400,7 +443,7 @@ export async function handleTask(root: string, args: Args): Promise<void> {
       } else {
         printDataTable(
           ['时间', '事件', '说明'],
-          events.map(e => [e.ts || '-', e.type || '-', e.message || '-']),
+          events.map(e => [e.ts || '-', e.type || '-', formatTraceMessage(e)]),
         )
       }
       break

@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Plus, Check, X } from 'lucide-react'
 import { useToastStore } from '../../stores/toastStore'
@@ -34,8 +35,9 @@ export const TagChipsInput: FC<TagChipsInputProps> = ({
   variant = 'blue',
   maxLength = 20,
   options,
-  emptyOptionHint = '暂无可选项',
+  emptyOptionHint,
 }) => {
+  const { t } = useTranslation('tasks')
   const { addToast } = useToastStore()
   const [isAdding, setIsAdding] = useState(false)
   const [input, setInput] = useState('')
@@ -74,11 +76,11 @@ export const TagChipsInput: FC<TagChipsInputProps> = ({
       return
     }
     if (items.includes(trimmed)) {
-      addToast(`${itemLabel}已存在`, 'warning')
+      addToast(t('tagChips.exists', { label: itemLabel }), 'warning')
       return
     }
     if (maxLength > 0 && trimmed.length > maxLength) {
-      addToast(`${itemLabel}长度不能超过${maxLength}个字符`, 'warning')
+      addToast(t('tagChips.tooLong', { label: itemLabel, max: maxLength }), 'warning')
       return
     }
     onChange([...items, trimmed])
@@ -161,7 +163,7 @@ export const TagChipsInput: FC<TagChipsInputProps> = ({
             }`}
           >
             {isAdding ? <X size={14} /> : <Plus size={14} />}
-            {isAdding ? '收起' : addLabel}
+            {isAdding ? t('tagChips.collapse') : addLabel}
           </button>
           {isAdding && (
             <div className="absolute top-full left-0 mt-1.5 min-w-[200px] max-w-[280px] max-h-48 overflow-y-auto bg-white rounded-lg border border-gray-200 shadow-lg p-1 z-50">
@@ -185,7 +187,7 @@ export const TagChipsInput: FC<TagChipsInputProps> = ({
                 )
               })}
               {(options || []).length === 0 && (
-                <p className="px-3 py-2 text-xs text-macos-text-tertiary">{emptyOptionHint}</p>
+                <p className="px-3 py-2 text-xs text-macos-text-tertiary">{emptyOptionHint ?? t('tagChips.emptyOption')}</p>
               )}
             </div>
           )}

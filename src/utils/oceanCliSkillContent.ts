@@ -279,3 +279,282 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 - \`ocean workflow doctor\` 检查 11 项完整性（非空/起始/结束/出边/入边/孤立/分支/可达/边引用/文件引用/decision 判断内容完整性）
 - agents/skills 固定存于 \`.ocean/agents\`、\`.ocean/skills\`，不随资产来源设置变化。
 `
+
+// 英文版：命令、flag、路径、JSON 字段与 zh 完全一致，只有说明文字翻译成英文。
+// 结构一致性由 oceanCliSkillContent.test.ts 的双语对照用例守住（命令集合、小节齐全、无中文残留）。
+export const SKILL_CONTENT_EN = `---
+name: ocean-cli
+description: Ocean App CLI. Use the ocean CLI to operate every asset managed by Ocean (resources, knowledge, tasks, skills, nodes, workflows, and more). Triggers: run workflow, execute workflow, ocean command, operate skill, create node, task management
+---
+
+# ocean-cli
+
+## Commands
+
+### Review and hosting (review): the gate for every asset write
+
+Once hosting is enabled (\`.ocean/.git\`, default branch \`ocean-assets\`): **create/update are always queued first**, and the live side keeps the approved version; only \`approve\` writes to disk and creates one commit for that asset. Queue snapshots live under \`.ocean/reviewQueue/<kind>/<name>/<millisecond timestamp>/\`.
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean review status [--json]\` | Whether hosting is enabled, the hosting branch, pending count, uncommitted change count, first-sync state (\`syncState\` / \`syncBranch\`) |
+| \`ocean review init\` | Enable hosting: \`git init\` + allowlist \`.gitignore\` + baseline commit of existing assets; writes the baseline commit hash and branch to \`.ocean/review-git.json\` (\`initialCommit\` / \`branch\`) |
+| \`ocean review branch <name>\` | Switch the hosting branch (creates it if missing; history is kept, the repository is not rebuilt) |
+| \`ocean review list [--status pending\\|approved\\|rejected] [--type <kind>] [--json]\` | Pending/rejected entries read from the queue; approved entries read from git log |
+| \`ocean review show <type> <name> <timestamp> [--diff] [--json]\` | Show the files and main-file content of one pending entry; \`--diff\` appends a per-file comparison against the approved live version (same output as \`review diff\`, exposed as a JSON field with \`--json\`); \`--json\` always includes \`stale\` / \`deletedFiles\` / \`skippedPruneFiles\` (empty arrays when there is nothing) |
+| \`ocean review diff <type> <name> <timestamp> [--context N] [--json]\` | Per-file unified diff of the pending snapshot vs the approved live version (\`@@\` hunks, context defaults to 3); \`--json\` outputs \`{ success, stale, files: [{ relPath, binary, adds, dels, diff }], note?, deletedFiles? }\` |
+| \`ocean review approve <type> <name> <timestamp> [--message <text>] [--force]\` | Write to disk + one commit + delete the queue snapshot; two guards are rejected by default: (a) overwriting a newer pending entry with an older snapshot, (b) **the snapshot baseline is behind the live version** (something was approved after this entry was queued); \`--force\` lets it through and lists exactly which guards were bypassed |
+| \`ocean review reject <type> <name> <timestamp> --reason <text>\` | Reason is required; only the queue snapshot changes (\`reviewStatus: rejected\`), neither the live side nor git is touched |
+| \`ocean review sync [--apply] [--json]\` | One-shot asset sync: adopt existing assets under \`.ocean/\` (untracked + with uncommitted changes) as "approved" and commit them in one go (skipping per-entry review), filling in missing review markers; guarded by the **first-sync gate** (no repeated commits once synced); dry-run by default and prints the current state and plan, only \`--apply\` writes and commits (when already synced it prints "already synced" and writes nothing); \`--json\` outputs the full plan/result structure (including \`syncState\` / \`syncBranch\` / \`syncInitialCommit\` / \`syncTip\`) |
+
+Conventions:
+- **Live / approved = the hosting branch HEAD**: queuing no longer requires a clean worktree (manual edits to tracked files and untracked files do not block queuing); review diff / details / unchanged checks always read the HEAD tree, never the worktree; for update commands the existing content baseline prefers HEAD (falling back to disk when HEAD has nothing, so newly copied assets that were never approved still work); \`review approve\` first reverts manual changes to that asset's scope in HEAD, then writes the snapshot and commits (untracked manual files inside that asset are left untouched and not committed)
+- Under hosting, \`create/update\` prints \`queued <kind>/<name>/<timestamp>\` and **the live file stays unchanged**; without hosting it writes to disk immediately
+- **No content change means no queue entry**: under hosting, if the submitted content — after stripping the review fields (\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`) — is identical file by file to the approved live version, no snapshot is created and **nothing is queued**; it prints "no diff from live, not queued" (\`--json\` returns \`{ action: "unchanged", kind, name }\` without a timestamp); **saves that only change review fields count as no content change as well**. Workflow drafts \`save\` / \`import\` follow the same rule
+- Under hosting, \`delete\` / workflow \`rename\` / knowledge \`domain update\` are always rejected (the queue model has no direct-write escape hatch)
+- One asset may have several pending entries; they are approved in timestamp order, and **a later approval overwrites an earlier one** (out-of-order approval is rejected unless \`--force\` is used)
+- Diff rules for \`review diff\` / \`review show --diff\`: only **review fields are stripped** (\`reviewStatus\` / \`reviewedAt\` / \`reviewReason\`); real metadata changes such as \`description\` / \`tags\` remain visible (stderr prints one line when fields were stripped); binary files are only marked, never diffed; a file missing from the live side (a newly created asset) is compared against empty content; when there is no visible difference it prints "no content change (review fields only)", and multi-file assets are split into \`=== <relPath> ===\` sections
+- **Files removed by an approval must be visible**: for directory assets, text files that are "inside the snapshot scope in HEAD but not in the snapshot" (i.e. deleted by the author in the draft) are deleted on approval, but review details, \`review show --diff\` / \`review diff\` and \`review approve\` all list them before/after the fact (JSON field \`deletedFiles\`); HEAD text files outside the snapshot scope (such as \`skills/<name>/**/instance/**\`) are always kept and explained in the details (JSON field \`skippedPruneFiles\`); untracked manual files in the worktree are not in HEAD and are neither deleted nor listed (treated as unseen); HEAD binary files are left untouched and never become deletion candidates (listed separately under \`binaryFiles\`)
+- **The deletion list is computed against the current live side and does not mean "clicking approve will delete them"**: when an entry is \`stale\` (baseline behind), approval is rejected by the backend and deletion only happens with \`--force\`; in that case the message is "this entry is stale, approval will be rejected; forcing with \`--force\` will delete N files" rather than "this approval deletes N files". Entries that can be approved normally still report "this approval deletes N files"
+- **One-shot sync (\`review sync\`)**: normalization (adding \`reviewStatus\` / \`reviewedAt\`) only applies to text main files inside the six asset folders and inside the snapshot scope (\`isSnapshotRelPath\`) (\`<kind>/<name>.md\`, \`skills/<name>/SKILL.md\`, \`workflows/<name>/WORKFLOW.md\`); **binary/non-UTF-8 files are committed as-is without review markers** (content untouched, listed separately under \`binaryFiles\`); instance segments / \`.git\` directories / \`.DS_Store\` / \`.review.json\` / files outside the snapshot scope are **not written, not staged and not deleted**, and count as \`skipped\` (\`skippedCounts\` breaks them down by reason: \`instance\` / \`git-dir\` / \`ds-store\` / \`review-meta\` / \`outside-snapshot\`); review markers use the same field set as \`approve\` (\`approvedContent()\`), and files already \`approved\` with a \`reviewedAt\` are left untouched (idempotent); the commit message is \`chore(review): sync N assets\` (body lists details per type); **the review queue is never touched** (only the affected stale pending count \`stalePending\` is reported, entries are neither deleted nor rewritten), and neither are \`.ocean/.gitignore\` / \`review-git.json\`; with no changes it prints "assets are already up to date, nothing to sync" and does not create an empty commit; not hosted / repository unavailable / nested legacy \`.git\` fail immediately with a non-zero exit code
+- **First-sync gate (one-shot sync is only available once per branch)**: \`.ocean/review-git.json\` (a local file, not tracked by git) records the hosting branch \`branch\` selected in settings and the initialization commit \`initialCommit\` (the baseline commit hash of \`review init\`); the single rule is: take the tip of the configured branch \`refs/heads/<branch>\` (not whatever HEAD happens to be checked out) and compare it with \`initialCommit\` — equal, or the branch has no commits yet → \`first\` (sync allowed); different → \`synced\` (first sync already done). If \`initialCommit\` is missing in an old project, fall back to that branch's root commit (\`git rev-list --max-parents=0 refs/heads/<branch>\`); not hosted → \`unmanaged\`; repository unavailable / git failure → \`error\`. When \`synced\`, the desktop "Sync assets" button shows "Synced" and is disabled, CLI \`review sync --apply\` writes nothing, creates no commit and prints "already synced" (exit code 0), and core \`applyAssetSync\` returns \`changed: false, alreadySynced: true\`; dry-run still lists the plan and reports the state. Switching branches is judged by the new branch's tip: a new branch cut from the initial commit is still \`first\`, a new branch cut from a synced commit is \`synced\`
+- Every \`review list --json\` entry carries \`stale\`: \`true\` when the live baseline at queue time (\`baseRef\`) differs from the current HEAD (list/details mark it "stale", approval is rejected unless \`--force\` is used); \`review show --json\` / \`review diff --json\` carry the same \`stale\` (same judgment), and \`review approve --json\` additionally carries \`deletedFiles\` / \`skippedPruneFiles\` plus, when \`--force\` takes effect, \`forced: true\` and \`forcedOverrides\` (the guards actually bypassed, such as "a newer pending snapshot exists for the same asset …" and "the snapshot baseline is behind the live version")
+
+### Version comparison (diff): approved versions only, unrelated to the review queue
+
+\`ocean diff\` compares **two "approved" commits of the same asset**: it only reads \`.ocean/.git\` history — not the worktree, not the review queue.
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean diff <kind> <name> --from <ref> [--to <ref>] [--context N] [--json]\` | Per-file unified diff between two approved versions; \`--from\` is required, \`--to\` defaults to \`HEAD\` |
+
+- \`<kind>\`: nodes / resources / agents / knowledges / skills / workflows; \`<ref>\`: short SHA / \`HEAD\` / \`HEAD~2\` / tag
+- Text output is split into \`=== <relPath> (<status>) ===\` sections (\`M\` modified / \`A\` added / \`D\` deleted), each followed by the \`@@\` unified diff; with no differences at all it prints "the two versions have no content differences"
+- \`--json\` outputs \`{ success, from, to, files: [{ relPath, status, binary, adds, dels, diff }], note? }\` (\`from\` / \`to\` are the resolved full SHAs); on failure \`{ success: false, error }\` with a non-zero exit code
+- Directory assets (skills / workflows) are compared file by file without the runtime \`instance/\` tree; text is compared after stripping review fields (two versions that differ only in \`reviewStatus\` / \`reviewedAt\` are not a content difference, stderr prints one line); binary files are only marked \`binary: true\` and produce no diff
+- Not hosted → "version history requires asset hosting to be enabled"; invalid ref → states explicitly whether \`--from\` or \`--to\` is at fault; asset missing from both versions → error suggesting \`ocean review list --status approved\` to find approved assets
+
+**Division of labor with \`ocean review diff\` (do not mix them up)**
+
+| | What is compared | Parameters | What is read |
+|---|---|---|---|
+| \`ocean review diff <type> <name> <timestamp>\` | The **pending snapshot** in the review queue vs live (HEAD) | timestamp | Queue snapshot + HEAD tree |
+| \`ocean diff <kind> <name> --from <ref>\` | **Between two approved versions** | git ref | git history (committed trees) |
+
+Use case: "what did this pending change alter" → \`review diff\`; "what changed from the previous version to this one" → \`ocean diff --from <old ref>\`.
+
+### References (reference): the reference graph of the six asset kinds
+
+\`ocean reference\` reads the live \`.ocean/\` (the current disk content) every time, fully rescanning without caching; the graph is computed by core. References are declared in each asset's main Markdown YAML frontmatter: \`reference: [{ type, name, relation? }]\`. \`type\` + \`name\` identify the target asset and \`relation\` is an optional relation label.
+
+Path examples: \`\`[[\`path\`]]\`\` / \`\`[[\`path\`|label]]\`\`; only resolvable \`[[...]]\` links between the six asset kinds enter the reference graph.
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean reference in <kind>/<name>\` | Inbound (reverse edges): which assets point to this asset |
+| \`ocean reference out <kind>/<name>\` | Outbound (forward edges): which assets this asset points to |
+| \`ocean reference impact <kind>/<name> [--depth n]\` | Reverse transitive closure impact; scans design assets only, excluding workflow instances |
+| \`ocean reference graph [--center <kind>/<name>] [--depth n] [--format json\\|dot\\|mermaid]\` | Reference graph; \`json\` is core's \`{ nodes, edges }\`, while \`dot\` / \`mermaid\` only reformat it. Without \`--center\` the full graph is printed and passing \`--depth\` alone is a usage error (exit 2); with \`--center\` an undirected local subgraph (in + out edges) is printed and \`--depth\` defaults to \`reference.graphDepth\` (default 1) |
+| \`ocean reference init [--json]\` | Backfill references for existing assets into the review queue: uses the hosting branch HEAD as the baseline (disk only for brand-new assets); if the rewritten main document (after stripping review fields) is byte-identical to live, skip it; hosted projects only (run \`ocean review init\` first if unhosted); idempotent (a second run adds nothing) |
+| \`ocean reference doctor [--json]\` | Self-check; dangling targets are errors (exit 1); ambiguous names, malformed \`[[\`, and legacy prefixes are warnings |
+
+Write entry point: \`--reference <kind>:<name>[:<label>]\`, repeatable. It is a validation parameter: the target set (\`kind\` + \`name\`) must exactly match what the body \`[[...]]\` links resolve to — a link in the body missing from the parameters, or a parameter missing from the body, is an error (exit 2), and a failed validation writes nothing and does not modify the body. \`label\` does not participate in the set comparison; when present it overrides the stored \`relation\` for that target (a body \`|old\` becomes \`relation: new\`; a body without a label gets the CLI label).
+
+| Asset | \`--reference\` usage for create / update |
+|-------|-------------------------------------------|
+| Nodes | \`ocean node create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean node update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| Resources | \`ocean resource create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean resource update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| Knowledge | \`ocean knowledge create <path> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean knowledge update <path> ... [--reference <kind>:<name>[:<label>]]...\` |
+| Agents | \`ocean agent create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean agent update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| Skills | \`ocean skill create <name> ... [--reference <kind>:<name>[:<label>]]...\` / \`ocean skill update <name> ... [--reference <kind>:<name>[:<label>]]...\` |
+| Workflows | \`ocean workflow save <name> ... [--reference <kind>:<name>[:<label>]]...\` (workflows have no regular create/update write path; \`save\` is the only commit entry point) |
+
+### Workflows
+
+| Command | Purpose | Requires --instance |
+|---------|---------|:---:|
+| \`ocean workflow list\` | List available workflows | No |
+| \`ocean workflow instance <name>\` | Create a workflow instance and return the instance-id | Returns id |
+| \`ocean workflow instance list\` | List instances | No |
+| \`ocean workflow next\` | Pull the next node content | Yes |
+| \`ocean workflow complete\` | Submit artifacts and advance | Yes |
+| \`ocean workflow fail\` | Mark as failed | Yes |
+| \`ocean workflow choose\` | Choose a decision branch | Yes |
+| \`ocean workflow status\` | Show progress | Yes |
+| \`ocean workflow artifact list/view/search/timeline/diff\` | Artifact operations | Yes |
+| \`ocean workflow context set/get\` | Context operations | Yes |
+
+### Workflow design/drawing commands (draft → save, editing is never queued)
+
+Same as the desktop app: **edits only touch the draft** (\`.ocean/reviewDraft/workflows/<name>.json\` plus \`nodes/*.md\` in the same directory) — nothing is written or queued; only \`save\` generates \`WORKFLOW.md\` + \`meta-data/flow.json\` and **queues once** (exactly one pending entry under hosting, written straight to disk otherwise).
+
+When the draft has **no content change** compared with the approved live version (identical file by file after stripping review fields), \`save\` / \`import\` also **queue nothing**: it prints "no diff from live, not queued", the draft is deleted as usual, and neither the live side nor the queue changes (no \`review approve\` needed).
+
+Draft phase (never queued):
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean workflow create <name> [--description <text>]\` | Create a draft (start + end + one edge), **nothing written to disk** |
+| \`ocean workflow add-node <name> --type/--label/--node-ref/--content/--condition\` | Add a node; without a draft it is derived from the approved live version first |
+| \`ocean workflow connect <name> --from <id> --to <id> [--branch <name>]\` | Connect nodes |
+| \`ocean workflow add-branch <name> --node <id> --name <name>\` | Add a branch (a fallback "other" branch is appended automatically) |
+| \`ocean workflow remove-node <name> --node <id>\` | Remove a node and its edges |
+| \`ocean workflow disconnect <name> --from <id> --to <id> [--branch <name>]\` | Remove an edge |
+| \`ocean workflow generate <name>\` | dagre auto-layout (draft only) |
+| \`ocean workflow draft <name>\` | Show draft state (node/edge counts, baseCommit) |
+| \`ocean workflow discard <name>\` | Discard the draft (live side untouched) |
+| \`ocean workflow local-node list/read/create/update/delete <wf> [name]\` | Local node CRUD; under hosting only the draft changes and it is queued together with \`workflow save\` |
+
+Commit:
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean workflow save <name> [--reference <kind>:<name>[:<label>]]...\` | **The only commit entry point for graph editing** (automation may use \`import\` directly): validate the draft → generate \`WORKFLOW.md\` + \`meta-data/flow.json\` + local nodes → queue once and delete the draft; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean workflow import <name> --graph-file <path> [--description <text>]\` | Import a whole graph and commit it directly in one go (no draft; for automation) |
+
+Reads (read the draft when present, otherwise the approved live version): \`list-nodes\` / \`list-edges\` / \`read-flow\` / \`doctor\`; \`read\` reads the live \`WORKFLOW.md\`.
+
+Other:
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean workflow list [--json]\` | Names with a draft get a \`*\` suffix; \`--json\` is \`{ name, draft, id }\` and \`id\` comes from \`WORKFLOW.md\` frontmatter |
+| \`ocean workflow doctor <name> [--json]\` | Check workflow integrity (11 checks) |
+| \`ocean workflow delete <name>\` | Delete a workflow (and its draft) |
+| \`ocean workflow rename <old> <new>\` | Rename a workflow (the draft is renamed too) |
+| \`ocean workflow migrate-legacy\` | Migrate an old single-file workflow (\`.ocean/workflows/<name>.md\`) into the folder layout (md kept as-is + \`meta-data/flow.json\` generated from frontmatter \`flowData\`) |
+
+**Breaking change**: the old \`create → add-node → generate\` flow must end with \`ocean workflow save <name>\`, otherwise nothing is written or queued. The old flow queued on every step under hosting, and later commands still read the unchanged live graph (\`connect\` could not find nodes added by \`add-node\`, and \`generate\` overwrote and dropped earlier nodes) — with the draft phase only mutating memory/draft, that problem no longer exists.
+
+### Node management
+
+Nodes live in \`.ocean/nodes/<name>.md\` (frontmatter holds \`name\`/\`type\`/\`description\`; the body is the node content).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean node list\` | List all nodes |
+| \`ocean node read <name>\` | Read a node body |
+| \`ocean node create <name> [--reference <kind>:<name>[:<label>]]...\` | Create a node; \`--type\` defaults to \`business\`, \`--description\` is optional; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean node update <name> [--reference <kind>:<name>[:<label>]]...\` | Update a node; the body is required (\`--content\`/\`--content-file\`/stdin, missing → exit 2), pass \`--no-content\` to keep the body when only changing \`--type\`/\`--description\`; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean node delete <name>\` | Delete the node file |
+
+### Resource management
+
+Resources live in \`.ocean/resources/<name>.md\` (frontmatter holds \`id\`/\`type\`/\`description\`; the body is the resource content).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean resource list\` | List all resources |
+| \`ocean resource read <name>\` | Read a resource body |
+| \`ocean resource create <name> [--reference <kind>:<name>[:<label>]]...\` | Create a resource; \`--type\` defaults to \`rule\`, \`--description\` is optional; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean resource update <name> [--reference <kind>:<name>[:<label>]]...\` | Update a resource; body rules are the same as nodes (missing body → error, \`--no-content\` keeps it); repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean resource delete <name>\` | Delete the resource file |
+
+### Knowledge management
+
+Knowledge lives in \`.ocean/knowledges/<path>.md\` (subdirectories are domains, written into the YAML header automatically). **Live means approved**: no \`status\` filtering is applied and review state is only expressed by \`reviewStatus\` (pending/rejected in the queue, approved on approval). Cards in hidden directories (such as \`.raw/\`) are not listed by \`list\` but can still be read by path with \`read\`.
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean knowledge list\` | List all knowledge |
+| \`ocean knowledge read <path>\` | Read a knowledge body (\`<path>\` is relative to \`.ocean/knowledges/\`, e.g. \`project/xxx.md\`) |
+| \`ocean knowledge create <path> [--reference <kind>:<name>[:<label>]]...\` | Create knowledge; \`--summary\` and \`--tags\` are required and must not be empty; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean knowledge update <path> [--reference <kind>:<name>[:<label>]]...\` | Update knowledge; all three fields are optional and keep their previous values when omitted; without a body the existing body is kept; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean knowledge delete <path>\` | Delete knowledge |
+| \`ocean knowledge search <keyword>\` | Search **all live knowledge** (no status filtering) and return no full text; \`--top\` (default 5) / \`--context\` (default 2) |
+| \`ocean knowledge domain list [name]\` / \`create <name>\` / \`search <keyword>\` / \`update <old> <new>\` | List / create / search / rename domain folders (renaming also refreshes the domain field of every knowledge under it) |
+
+### Agent management
+
+Agents live in \`.ocean/agents/<name>.md\` (one md file holds the pi / claude / codex sides; which fields are read depends on \`ocean config asset-root\`: the pi side only reads the pi block, the claude side only the claude block, the codex side only the codex block).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean agent list\` | List all agents |
+| \`ocean agent read <name>\` | Read an agent (common \`name\`/\`description\`/body + fields specific to the current source side) |
+| \`ocean agent create <name> [--reference <kind>:<name>[:<label>]]...\` | Create an agent; \`--model\` depends on the source: the claude side defaults to \`haiku\`, the pi side writes no \`model\` field when unspecified (provider/model form), and the codex side also has no default and stores the model name directly. \`--system-prompt-mode\`/\`--color\`/\`--tools\`/\`--inherit-project-context\`/\`--inherit-skills\` only apply to pi/claude; codex supports \`--description\`, \`--model\` and the body; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean agent update <name> [--reference <kind>:<name>[:<label>]]...\` | Update an agent; body rules are the same as nodes (missing body → error, \`--no-content\` keeps it); an empty \`--description\` does not overwrite the previous description, and an empty \`--model\` does not overwrite the previous model; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean agent delete <name>\` | Delete the agent file |
+
+### Skill management
+
+Skills live in \`.ocean/skills/<name>/\` (\`SKILL.md\` plus the \`scripts/\`, \`references/\`, \`examples/\` subdirectories, all created together).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean skill list\` | List all skills |
+| \`ocean skill read <name>\` | Read a skill body (without frontmatter) |
+| \`ocean skill create <name> [--reference <kind>:<name>[:<label>]]...\` | Create a skill; \`--description\` is required; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean skill update <name> [--reference <kind>:<name>[:<label>]]...\` | Update a skill; body rules are the same as nodes (missing body → error, \`--no-content\` keeps it); \`--description\` is optional and an empty value does not overwrite the previous description; repeatable \`--reference\` validates the body's reference set and overrides relation |
+| \`ocean skill delete <name>\` | Delete the skill directory (including every subdirectory) |
+
+### Codebase management
+
+Codebases live in \`.ocean/codebases/<name>/README.md\` (legal \`--related-codebases\` values can only come from here).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean codebases list\` | List all codebases |
+| \`ocean codebases search <keyword>\` | Search codebase README content |
+| \`ocean codebases create <name>\` | Create a codebase, one of three ways: \`--url\` clone / \`--from-local\` copy a local directory / blank project by default; \`--description\` is optional |
+| \`ocean codebases update <name>\` | Update the codebase README content |
+| \`ocean codebases delete <name>\` | Delete a codebase |
+
+### Task management
+
+Tasks live in \`.ocean/tasks/\` (same storage and state machine as the desktop task library; date directories \`.ocean/tasks/{YYYY-MM-DD}/\` are not tasks).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean task list\` | List tasks (newest update first; \`--status\` filters exactly, \`--keyword\` matches name/assignee/codebase/tag/status substrings, same semantics as desktop) |
+| \`ocean task search <keyword>\` | Full-text search of task bodies and context bodies (\`--top N\`/\`--context N\`/\`--status\`; hits include position and line numbers) |
+| \`ocean task read <name>\` | Read a task (metadata + body + context topics + event count) |
+| \`ocean task create <name>\` | Create a task (initial status "pending") |
+| \`ocean task update <name>\` | Update a task (including status transitions; omitted fields keep their previous values) |
+| \`ocean task context list/read/save <name>\` | Task contexts (save overwrites by name) |
+| \`ocean task trace <name>\` | Timeline event stream (within one update, field-change events precede the status-change event) |
+
+### Configuration
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean config asset-root\` | Show the current asset source (pi, claude or codex) |
+
+## Agent loop
+
+1. Create assets: \`ocean skill/agent/resource/knowledge/node create\` (under hosting, create/update only queue and print \`queued <kind>/<name>/<timestamp>\`; \`ocean review approve <kind> <name> <timestamp>\` is required to write to disk; when there is no content change it prints "no diff from live, not queued" and needs no approve)
+2. Compose a workflow (draft → save): \`ocean workflow create\` -> \`add-node\` -> \`connect\` -> \`add-branch\` -> \`doctor\` -> \`generate\` -> **\`save\`**; under hosting, \`save\` still needs \`ocean review approve workflows <name> <timestamp>\` to write to disk (when the draft has no content change, \`save\` queues nothing and prints "no diff from live, not queued", no approve needed)
+3. Instantiate and execute: \`ocean workflow instance <name>\` -> \`next\` -> \`complete\`/\`choose\`/\`fail\` loop
+4. Inspect: \`ocean workflow status\` + \`artifact list/view/diff/timeline\`
+5. Iterate: \`ocean node/knowledge update\` + \`workflow remove-node/disconnect/add-node/connect\` (draft edits) -> \`doctor\` -> \`generate\` -> **\`save\`** -> \`review approve\` -> re-instantiate
+
+## Key conventions
+
+- Global flag: \`--root <path>\` overrides the project root
+- Content input, pick one: \`--content "short content"\` / \`--content-file <path>\` / stdin (exception: ocean knowledge and ocean task do not support this)
+- Updating node/resource/agent/skill requires a body (missing → exit 2); to change metadata only, pass \`--no-content\` explicitly (it takes precedence over \`--content\`); \`--description\` omitted or empty keeps the previous description
+- ocean knowledge create: \`--summary\` and \`--tags\` are required and must not be empty; the body can only be passed with \`--content "$(cat file)"\` and must not start with YAML frontmatter
+- ocean knowledge update: \`--content\`/\`--summary\`/\`--tags\` are all optional (omitted keeps the previous value) and at least one must be valid; the body can only be passed with \`--content "$(cat file)"\` and must not start with YAML frontmatter
+- The knowledge frontmatter \`status\` field is deprecated: readers do not depend on it and desktop/CLI saves actively clear old values; review state is only \`reviewStatus\`
+- With hosting on: \`create/update\` queue and print \`queued <kind>/<name>/<ts>\`, the live side is unchanged; only \`review approve\` writes and commits (each approval = one commit for that asset); \`delete\`/\`rename\`/\`domain update\` are rejected
+- Workflow graph editing has two phases: draft commands are never queued, only \`save\`/\`import\` commit; the draft lives in \`.ocean/reviewDraft/workflows/<name>.json\` and is not tracked by git; when the draft has no content change, \`save\`/\`import\` also queue nothing (prints "no diff from live, not queued")
+- Saves with no content change (identical to live after stripping review fields) are never queued: they print "no diff from live, not queued" and neither the live side nor the queue changes; saves that only change review fields are treated the same way
+- Under hosting, \`workflow save\` must pass graph validation (empty graph / missing start / missing end / isolated node / unconnected decision branch / unreachable node); on failure the draft is kept
+- ocean knowledge domain: a domain is the folder a knowledge lives in (relative to .ocean/knowledges); create/update writes the domain field into the YAML header automatically; \`domain list\` renders the whole domain hierarchy as a tree table (the name column includes tree prefixes, knowledge cards are excluded, JSON is an array of full paths), \`domain list <name>\` lists only its direct child domains (the table shows the name itself, JSON is an array of full paths, not recursive), \`domain create <name>\` creates a folder, \`domain search <keyword>\` matches names, \`domain update <old> <new>\` renames it and refreshes the domain field of every knowledge under it
+- ocean task create/update/context save: task content and context content can only be passed with \`--content "$(cat file)"\` (--content-file / stdin are rejected, and the body must not start with YAML frontmatter)
+- ocean task update: omitted \`--content\`/\`--handler\`/\`--related-codebases\`/\`--tags\`/\`--related\` keep their previous values; clear them explicitly with \`--no-handler\`/\`--no-related-codebases\`/\`--no-tags\`/\`--no-related\`/\`--no-workflow\`/\`--no-workflow-instance\` (array flags are comma-separated, e.g. \`--related-codebases Ocean,pi-agent\`; codebase names must exist under the current project's \`.ocean/codebases/\`, otherwise exit 2)
+- ocean task state machine (forward only, terminal states locked): pending → in progress → completed|cancelled; pending may also jump straight to a terminal state; pending → in progress requires an assignee (passing \`--handler\` in this update transitions automatically, no \`--status\` needed)
+- ocean task search split: \`list --keyword\` only searches summary fields (same as desktop), use \`search\` for bodies/context bodies
+- Version comparison split: \`ocean review diff\` compares "pending snapshot vs live" (timestamp parameter), \`ocean diff <kind> <name> --from <ref>\` compares "two approved versions" (git ref parameter, history only)
+- On save the main Markdown frontmatter \`reference\` is recomputed from the body and overwritten; it is validated again before approval and approval is rejected if the declarations do not match the parsed body set
+- \`review init\` / \`review sync\` generate references item by item: a single failure is skipped and reported without blocking the whole run
+- The reference index only collects resolvable \`[[...]]\` links between the six design asset kinds: bare backticks inserted by \`@\` do not count; library references, \`codebases\`, workflow local nodes and generated \`INDEX.md\` do not count
+- \`ocean workflow doctor\` runs 11 integrity checks (non-empty / start / end / out-edges / in-edges / isolated / branches / reachability / edge refs / file refs / decision condition completeness)
+- agents/skills always live in \`.ocean/agents\` and \`.ocean/skills\` and do not follow the asset-root setting.
+`
+
+export type OceanCliSkillLanguage = 'zh-CN' | 'en-US'
+
+/** 安装/生成时按项目语言选内容：en-US 用英文版，其余（含 zh-CN）保持中文原文。 */
+export const getOceanCliSkillContent = (language: string): string =>
+  language === 'en-US' ? SKILL_CONTENT_EN : SKILL_CONTENT

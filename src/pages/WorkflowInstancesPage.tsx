@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useCallback, useRef, memo } from 'react'
 import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion'
 import { Search, RefreshCw, Activity, FileText, Package, ChevronRight, ChevronLeft, Clock, Hash, GitBranch, Repeat, RotateCcw, Maximize2, X, Radio, ChevronUp, ChevronDown, CircleDot, ListOrdered, Files, Terminal, Home } from 'lucide-react'
@@ -42,6 +43,7 @@ const statusDotColors: Record<string, string> = {
 // ===== 列表视图 =====
 
 const InstanceList: FC = () => {
+  const { t } = useTranslation('workflows')
   const { instances, isLoaded, loadInstances, selectInstance, listSearchQuery: searchQuery, listFilterWorkflow: filterWorkflow, listFilterStatus: filterStatus, listSortOrder: sortOrder } = useWorkflowInstanceStore()
   const setListState = useWorkflowInstanceStore.setState
 
@@ -75,18 +77,18 @@ const InstanceList: FC = () => {
           <Dropdown
             value={filterWorkflow}
             onChange={(v) => setListState({ listFilterWorkflow: v })}
-            placeholder="全部工作流"
+            placeholder={t('instances.filter.allWorkflows')}
             options={[
-              { value: '', label: '全部工作流' },
+              { value: '', label: t('instances.filter.allWorkflows') },
               ...workflowNames.map(name => ({ value: name, label: name })),
             ]}
           />
           <Dropdown
             value={filterStatus}
             onChange={(v) => setListState({ listFilterStatus: v })}
-            placeholder="全部状态"
+            placeholder={t('instances.filter.allStatus')}
             options={[
-              { value: '', label: '全部状态' },
+              { value: '', label: t('instances.filter.allStatus') },
               ...statusOptions.map(s => ({ value: s, label: formatStatus(s) })),
             ]}
           />
@@ -94,7 +96,7 @@ const InstanceList: FC = () => {
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-macos-text-tertiary" />
             <input
               type="text"
-              placeholder="搜索"
+              placeholder={t('instances.filter.search')}
               value={searchQuery}
               onChange={(e) => setListState({ listSearchQuery: e.target.value })}
               className="pl-9 pr-4 py-2 w-48 text-sm bg-white border border-gray-200 rounded-lg
@@ -118,12 +120,12 @@ const InstanceList: FC = () => {
         {filtered.length > 0 ? (
           <div className="w-full">
             <div className="flex items-center px-3 py-2.5 gap-4 text-xs font-medium text-macos-text-tertiary border-b border-gray-100">
-              <span className="flex-1 min-w-0 text-center">实例ID</span>
-              <span className="flex-1 min-w-0 text-center">工作流</span>
-              <span className="flex-1 min-w-0 text-center">输入信息</span>
-              <span className="flex-1 min-w-0 text-center">状态</span>
+              <span className="flex-1 min-w-0 text-center">{t('instances.table.instanceId')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('instances.table.workflow')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('instances.table.input')}</span>
+              <span className="flex-1 min-w-0 text-center">{t('instances.table.status')}</span>
               <button onClick={() => setListState({ listSortOrder: sortOrder === 'desc' ? 'asc' : 'desc' })} className="flex-1 min-w-0 flex items-center justify-center gap-1 cursor-pointer hover:text-macos-text transition-colors">
-                创建时间
+                {t('instances.table.createdAt')}
                 {sortOrder === 'desc' ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
               </button>
             </div>
@@ -157,8 +159,8 @@ const InstanceList: FC = () => {
             <div className="w-20 h-20 rounded-full bg-gray-100 flex items-center justify-center">
               <Activity size={32} className="text-macos-text-tertiary" strokeWidth={1.5} />
             </div>
-            <p className="text-sm text-macos-text-tertiary mt-4">暂无工作流实例</p>
-            <p className="text-xs text-macos-text-tertiary mt-1">Agent 使用工作流后将在此显示</p>
+            <p className="text-sm text-macos-text-tertiary mt-4">{t('instances.empty.title')}</p>
+            <p className="text-xs text-macos-text-tertiary mt-1">{t('instances.empty.hint')}</p>
           </div>
         )}
       </div>
@@ -176,7 +178,7 @@ const DetailField: FC<{ icon: typeof Hash; label: string; children: React.ReactN
   </div>
 )
 
-const typeLabels: Record<string, string> = { start: '开始', end: '结束', business: '业务', decision: '决策', process: '处理', local: '局部' }
+const typeLabels: Record<string, string> = { start: 'instances.types.start', end: 'instances.types.end', business: 'instances.types.business', decision: 'instances.types.decision', process: 'instances.types.process', local: 'instances.types.local' }
 
 function formatDuration(start: string, end: string): string {
   if (!start || !end) return '-'
@@ -197,6 +199,7 @@ function formatDurationMs(start: string, end: string): number {
 
 
 const TraceTable = memo(({ trace, artifacts, flowData, onViewArtifact }: { trace: InstanceTraceEvent[]; artifacts: InstanceArtifact[]; flowData: { nodes: any[]; edges: any[] } | null; onViewArtifact?: (art: InstanceArtifact, nodeName: string, allArts: InstanceArtifact[]) => void }) => {
+  const { t } = useTranslation('workflows')
   const [sortCol, setSortCol] = useState<'time' | 'duration'>('time')
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('asc')
 
@@ -229,19 +232,19 @@ const TraceTable = memo(({ trace, artifacts, flowData, onViewArtifact }: { trace
   return (
   <div className="w-full">
     <div className="flex items-center px-3 py-2.5 gap-4 text-xs font-medium text-macos-text-tertiary border-b border-gray-100">
-      <span className="flex-1 min-w-0 text-center">节点</span>
-      <span className="flex-1 min-w-0 text-center">类型</span>
-      <span className="flex-1 min-w-0 text-center">状态</span>
-      <span className="flex-1 min-w-0 text-center">执行ID</span>
-      <button onClick={() => handleSort('time')} className="flex-1 min-w-0 flex items-center justify-center gap-1 cursor-pointer hover:text-macos-text transition-colors">执行时间{sortIcon('time')}</button>
-      <span className="flex-1 min-w-0 text-center">完成时间</span>
-      <button onClick={() => handleSort('duration')} className="flex-1 min-w-0 flex items-center justify-center gap-1 cursor-pointer hover:text-macos-text transition-colors">耗时{sortIcon('duration')}</button>
-      <span className="flex-1 min-w-0 text-center">产物</span>
+      <span className="flex-1 min-w-0 text-center">{t('instances.table.node')}</span>
+      <span className="flex-1 min-w-0 text-center">{t('instances.table.type')}</span>
+      <span className="flex-1 min-w-0 text-center">{t('instances.table.status')}</span>
+      <span className="flex-1 min-w-0 text-center">{t('instances.table.executionId')}</span>
+      <button onClick={() => handleSort('time')} className="flex-1 min-w-0 flex items-center justify-center gap-1 cursor-pointer hover:text-macos-text transition-colors">{t('instances.table.executedAt')}{sortIcon('time')}</button>
+      <span className="flex-1 min-w-0 text-center">{t('instances.table.completedAt')}</span>
+      <button onClick={() => handleSort('duration')} className="flex-1 min-w-0 flex items-center justify-center gap-1 cursor-pointer hover:text-macos-text transition-colors">{t('instances.table.duration')}{sortIcon('duration')}</button>
+      <span className="flex-1 min-w-0 text-center">{t('instances.table.artifacts')}</span>
     </div>
     {sorted.map((evt, i) => {
       const art = artifacts.find(a => a.nodeName === evt.node && a.invokeId === evt.invoke)
       const flowNode = flowData?.nodes?.find(n => n.data?.label === evt.node)
-      const nodeType = flowNode ? (typeLabels[flowNode.type] || flowNode.type) : '-'
+      const nodeType = flowNode ? (typeLabels[flowNode.type] ? t(typeLabels[flowNode.type]) : flowNode.type) : '-'
       const duration = formatDuration(evt.time, evt.completedTime || '')
       return (
         <div key={i} className="flex items-center px-3 py-3 gap-4 border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
@@ -270,7 +273,7 @@ const TraceTable = memo(({ trace, artifacts, flowData, onViewArtifact }: { trace
               <button onClick={() => {
                 const nodeArts = artifacts.filter(a => a.nodeName === evt.node)
                 onViewArtifact?.(art, evt.node, nodeArts)
-              }} className="text-xs text-blue-500 hover:text-blue-600 hover:underline cursor-pointer">查看</button>
+              }} className="text-xs text-blue-500 hover:text-blue-600 hover:underline cursor-pointer">{t('instances.view')}</button>
             ) : (
               <span className="text-xs text-macos-text-tertiary">-</span>
             )}
@@ -304,6 +307,7 @@ const ArtifactList = memo(({ artifacts, selected, onSelect }: { artifacts: Insta
 )
 
 const InstanceDetail: FC = () => {
+  const { t } = useTranslation('workflows')
   const { selectedInstance, detail, isLoadingDetail, selectInstance, clearDetail, isLiveRefresh, startLiveRefresh, stopLiveRefresh } = useWorkflowInstanceStore()
   const [isFlowFullscreen, setIsFlowFullscreen] = useState(false)
   // 跟随模式：开关归页面管，不进 store——detail 引用被整体替换会让 ReactFlow 整树重挂、视角复位
@@ -421,7 +425,7 @@ const InstanceDetail: FC = () => {
         </button>
         <button
           onClick={() => isLiveRefresh ? stopLiveRefresh() : startLiveRefresh()}
-          title={isLiveRefresh ? '实时刷新中' : '实时刷新'}
+          title={isLiveRefresh ? t('instances.live.on') : t('instances.live.off')}
           className={`flex items-center justify-center p-2 rounded-lg transition-colors ${
             isLiveRefresh
               ? 'bg-green-50 text-green-600'
@@ -442,22 +446,22 @@ const InstanceDetail: FC = () => {
 
           {isLoadingDetail ? (
             <div className="py-20 text-center">
-              <p className="text-sm text-macos-text-tertiary">加载中...</p>
+              <p className="text-sm text-macos-text-tertiary">{t('instances.loading')}</p>
             </div>
           ) : detail ? (
             <div className="grid grid-cols-2 gap-4 items-stretch">
               {/* 基本信息 */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-                <div className="text-sm font-bold text-macos-text mb-3">基本信息</div>
+                <div className="text-sm font-bold text-macos-text mb-3">{t('instances.detail.basic')}</div>
                 <div className="flex flex-col gap-2.5">
-                  <DetailField icon={CircleDot} label="状态"><span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusColors[instStatus] || statusColors.unknown}`}>{formatStatus(instStatus)}</span></DetailField>
-                  <DetailField icon={GitBranch} label="工作流">{inst.workflowName}</DetailField>
-                  <DetailField icon={Hash} label="实例ID"><span className="font-mono text-xs">{inst.instanceId}</span></DetailField>
-                  <DetailField icon={Clock} label="创建">{formatRelativeTime(inst.createdAt)}</DetailField>
-                  <DetailField icon={ListOrdered} label="步骤">{detail.wfStep ?? 0}</DetailField>
-                  <DetailField icon={Repeat} label="循环">{detail.wfLoopCount ?? 0}</DetailField>
-                  <DetailField icon={RotateCcw} label="重试">{detail.wfRetryCount ?? 0}</DetailField>
-                  <DetailField icon={Files} label="产物">{detail.artifacts.length}</DetailField>
+                  <DetailField icon={CircleDot} label={t('instances.detail.status')}><span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusColors[instStatus] || statusColors.unknown}`}>{formatStatus(instStatus)}</span></DetailField>
+                  <DetailField icon={GitBranch} label={t('instances.detail.workflow')}>{inst.workflowName}</DetailField>
+                  <DetailField icon={Hash} label={t('instances.detail.instanceId')}><span className="font-mono text-xs">{inst.instanceId}</span></DetailField>
+                  <DetailField icon={Clock} label={t('instances.detail.created')}>{formatRelativeTime(inst.createdAt)}</DetailField>
+                  <DetailField icon={ListOrdered} label={t('instances.detail.steps')}>{detail.wfStep ?? 0}</DetailField>
+                  <DetailField icon={Repeat} label={t('instances.detail.loop')}>{detail.wfLoopCount ?? 0}</DetailField>
+                  <DetailField icon={RotateCcw} label={t('instances.detail.retry')}>{detail.wfRetryCount ?? 0}</DetailField>
+                  <DetailField icon={Files} label={t('instances.detail.artifacts')}>{detail.artifacts.length}</DetailField>
                 </div>
               </div>
 
@@ -465,7 +469,7 @@ const InstanceDetail: FC = () => {
               {detail.flowData && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
                   <div className="flex items-center justify-between mb-3">
-                    <span className="text-sm font-bold text-macos-text">执行进度</span>
+                    <span className="text-sm font-bold text-macos-text">{t('instances.detail.progress')}</span>
                     <button
                       onClick={openFlowFullscreen}
                       className="p-1 rounded-md text-macos-text-tertiary hover:text-macos-text hover:bg-gray-100 transition-colors"
@@ -486,12 +490,12 @@ const InstanceDetail: FC = () => {
 
               {/* 用户输入 */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-                <div className="text-sm font-bold text-macos-text mb-3">用户输入</div>
+                <div className="text-sm font-bold text-macos-text mb-3">{t('instances.detail.userInput')}</div>
                 <div className="max-h-200 overflow-y-auto">
                   {inst.initialInput ? (
                     <MarkdownRenderer content={inst.initialInput} className="text-sm" />
                   ) : (
-                    <p className="text-sm text-macos-text-tertiary text-center py-8">暂无用户输入</p>
+                    <p className="text-sm text-macos-text-tertiary text-center py-8">{t('instances.detail.noUserInput')}</p>
                   )}
                 </div>
               </div>
@@ -500,12 +504,12 @@ const InstanceDetail: FC = () => {
               {detail.artifacts.length > 0 && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
                   <div className="flex items-center justify-between mb-4">
-                    <span className="text-sm font-bold text-macos-text">产物</span>
+                    <span className="text-sm font-bold text-macos-text">{t('instances.detail.artifacts')}</span>
                     <div className="relative">
                       <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-macos-text-tertiary" />
                       <input
                         type="text"
-                        placeholder="搜索产物内容"
+                        placeholder={t('instances.detail.searchArtifacts')}
                         value={artifactSearch}
                         onChange={(e) => setArtifactSearch(e.target.value)}
                         className="pl-8 pr-3 py-1.5 w-48 text-xs bg-white border border-gray-200 rounded-lg placeholder:text-macos-text-tertiary focus:outline-none hover:border-gray-300 focus:border-gray-400 transition-[border-color] duration-200"
@@ -525,7 +529,7 @@ const InstanceDetail: FC = () => {
                       return nodeName.toLowerCase().includes(q) || arts.some(a => a.content.toLowerCase().includes(q))
                     }).map(([nodeName, arts]) => {
                       const flowNode = detail.flowData?.nodes?.find(n => n.data?.label === nodeName)
-                      const nodeType = flowNode ? (typeLabels[flowNode.type] || flowNode.type) : '-'
+                      const nodeType = flowNode ? (typeLabels[flowNode.type] ? t(typeLabels[flowNode.type]) : flowNode.type) : '-'
                       const isMatched = artifactSearch && (nodeName.toLowerCase().includes(artifactSearch.toLowerCase()) || arts.some(a => a.content.toLowerCase().includes(artifactSearch.toLowerCase())))
                       return (
                         <div key={nodeName} className={`rounded-lg border p-3 transition-colors cursor-pointer ${isMatched ? 'border-blue-300 bg-blue-50/30' : 'border-gray-100 hover:border-gray-200 hover:bg-gray-50/50'}`} onClick={() => {
@@ -557,7 +561,7 @@ const InstanceDetail: FC = () => {
               {/* 时间线 */}
               {detail.trace.length > 0 && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 col-span-2">
-                  <div className="text-sm font-bold text-macos-text mb-3">时间线</div>
+                  <div className="text-sm font-bold text-macos-text mb-3">{t('instances.detail.timeline')}</div>
                   <TraceTable trace={detail.trace} artifacts={detail.artifacts} flowData={detail.flowData} onViewArtifact={(art, nodeName, allArts) => {
                     setDetailArts(allArts)
                     setDetailNodeName(nodeName)
@@ -570,7 +574,7 @@ const InstanceDetail: FC = () => {
               {/* 上下文 — 独占一行 */}
               <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 col-span-2">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-bold text-macos-text">上下文</span>
+                  <span className="text-sm font-bold text-macos-text">{t('instances.detail.context')}</span>
                   {detail.contextMd && (
                   <button
                     onClick={() => setIsContextFullscreen(true)}
@@ -584,7 +588,7 @@ const InstanceDetail: FC = () => {
                   {detail.contextMd ? (
                     <MarkdownRenderer content={detail.contextMd} className="text-sm" />
                   ) : (
-                    <p className="text-sm text-macos-text-tertiary text-center py-8">暂无上下文</p>
+                    <p className="text-sm text-macos-text-tertiary text-center py-8">{t('instances.detail.noContext')}</p>
                   )}
                 </div>
               </div>
@@ -643,7 +647,7 @@ const InstanceDetail: FC = () => {
                           className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg py-1.5 px-3 text-xs ml-auto flex items-center gap-1.5"
                         >
                           <GitBranch size={14} className="flex-shrink-0" />
-                          查看节点变化
+                          {t('instances.detail.viewNodeChanges')}
                         </Button>
                       )}
                     </div>
@@ -651,7 +655,7 @@ const InstanceDetail: FC = () => {
                       {current ? (
                         <MarkdownRenderer content={current.content} className="text-sm" />
                       ) : (
-                        <p className="text-sm text-macos-text-tertiary text-center py-8">未找到产物</p>
+                        <p className="text-sm text-macos-text-tertiary text-center py-8">{t('instances.detail.noArtifacts')}</p>
                       )}
                     </div>
                   </Modal>
@@ -666,7 +670,7 @@ const InstanceDetail: FC = () => {
                 const fromArt = arts.find(a => a.invokeId === diffData.fromInvoke && a.version === diffData.fromVersion)
                 const toArt = arts.find(a => a.invokeId === diffData.toInvoke && a.version === diffData.toVersion)
                 return (
-                  <Modal isOpen={true} onClose={() => setDiffData(null)} title={`产物对比 - ${diffData.nodeName}`} size="xl" layoutKey="instance-diff" persistLayout>
+                  <Modal isOpen={true} onClose={() => setDiffData(null)} title={t('instances.detail.diffTitle', { name: diffData.nodeName })} size="xl" layoutKey="instance-diff" persistLayout>
                     <div className="flex-1 flex flex-col min-h-0">
                       <div className="flex items-center gap-2 pb-2 border-b border-gray-100 flex-shrink-0 flex-wrap">
                         <span className="text-base text-macos-text-tertiary flex-shrink-0">Invoke-Id</span>
@@ -726,7 +730,7 @@ const InstanceDetail: FC = () => {
             </div>
           ) : (
             <div className="py-20 text-center">
-              <p className="text-sm text-macos-text-tertiary">无法加载详情数据</p>
+              <p className="text-sm text-macos-text-tertiary">{t('instances.detail.loadFailed')}</p>
             </div>
           )}
         </div>
@@ -757,7 +761,7 @@ const InstanceDetail: FC = () => {
             >
               <div className="flex items-center gap-2 pointer-events-none">
                 <Activity size={16} className="text-macos-text-secondary" strokeWidth={1.5} />
-                <span className="text-sm font-medium text-macos-text">执行进度</span>
+                <span className="text-sm font-medium text-macos-text">{t('instances.detail.progress')}</span>
               </div>
               <div className="flex items-center gap-3">
                 {/* 工具栏本身是窗口拖拽区，这里的控件必须自己拿回事件 */}
@@ -765,7 +769,7 @@ const InstanceDetail: FC = () => {
                   className="flex items-center gap-2 pointer-events-auto"
                   onMouseDown={(e) => e.stopPropagation()}
                 >
-                  <span className="text-xs text-macos-text-tertiary">跟随模式</span>
+                  <span className="text-xs text-macos-text-tertiary">{t('instances.detail.follow')}</span>
                   <Switch size="sm" checked={followMode} onChange={setFollowMode} />
                 </div>
                 <button
@@ -817,7 +821,7 @@ const InstanceDetail: FC = () => {
             className="fixed z-[60] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto"
           >
             <div className="flex items-center justify-between px-6 h-14 flex-shrink-0 border-b border-gray-100 cursor-default">
-              <span className="text-sm font-medium text-macos-text">上下文</span>
+              <span className="text-sm font-medium text-macos-text">{t('instances.detail.context')}</span>
               <button onClick={() => setIsContextFullscreen(false)} className="p-2 rounded-lg text-macos-text-secondary hover:text-macos-text hover:bg-gray-100 transition-colors">
                 <X size={20} strokeWidth={1.5} />
               </button>
@@ -871,6 +875,7 @@ const InstanceTabItem: FC<{ tab: WorkflowInstance; isActive: boolean }> = ({ tab
 }
 
 const InstanceTabs: FC = () => {
+  const { t } = useTranslation('workflows')
   const { openTabs, activeTabId, reorderTabs, showList } = useWorkflowInstanceStore()
 
   return (
@@ -880,7 +885,7 @@ const InstanceTabs: FC = () => {
         className={`flex items-center gap-1 px-4 py-1.5 rounded-lg text-xs cursor-grab transition-colors flex-shrink-0 ${activeTabId === null ? 'bg-white text-macos-text shadow-sm border border-gray-200' : 'text-macos-text-secondary hover:bg-gray-100 hover:text-macos-text'}`}
       >
         <Home size={14} strokeWidth={1.5} />
-        <span>首页</span>
+        <span>{t('instances.pagination.home')}</span>
       </button>
       <Reorder.Group
         axis="x"

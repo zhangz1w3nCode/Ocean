@@ -1,9 +1,11 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Wand2, MessageSquare, FileText, FileCode, FolderOpen } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import { loadSkillResources } from '../../utils/storage'
+import { getDateLocale } from '../../utils/format'
 import { SkillResourceDetailModal } from './SkillResourceDetailModal'
 import type { SkillFile, SkillResource } from '../../types'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
@@ -11,10 +13,10 @@ import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 type TabType = 'content' | 'scripts' | 'references' | 'examples'
 
 const tabConfig: Record<TabType, { label: string; icon: LucideIcon; color: string; bgColor: string }> = {
-  content: { label: '技能内容', icon: Wand2, color: 'text-violet-600', bgColor: 'bg-violet-50' },
-  scripts: { label: '脚本', icon: FileCode, color: 'text-violet-600', bgColor: 'bg-violet-50' },
-  references: { label: '参考文档', icon: FileText, color: 'text-blue-600', bgColor: 'bg-blue-50' },
-  examples: { label: '示例', icon: FolderOpen, color: 'text-green-600', bgColor: 'bg-green-50' },
+  content: { label: 'tabs.content', icon: Wand2, color: 'text-violet-600', bgColor: 'bg-violet-50' },
+  scripts: { label: 'tabs.scripts', icon: FileCode, color: 'text-violet-600', bgColor: 'bg-violet-50' },
+  references: { label: 'tabs.references', icon: FileText, color: 'text-blue-600', bgColor: 'bg-blue-50' },
+  examples: { label: 'tabs.examples', icon: FolderOpen, color: 'text-green-600', bgColor: 'bg-green-50' },
 }
 
 interface SkillDetailModalProps {
@@ -35,6 +37,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
   onEdit,
   skill,
 }) => {
+  const { t } = useTranslation('skills')
   const [activeTab, setActiveTab] = useState<TabType>('content')
   const [resources, setResources] = useState<Record<TabType, SkillResource[]>>({
     content: [],
@@ -67,7 +70,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -88,7 +91,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
         footer={
           <div className="flex justify-between">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              关闭
+              {t('detail.close')}
             </Button>
             <Button
               variant="outline"
@@ -96,7 +99,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
               onClick={onEdit}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              编辑
+              {t('detail.edit')}
             </Button>
           </div>
         }
@@ -119,7 +122,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
                 skill
               </span>
               <span className="text-sm text-macos-text-tertiary">
-                更新于 {formatDate(skill.updatedAt)}
+                {t('detail.updatedAt', { date: formatDate(skill.updatedAt) })}
               </span>
             </div>
           </div>
@@ -130,7 +133,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
           <div className="mb-4">
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} />
-              技能描述
+              {t('detail.description')}
             </label>
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-sm text-macos-text-secondary">{skill.description}</p>
@@ -156,7 +159,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
                 }`}
               >
                 <Icon size={16} className={isActive ? config.color : ''} />
-                {config.label}
+                {t(config.label)}
               </button>
             )
           })}
@@ -170,14 +173,14 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
               <div className="flex flex-col">
                 <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
                   <FileText size={16} />
-                  技能内容
+                  {t('detail.content')}
                 </label>
                 <div className="bg-gray-50 rounded-lg p-4">
                   {skill.content ? (
                     <MarkdownRenderer content={skill.content} />
                   ) : (
                     <p className="text-sm text-macos-text-tertiary text-center py-4">
-                      暂无技能内容
+                      {t('detail.emptyContent')}
                     </p>
                   )}
                 </div>
@@ -217,7 +220,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
                   ))
                 ) : (
                   <div className="p-8 text-center">
-                    <p className="text-sm text-gray-400 mb-2">暂无文件</p>
+                    <p className="text-sm text-gray-400 mb-2">{t('detail.noFiles')}</p>
                   </div>
                 )}
               </div>
@@ -240,7 +243,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
           onEdit()
         }}
         resource={viewingResource}
-        tabLabel={currentTabConfig.label}
+        tabLabel={t(currentTabConfig.label)}
         TabIcon={currentTabConfig.icon}
         tabColor={currentTabConfig.color}
       />

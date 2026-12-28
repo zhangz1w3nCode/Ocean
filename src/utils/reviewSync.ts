@@ -9,18 +9,19 @@ import type {
   ReviewSyncPlan,
   ReviewSyncResult,
 } from '../types'
+import i18n from '../i18n'
 
 const isSyncGateState = (value: unknown): value is ReviewSyncGateState =>
   value === 'unmanaged' || value === 'first' || value === 'synced' || value === 'error'
 
 // 六类资产的展示顺序与中文名（与设置页其它文案一致）
 export const SYNC_KINDS: Array<{ kind: AssetKind; label: string }> = [
-  { kind: 'nodes', label: '节点' },
-  { kind: 'resources', label: '资源' },
-  { kind: 'agents', label: '智能体' },
-  { kind: 'knowledges', label: '知识' },
-  { kind: 'skills', label: '技能' },
-  { kind: 'workflows', label: '工作流' },
+  { kind: 'nodes', label: 'kinds.nodes' },
+  { kind: 'resources', label: 'kinds.resources' },
+  { kind: 'agents', label: 'kinds.agents' },
+  { kind: 'knowledges', label: 'kinds.knowledges' },
+  { kind: 'skills', label: 'kinds.skills' },
+  { kind: 'workflows', label: 'kinds.workflows' },
 ]
 
 export const SYNC_SKIP_REASONS: readonly AssetSyncSkipReason[] = [
@@ -32,11 +33,11 @@ export const SYNC_SKIP_REASONS: readonly AssetSyncSkipReason[] = [
 ]
 
 export const SYNC_SKIP_LABELS: Record<AssetSyncSkipReason, string> = {
-  instance: 'instance 段',
-  'git-dir': '.git 目录',
-  'ds-store': '.DS_Store',
-  'review-meta': '.review.json',
-  'outside-snapshot': '快照域之外',
+  instance: 'syncSkip.instance',
+  'git-dir': 'syncSkip.git-dir',
+  'ds-store': 'syncSkip.ds-store',
+  'review-meta': 'syncSkip.review-meta',
+  'outside-snapshot': 'syncSkip.outside-snapshot',
 }
 
 const emptyCounts = (): Record<AssetKind, ReviewSyncKindCount> => {
@@ -165,5 +166,5 @@ export const normalizeReviewSyncResult = (raw: Partial<ReviewSyncResult> | null 
 // 被排除文件的计数摘要（「instance 段 1、.DS_Store 1、二进制/非 UTF-8 1」）
 export const syncSkipSummary = (counts: Record<AssetSyncSkipReason, number>): string =>
   SYNC_SKIP_REASONS.filter((reason) => (counts[reason] ?? 0) > 0)
-    .map((reason) => `${SYNC_SKIP_LABELS[reason]} ${counts[reason]}`)
+    .map((reason) => `${i18n.t('review:' + SYNC_SKIP_LABELS[reason])} ${counts[reason]}`)
     .join('、')

@@ -1,27 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FC } from 'react'
 import { AlertCircle, Clock, Link2, Settings } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { normalizeLanguage } from '../i18n'
 import { useAppStore } from '../stores/appStore'
-import type { ReferenceInitCounts } from '../types'
+import type { AppLanguage, ReferenceInitCounts } from '../types'
 import {
   formatLastRunAt,
   parseReferenceIndexSetting,
   referenceIndexMetrics,
 } from '../utils/referenceIndex'
 import { executeReferenceInit } from '../utils/referenceIndexRun'
-import {
-  getReferenceIndexCopy,
-  normalizeAppLanguage,
-  referenceIndexErrorText,
-  type AppLanguage,
-} from '../utils/referenceIndexCopy'
+import { referenceIndexErrorText } from '../utils/referenceIndexCopy'
 
 type CardStatus = 'idle' | 'running' | 'done' | 'failed'
 
 const ZERO_COUNTS: ReferenceInitCounts = { upToDate: 0, queued: 0, pendingExists: 0, failed: 0 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * 资产设置页：只放一张「引用索引」卡片（owner 选定方案 A，不做抽屉/弹窗/向导）。
@@ -32,8 +26,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 export const AssetsSettingsPage: FC = () => {
   const { setCurrentPage, setReviewSubPage } = useAppStore()
+  const { t, i18n } = useTranslation('assets')
 
-  const [language, setLanguage] = useState<AppLanguage>('zh-CN')
   const [loading, setLoading] = useState(true)
   const [status, setStatus] = useState<CardStatus>('idle')
   const [counts, setCounts] = useState<ReferenceInitCounts>(ZERO_COUNTS)
@@ -51,11 +45,42 @@ export const AssetsSettingsPage: FC = () => {
     }
   }, [])
 
-  const copy = useMemo(() => getReferenceIndexCopy(language), [language])
+  const language: AppLanguage = normalizeLanguage(i18n.resolvedLanguage ?? i18n.language)
+  const copy = useMemo(() => ({
+    title: t('referenceIndex.title'),
+    subtitle: t('referenceIndex.subtitle'),
+    badge: {
+      notStarted: t('referenceIndex.badge.notStarted'),
+      running: t('referenceIndex.badge.running'),
+      completed: t('referenceIndex.badge.completed'),
+      failed: t('referenceIndex.badge.failed'),
+    },
+    lastRun: {
+      label: t('referenceIndex.lastRun.label'),
+      never: t('referenceIndex.lastRun.never'),
+    },
+    hint: t('referenceIndex.hint'),
+    metrics: {
+      upToDate: t('referenceIndex.metrics.upToDate'),
+      queued: t('referenceIndex.metrics.queued'),
+      pendingExists: t('referenceIndex.metrics.pendingExists'),
+      failed: t('referenceIndex.metrics.failed'),
+    },
+    action: {
+      initialize: t('referenceIndex.action.initialize'),
+      initializing: t('referenceIndex.action.initializing'),
+      reviewQueue: t('referenceIndex.action.reviewQueue'),
+    },
+    running: {
+      label: t('referenceIndex.running.label'),
+      hint: t('referenceIndex.running.hint'),
+    },
+  }), [i18n.resolvedLanguage, t])
   const metrics = useMemo(() => referenceIndexMetrics(counts), [counts])
   const lastRunText = lastRunAt ? formatLastRunAt(lastRunAt) ?? copy.lastRun.never : copy.lastRun.never
 
-  // 挂载时读 general.json：language 决定文案，reference.index 决定「上次运行」与上次指标
+  // 挂载时读 general.json 的 reference.index，回显「上次运行」与上次指标。
+  // 文案语言统一由 main 的 assets 命名空间/i18next 管理，不再读取临时字典。
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -63,15 +88,13 @@ export const AssetsSettingsPage: FC = () => {
         const res = await window.electronAPI?.loadGeneralSettings?.()
         if (cancelled || !mountedRef.current) return
         const settings = res?.success ? res.settings : null
-        const nextLanguage = normalizeAppLanguage(isRecord(settings) ? settings.language : undefined)
-        setLanguage(nextLanguage)
         const index = parseReferenceIndexSetting(settings)
         if (index) {
           setLastRunAt(index.lastRunAt)
           setCounts(index.counts)
           if (index.counts.failed > 0) {
             setStatus('failed')
-            setErrorSummary(referenceIndexErrorText(nextLanguage, 'lastRunFailed', index.counts.failed))
+            setErrorSummary(referenceIndexErrorText(language, 'lastRunFailed', index.counts.failed))
           } else {
             setStatus('done')
           }
@@ -83,7 +106,7 @@ export const AssetsSettingsPage: FC = () => {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [language])
 
   const run = useCallback(async () => {
     if (busyRef.current) return
@@ -111,7 +134,7 @@ export const AssetsSettingsPage: FC = () => {
   }, [setCurrentPage, setReviewSubPage])
 
   // 读取中：保留原占位空态样式（图标 + 灰色 spinner）。
-  // 此时 language 还没读出来，不放任何文案，避免英文项目首帧闪现中文。
+  // 此时 general.json 还没读出来，不放任何文案，避免首帧闪烁。
   if (loading) {
     return (
       <div className="h-full flex items-center justify-center bg-[#F5F5F7]">

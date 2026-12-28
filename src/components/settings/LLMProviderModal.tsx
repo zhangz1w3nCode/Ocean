@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, Type, Link, Key, Box, Database, Cpu, Plus, X, ChevronDown, Settings, ChevronUp } from 'lucide-react'
 import { Modal, Button, ConfirmModal } from '../ui'
 import { Input } from '../ui/Input'
@@ -34,6 +35,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
   onSave,
   onClose,
 }) => {
+  const { t } = useTranslation('settings')
   const { addToast } = useToastStore()
   const [formData, setFormData] = useState({
     name: '',
@@ -128,11 +130,11 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
   const handleAddModel = () => {
     const modelName = newModelInput.trim()
     if (!modelName) {
-      addToast('请输入模型名称', 'warning')
+      addToast(t('llm.modal.errors.modelNameRequired'), 'warning')
       return
     }
     if (formData.availableModels.includes(modelName)) {
-      addToast('该模型已存在', 'warning')
+      addToast(t('llm.modal.errors.modelExists'), 'warning')
       return
     }
     setFormData({
@@ -158,7 +160,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
   // 添加推荐模型
   const handleAddPopularModel = (model: string) => {
     if (formData.availableModels.includes(model)) {
-      addToast('该模型已存在', 'warning')
+      addToast(t('llm.modal.errors.modelExists'), 'warning')
       return
     }
     setFormData({
@@ -181,7 +183,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
     // 验证提供商名称
     if (!formData.name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入提供商名称', 'warning')
+      addToast(t('llm.modal.errors.providerNameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -189,13 +191,13 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
     // 验证 Base URL
     if (!formData.baseUrl.trim()) {
       setInvalidFields(new Set(['baseUrl']))
-      addToast('请输入 Base URL', 'warning')
+      addToast(t('llm.modal.errors.baseUrlRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
     if (!isValidUrl(formData.baseUrl)) {
       setInvalidFields(new Set(['baseUrl']))
-      addToast('请输入有效的 URL 格式', 'warning')
+      addToast(t('llm.modal.errors.baseUrlInvalid'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -203,14 +205,14 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
     // 验证 API Key
     if (!formData.apiKey.trim()) {
       setInvalidFields(new Set(['apiKey']))
-      addToast('请输入 API Key', 'warning')
+      addToast(t('llm.modal.errors.apiKeyRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 验证至少有一个模型
     if (formData.availableModels.length === 0) {
-      addToast('请至少添加一个模型', 'warning')
+      addToast(t('llm.modal.errors.modelRequired'), 'warning')
       return
     }
 
@@ -227,7 +229,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
       modelParams: formData.modelParams,
     })
 
-    addToast(provider ? '更新成功' : '创建成功', 'success')
+    addToast(provider ? t('llm.modal.updated') : t('llm.modal.created'), 'success')
   }
 
   const handleClose = (skipConfirm = false) => {
@@ -257,12 +259,12 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={provider ? '编辑 LLM 提供商' : '添加 LLM 提供商'}
+        title={provider ? t('llm.modal.titleEdit') : t('llm.modal.titleCreate')}
         size="lg"
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-              取消
+              {t('common:actions.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -270,7 +272,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
               onClick={handleSubmit}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              保存
+              {t('common:actions.save')}
             </Button>
           </div>
         }
@@ -280,7 +282,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Type size={16} className="text-macos-text-secondary" />
-              提供商名称
+              {t('llm.modal.providerName')}
             </label>
             <Input
               value={formData.name}
@@ -288,7 +290,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                 setFormData({ ...formData, name: e.target.value })
                 if (invalidFields.has('name')) setInvalidFields(new Set())
               }}
-              placeholder="例如：OpenAI GPT-4"
+              placeholder={t('llm.modal.providerNamePlaceholder')}
               invalid={invalidFields.has('name')}
               autoFocus
             />
@@ -298,7 +300,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
               <Cpu size={16} className="text-macos-text-secondary" />
-              提供商类型
+              {t('llm.modal.providerType')}
             </label>
             <div className="grid grid-cols-4 gap-2">
               {PROVIDER_TYPES.map((type) => (
@@ -369,7 +371,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Box size={16} className="text-macos-text-secondary" />
-              默认模型
+              {t('llm.modal.defaultModel')}
             </label>
             <div className="relative">
               <select
@@ -382,7 +384,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                            appearance-none"
               >
                 {formData.availableModels.length === 0 ? (
-                  <option value="">请先添加模型</option>
+                  <option value="">{t('llm.modal.defaultModelEmpty')}</option>
                 ) : (
                   formData.availableModels.map((model) => (
                     <option key={model} value={model}>
@@ -394,7 +396,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
               <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
             </div>
             <p className="mt-1 text-xs text-macos-text-tertiary">
-              从已添加的模型中选择默认使用的模型
+              {t('llm.modal.defaultModelHint')}
             </p>
           </div>
 
@@ -402,13 +404,13 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
               <Database size={16} className="text-macos-text-secondary" />
-              可用模型列表
+              {t('llm.modal.availableModels')}
             </label>
 
             {/* 推荐模型快捷添加 */}
             {POPULAR_MODELS[formData.type]?.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-2">
-                <span className="text-xs text-gray-500 self-center">推荐：</span>
+                <span className="text-xs text-gray-500 self-center">{t('llm.modal.recommended')}</span>
                 {POPULAR_MODELS[formData.type].map((model) => (
                   <button
                     key={model}
@@ -431,7 +433,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                 value={newModelInput}
                 onChange={(e) => setNewModelInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddModel())}
-                placeholder="输入模型名称（如：gpt-4o）"
+                placeholder={t('llm.modal.modelPlaceholder')}
                 className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm
                            focus:outline-none focus:border-gray-400 focus:ring-0
                            placeholder:text-gray-400"
@@ -444,7 +446,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                 className="flex items-center gap-1 bg-gray-100 hover:bg-gray-200"
               >
                 <Plus size={16} />
-                添加
+                {t('common:actions.add')}
               </Button>
             </div>
 
@@ -462,7 +464,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                   >
                     <span>{model}</span>
                     {model === formData.defaultModel && (
-                      <span className="text-xs text-indigo-500 ml-1">(默认)</span>
+                      <span className="text-xs text-indigo-500 ml-1">{t('llm.modal.defaultSuffix')}</span>
                     )}
                     <button
                       type="button"
@@ -476,7 +478,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
               </div>
             ) : (
               <div className="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center">
-                <p className="text-sm text-gray-500">暂无模型,请添加至少一个模型</p>
+                <p className="text-sm text-gray-500">{t('llm.modal.noModels')}</p>
               </div>
             )}
           </div>
@@ -490,7 +492,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
             >
               <label className="flex items-center gap-2">
                 <Settings size={16} className="text-macos-text-secondary" />
-                模型参数配置
+                {t('llm.modal.params')}
               </label>
               {showAdvancedParams ? (
                 <ChevronUp size={16} className="text-macos-text-secondary" />
@@ -504,7 +506,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                 {/* Temperature */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-sm text-macos-text">Temperature (温度)</label>
+                    <label className="text-sm text-macos-text">{t('llm.modal.temperature')}</label>
                     <span className="text-xs text-macos-text-secondary font-mono">
                       {formData.modelParams.temperature?.toFixed(2) || '0.70'}
                     </span>
@@ -525,14 +527,14 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                     className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
                   />
                   <div className="flex justify-between text-xs text-macos-text-tertiary mt-1">
-                    <span>精确 (0)</span>
-                    <span>创造 (1)</span>
+                    <span>{t('llm.modal.temperatureLow')}</span>
+                    <span>{t('llm.modal.temperatureHigh')}</span>
                   </div>
                 </div>
 
                 {/* Max Tokens */}
                 <div>
-                  <label className="block text-sm text-macos-text mb-1.5">Max Tokens (最大输出)</label>
+                  <label className="block text-sm text-macos-text mb-1.5">{t('llm.modal.maxTokens')}</label>
                   <Input
                     type="number"
                     value={formData.modelParams.maxTokens || 4096}
@@ -548,16 +550,16 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                     max={1000000}
                   />
                   <p className="mt-1 text-xs text-macos-text-tertiary">
-                    模型返回的最大 token 数量,建议 4096-8192
+                    {t('llm.modal.maxTokensHint')}
                   </p>
                 </div>
 
                 {/* Top P */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-sm text-macos-text">Top P (核采样)</label>
+                    <label className="text-sm text-macos-text">{t('llm.modal.topP')}</label>
                     <span className="text-xs text-macos-text-secondary font-mono">
-                      {formData.modelParams.topP?.toFixed(2) || '未设置'}
+                      {formData.modelParams.topP?.toFixed(2) || t('llm.modal.notSet')}
                     </span>
                   </div>
                   <input
@@ -576,14 +578,14 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                     className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
                   />
                   <p className="mt-1 text-xs text-macos-text-tertiary">
-                    可选参数,建议使用 temperature 或 top_p 其中之一
+                    {t('llm.modal.topPHint')}
                   </p>
                 </div>
 
                 {/* Frequency Penalty */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-sm text-macos-text">Frequency Penalty (频率惩罚)</label>
+                    <label className="text-sm text-macos-text">{t('llm.modal.frequencyPenalty')}</label>
                     <span className="text-xs text-macos-text-secondary font-mono">
                       {formData.modelParams.frequencyPenalty?.toFixed(2) || '0.00'}
                     </span>
@@ -604,14 +606,14 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                     className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
                   />
                   <p className="mt-1 text-xs text-macos-text-tertiary">
-                    降低重复相同内容的概率 (0-2)
+                    {t('llm.modal.frequencyPenaltyHint')}
                   </p>
                 </div>
 
                 {/* Presence Penalty */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-sm text-macos-text">Presence Penalty (存在惩罚)</label>
+                    <label className="text-sm text-macos-text">{t('llm.modal.presencePenalty')}</label>
                     <span className="text-xs text-macos-text-secondary font-mono">
                       {formData.modelParams.presencePenalty?.toFixed(2) || '0.00'}
                     </span>
@@ -632,7 +634,7 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
                     className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer slider"
                   />
                   <p className="mt-1 text-xs text-macos-text-tertiary">
-                    降低重复谈论相同主题的概率 (0-2)
+                    {t('llm.modal.presencePenaltyHint')}
                   </p>
                 </div>
               </div>
@@ -644,10 +646,10 @@ export const LLMProviderModal: FC<LLMProviderModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('llm.modal.discardTitle')}
+        message={t('llm.modal.discardMessage')}
+        confirmText={t('llm.modal.discardConfirm')}
+        cancelText={t('llm.modal.discardCancel')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />

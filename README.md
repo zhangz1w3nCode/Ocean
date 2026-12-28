@@ -249,6 +249,8 @@ pnpm web:dev     # dev mode: vite(5273) + API(8787), hot reload on frontend chan
 
 You can also toggle hosting from the desktop app (Settings > General > Web Access). The toggle and a manual `pnpm web:serve` share port 8787 -- never enable both at once.
 
+Persistence: normal web startup calls `installWebApi()` (`src/main.tsx`), which injects `window.electronAPI` when a host is present. `loadAppConfig` / `saveAppConfig` therefore go through `POST /api/ipc/...` and read/write the host process's `flow-editor-config.json` (`app.getPath('userData')`; shared with the desktop install unless `OCEAN_USER_DATA` overrides it). The interface language is project-scoped instead: it lives in `<project>/.ocean/setting/general.json` (`language`), is written with read-merge-write so `webServerEnabled`, `reference.graphDepth`, and unknown keys survive, and falls back to `zh-CN` when no project is open or the value is missing/invalid. The `localStorage['flow-editor-app-config']` branch in `src/utils/storage.ts` is only a fallback for static or test contexts where no host injects `window.electronAPI`; normal `pnpm web:serve` / `pnpm web:dev` do not use it.
+
 Auth: the server rejects every `/api/*` and `/api/events` request without a matching token; static pages are open. On a normal `pnpm web:serve` the token is random per start and injected only into the served HTML (`window.__OCEAN_WEB_TOKEN__`), so the browser shell picks it up automatically. Scripts calling the API directly must pin it: `OCEAN_WEB_TOKEN=<value> pnpm web:serve`, then send it as `x-ocean-token: <value>` (or `?token=<value>` for SSE).
 
 `pnpm web:dev` serves the page from vite (5273) instead, where there is no HTML injection point. It therefore goes through `scripts/dev-web.mjs`, which generates a fresh random token on every start and hands the same value to both processes: `OCEAN_WEB_TOKEN` for the server, and `VITE_OCEAN_WEB_TOKEN` for vite, which exposes it to the browser shell as `import.meta.env.VITE_OCEAN_WEB_TOKEN`. The dev token is never a fixed constant, and the build never carries it: `vite.config` drops a stray `VITE_OCEAN_WEB_TOKEN` from the build environment and defines it as an empty string, so it cannot reach `dist/`. Token resolution order is `window.__OCEAN_WEB_TOKEN__` then that dev value, so production behavior is unchanged. The server binds to `127.0.0.1` only: strictly for personal local use; do not expose it to the public internet.
@@ -285,7 +287,7 @@ Auth: the server rejects every `/api/*` and `/api/events` request without a matc
 
 ### Prerequisites
 
-- **Node.js** >= 18
+- **Node.js** >= 22 (i18next 27 / react-i18next 18 declare `node >=22`; Node 18 may still build but is outside the dependency support contract)
 - **pnpm** >= 8 (recommended: 10.19+)
 
 ### Installation

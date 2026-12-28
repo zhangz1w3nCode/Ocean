@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback, type FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Search, Bot, Box, GitBranch, Folder, FolderOpen, BookOpen, Wand2, Code } from 'lucide-react'
 import type { ReferenceItem, ReferenceCategory } from '../../types'
@@ -12,14 +13,14 @@ interface ReferenceSelectModalProps {
   defaultSelectedPath?: string  // 默认选中的引用路径
 }
 
-const categoryLabels: Record<ReferenceCategory, string> = {
-  agents: '智能体',
-  nodes: '节点',
-  workflows: '工作流',
-  resources: '资源文件',
-  skills: '技能',
-  knowledges: '知识',
-  codebases: '代码库',
+const categoryLabelKeys: Record<ReferenceCategory, string> = {
+  agents: 'referenceTypes.agents',
+  nodes: 'referenceTypes.nodes',
+  workflows: 'referenceTypes.workflows',
+  resources: 'referenceTypes.resources',
+  skills: 'referenceTypes.skills',
+  knowledges: 'referenceTypes.knowledges',
+  codebases: 'referenceTypes.codebases',
 }
 
 // 与侧边栏图标保持一致
@@ -41,6 +42,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
   position,
   defaultSelectedPath,
 }) => {
+  const { t } = useTranslation('ui')
   const [search, setSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<ReferenceCategory | null>(null)
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -266,7 +268,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索引用项..."
+                  placeholder={t('referenceSelect.searchPlaceholder')}
                   className="w-full pl-9 pr-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg
                     placeholder:text-gray-400 focus:outline-none focus:border-gray-400
                     focus:shadow-[0_4px_12px_rgba(0,0,0,0.08)] transition-[border-color,box-shadow] duration-200"
@@ -294,7 +296,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
                       }`}
                     >
                       <Icon size={16} className="flex-shrink-0" />
-                      <span className="text-sm truncate flex-1">{categoryLabels[category]}</span>
+                      <span className="text-sm truncate flex-1">{t(categoryLabelKeys[category])}</span>
                       <span className={`text-xs ${isActive ? 'text-gray-400' : 'text-gray-300'}`}>
                         {count}
                       </span>
@@ -307,7 +309,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
               <div ref={listRef} className="flex-1 overflow-y-auto p-2">
                 {currentCategoryItems.length === 0 ? (
                   <div className="py-8 text-center text-gray-400 text-sm">
-                    {search ? '没有找到匹配的引用项' : '暂无内容'}
+                    {search ? t('referenceSelect.noMatch') : t('referenceSelect.noContent')}
                   </div>
                 ) : (
                   currentCategoryItems.map((item, index) => {
@@ -327,7 +329,7 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
                       >
                         <Icon size={16} className={`${item.isLibrary ? 'text-blue-500' : 'text-gray-400'} flex-shrink-0`} />
                         <span className={`text-sm truncate ${item.isLibrary ? 'text-blue-600 font-medium' : 'text-gray-700'}`}>
-                          {item.isLibrary ? `引用${item.name}` : item.name}
+                          {item.isLibrary ? t('referenceSelect.libraryPrefix', { name: item.name }) : item.name}
                         </span>
                       </div>
                     )
@@ -340,12 +342,12 @@ export const ReferenceSelectModal: FC<ReferenceSelectModalProps> = ({
             <div className="px-3 py-2 border-t border-gray-100 bg-gray-50/50">
               <div className="flex items-center justify-between text-xs text-gray-400">
                 <div className="flex items-center gap-3">
-                  <span>左右键切换分类</span>
-                  <span>上下键导航</span>
+                  <span>{t('referenceSelect.hints.leftRight')}</span>
+                  <span>{t('referenceSelect.hints.upDown')}</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span>Enter 选择</span>
-                  <span>Esc 关闭</span>
+                  <span>{t('referenceSelect.hints.enter')}</span>
+                  <span>{t('referenceSelect.hints.esc')}</span>
                 </div>
               </div>
             </div>

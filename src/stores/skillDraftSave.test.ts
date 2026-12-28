@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSkillStore } from './skillStore'
 import { useToastStore } from './toastStore'
-import { UNCHANGED_ASSET_MESSAGE } from '../utils/reviewFeedback'
+import { getUnchangedAssetMessage } from '../utils/reviewFeedback'
 import {
   type SkillDraftResources,
   emptySkillDraftResources,
@@ -148,7 +148,7 @@ describe('技能草稿保存（编辑器=唯一写入口）', () => {
 
     const toasts = useToastStore.getState().toasts
     expect(toasts).toHaveLength(1)
-    expect(toasts[0].message).toBe(UNCHANGED_ASSET_MESSAGE)
+    expect(toasts[0].message).toBe(getUnchangedAssetMessage())
     expect(toasts[0].message).toBe('与线上无差异，未入队')
     expect(toasts.some((t) => t.message.includes('已进入审核队列'))).toBe(false)
     // 没有产生待审，就不该去刷新审核列表
@@ -173,6 +173,6 @@ describe('技能草稿保存（编辑器=唯一写入口）', () => {
     expect(toasts).toHaveLength(1)
     expect(toasts[0].message).toContain('已进入审核队列')
     expect(toasts[0].message).toContain('demo')
-    expect(toasts.some((t) => t.message === UNCHANGED_ASSET_MESSAGE)).toBe(false)
+    expect(toasts.some((t) => t.message === getUnchangedAssetMessage())).toBe(false)
   })
 })

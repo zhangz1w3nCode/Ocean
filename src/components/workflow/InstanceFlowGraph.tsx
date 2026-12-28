@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { X, FileText } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -183,6 +184,7 @@ function parseTraceLog(rawLog: string) {
 }
 
 export const InstanceFlowGraph: FC<InstanceFlowGraphProps> = ({ traceLog, flowData, completedNodes, currentName, wfStatus, artifacts, fullHeight, followMode = false }) => {
+  const { t } = useTranslation('workflows')
   const [selectedNodeLabel, setSelectedNodeLabel] = useState<string | null>(null)
 
   const path = useMemo(() => parseTraceLog(traceLog), [traceLog])
@@ -392,7 +394,7 @@ export const InstanceFlowGraph: FC<InstanceFlowGraphProps> = ({ traceLog, flowDa
   }, [selectedNodeLabel, artifacts])
 
   if (!hasGraph) {
-    return <p className="text-sm text-macos-text-tertiary text-center py-8">无执行进度数据</p>
+    return <p className="text-sm text-macos-text-tertiary text-center py-8">{t('instanceFlow.noProgress')}</p>
   }
 
   return (
@@ -468,7 +470,7 @@ export const InstanceFlowGraph: FC<InstanceFlowGraphProps> = ({ traceLog, flowDa
                   </div>
                 )
               ) : (
-                <p className="text-sm text-macos-text-tertiary text-center py-8">暂无产物</p>
+                <p className="text-sm text-macos-text-tertiary text-center py-8">{t('instanceFlow.noArtifacts')}</p>
               )}
             </div>
           </motion.div>

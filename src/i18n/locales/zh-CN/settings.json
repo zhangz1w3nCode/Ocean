@@ -1,0 +1,309 @@
+{
+  "nav": {
+    "general": "通用",
+    "llm": "LLM",
+    "agentic": "Agentic",
+    "skill": "技能",
+    "knowledge": "知识",
+    "asset": "来源"
+  },
+  "common": {
+    "unknownError": "未知错误",
+    "checking": "检测中...",
+    "checkFailed": "检测失败",
+    "installing": "安装中...",
+    "installFailed": "安装失败: {{error}}",
+    "saveSuccess": "保存成功",
+    "saveFailed": "保存失败",
+    "loadTemplatesFailed": "加载模板失败",
+    "resetSuccess": "已重置为默认模板"
+  },
+  "general": {
+    "title": "通用",
+    "language": {
+      "title": "语言",
+      "ariaLabel": "界面语言",
+      "saveFailed": "语言设置保存失败",
+      "zhLabel": "中文",
+      "enLabel": "English"
+    },
+    "cli": {
+      "title": "ocean-cli 安装",
+      "description": "安装 CLI 命令后，Agent 可通过 ocean 命令完成资产管理、工作流编排、实例化执行等完整自循环",
+      "status": {
+        "ok": "已安装且可用",
+        "unknown": "已安装，状态未知（探测超时）",
+        "failed": "已安装但无法正常运行，请重新安装",
+        "missing": "未安装"
+      },
+      "needsUpdate": "需要更新（app v{{version}}）",
+      "shellUnknown": "shell 可见性未知（不影响可用）",
+      "pathHint": {
+        "found": "已安装到 {{target}}，你的 shell 里也能直接运行 ocean",
+        "unknown": "已安装到 {{target}}，未检测到 shell 内置命令，可手动把该目录加入 PATH"
+      },
+      "install": "安装 CLI",
+      "reinstall": "重新安装 CLI",
+      "targetFallback": "目标目录",
+      "toast": {
+        "ok": "CLI 已安装且可用",
+        "unknown": "CLI 状态未知：探测超时，可稍后刷新",
+        "failed": "CLI 已安装但无法正常运行",
+        "missing": "CLI 未安装",
+        "installOkWithHint": "CLI 安装成功。{{hint}}",
+        "installOk": "CLI 安装成功，已可用",
+        "installFailedWarn": "CLI 已安装，但无法正常运行",
+        "installTarget": "CLI 已安装到 {{target}}，但暂时无法确认可用性"
+      }
+    },
+    "skill": {
+      "title": "ocean-cli skill",
+      "description": "在当前项目中安装 ocean-cli 使用指南 skill，Agent 可据此通过 ocean 命令完成完整自循环",
+      "installed": "已安装",
+      "notInstalled": "未安装",
+      "install": "安装 Skill",
+      "reinstall": "重新安装 Skill",
+      "installSuccess": "Skill 安装成功",
+      "installedToast": "Skill 已安装",
+      "notInstalledToast": "Skill 未安装"
+    },
+    "web": {
+      "title": "网页端访问",
+      "description": "在本机浏览器中使用 Ocean，与桌面端共享项目数据；开启后桌面端启动时将自动拉起",
+      "busy": "处理中...",
+      "running": "运行中",
+      "stopped": "已停止",
+      "startFailed": "网页端启动失败",
+      "saveFailed": "设置保存失败：{{error}}",
+      "started": "网页端已启动",
+      "stoppedToast": "网页端已停止",
+      "copied": "已复制地址"
+    }
+  },
+  "llm": {
+    "addProvider": "添加提供商",
+    "emptyTitle": "暂无 LLM 提供商配置",
+    "emptyHint": "点击右上角\"添加提供商\"按钮创建配置",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除这个 LLM 提供商吗？此操作不可恢复。",
+    "deleteSuccess": "删除成功",
+    "testSuccess": "配置验证通过",
+    "testFailed": "配置不完整，请检查 Base URL 和 API Key",
+    "enabled": "已启用",
+    "disabled": "已禁用",
+    "card": {
+      "testConnection": "测试连接",
+      "enable": "启用"
+    },
+    "modal": {
+      "titleEdit": "编辑 LLM 提供商",
+      "titleCreate": "添加 LLM 提供商",
+      "providerName": "提供商名称",
+      "providerNamePlaceholder": "例如：OpenAI GPT-4",
+      "providerType": "提供商类型",
+      "defaultModel": "默认模型",
+      "defaultModelEmpty": "请先添加模型",
+      "defaultModelHint": "从已添加的模型中选择默认使用的模型",
+      "availableModels": "可用模型列表",
+      "recommended": "推荐：",
+      "modelPlaceholder": "输入模型名称（如：gpt-4o）",
+      "defaultSuffix": "(默认)",
+      "noModels": "暂无模型,请添加至少一个模型",
+      "params": "模型参数配置",
+      "temperature": "Temperature (温度)",
+      "temperatureLow": "精确 (0)",
+      "temperatureHigh": "创造 (1)",
+      "maxTokens": "Max Tokens (最大输出)",
+      "maxTokensHint": "模型返回的最大 token 数量,建议 4096-8192",
+      "topP": "Top P (核采样)",
+      "notSet": "未设置",
+      "topPHint": "可选参数,建议使用 temperature 或 top_p 其中之一",
+      "frequencyPenalty": "Frequency Penalty (频率惩罚)",
+      "frequencyPenaltyHint": "降低重复相同内容的概率 (0-2)",
+      "presencePenalty": "Presence Penalty (存在惩罚)",
+      "presencePenaltyHint": "降低重复谈论相同主题的概率 (0-2)",
+      "discardTitle": "确认退出",
+      "discardMessage": "当前有未保存的修改，确定要退出吗？",
+      "discardConfirm": "退出",
+      "discardCancel": "继续编辑",
+      "errors": {
+        "modelNameRequired": "请输入模型名称",
+        "modelExists": "该模型已存在",
+        "providerNameRequired": "请输入提供商名称",
+        "baseUrlRequired": "请输入 Base URL",
+        "baseUrlInvalid": "请输入有效的 URL 格式",
+        "apiKeyRequired": "请输入 API Key",
+        "modelRequired": "请至少添加一个模型"
+      },
+      "updated": "更新成功",
+      "created": "创建成功"
+    }
+  },
+  "agentic": {
+    "enabled": "Agentic 模式已启用",
+    "disabled": "Agentic 模式已禁用",
+    "toolEnabled": "{{tool}} 已启用",
+    "toolDisabled": "{{tool}} 已禁用",
+    "providerUpdated": "LLM 提供商已更新",
+    "modelUpdated": "模型已更新",
+    "needProvider": "请先选择 LLM 提供商和模型",
+    "needTask": "请输入要执行的任务",
+    "needProject": "请先选择一个项目",
+    "needTool": "请至少启用一个工具",
+    "runComplete": "Agent 执行完成",
+    "runFailed": "Agent 执行失败",
+    "abortSent": "已发送中止信号",
+    "noProviderTitle": "未配置 LLM 提供商",
+    "noProviderBefore": "Agentic 模式需要 LLM 驱动才能工作。请先前往",
+    "noProviderLink": "LLM 设置",
+    "noProviderAfter": "配置至少一个 LLM 提供商。",
+    "llmSection": "LLM 配置",
+    "notSelected": "未选择",
+    "noModel": "未指定模型",
+    "currentInUse": "当前使用",
+    "selectProvider": "选择 LLM 提供商",
+    "selectProviderPlaceholder": "选择提供商",
+    "selectModel": "选择模型",
+    "selectModelPlaceholder": "选择模型",
+    "defaultSuffix": "(默认)",
+    "noProviderConfig": "未找到 LLM 提供商配置",
+    "toolsSection": "工具配置",
+    "tools": {
+      "file-read": {
+        "label": "文件读取",
+        "description": "读取指定路径的文件内容，支持分段读取"
+      },
+      "file-write": {
+        "label": "文件写入",
+        "description": "将内容写入指定路径的文件，自动创建目录"
+      },
+      "file-edit": {
+        "label": "文件编辑",
+        "description": "编辑文件中的文本，查找并替换"
+      },
+      "bash-execute": {
+        "label": "终端执行",
+        "description": "执行终端命令（如 ls、mkdir、rm 等）"
+      }
+    },
+    "paramsSection": "高级参数",
+    "maxIterations": "最大迭代次数",
+    "maxIterationsHint": "AI Agent 单次任务的最大工具调用次数，防止无限循环",
+    "timeout": "超时时间（秒）",
+    "timeoutHint": "AI Agent 单次任务的最大执行时间",
+    "debugSection": "Agentic 调试",
+    "taskLabel": "任务描述",
+    "taskPlaceholder": "例如：查看 src 目录下的所有 TypeScript 文件，找出包含 'export' 关键字的文件",
+    "run": "开始执行",
+    "abort": "中止执行",
+    "clear": "清除结果",
+    "aboutTitle": "关于 Agentic 模式",
+    "about": [
+      "启用后，AI 可以使用工具与本地文件系统交互",
+      "能力模块等后续功能可以利用 Agentic 方式构建更智能的结果",
+      "AI 可以读取项目文件作为参考，生成更符合项目上下文的内容",
+      "所有文件操作都在用户授权的项目目录范围内进行"
+    ]
+  },
+  "skill": {
+    "tabs": {
+      "llmCreate": "LLM创建模板",
+      "llmOptimize": "LLM优化模板",
+      "agenticCreate": "Agentic创建模板"
+    },
+    "titleLlmCreate": "技能LLM创建提示词模板",
+    "titleLlmOptimize": "技能LLM优化提示词模板",
+    "titleAgenticCreate": "Agentic创建技能提示词模板",
+    "descLlmCreate": "配置LLM创建技能时使用的提示词模板。模板中使用 <code>{{placeholder}}</code> 作为用户输入描述的占位符。",
+    "descLlmOptimize": "配置LLM优化技能时使用的提示词模板。模板中使用 <code>{{current}}</code> 作为当前内容的占位符，<code>{{target}}</code> 作为优化目标的占位符。",
+    "descAgenticCreate": "配置 Agentic 创建技能时使用的提示词模板。模板中使用 <code>{{placeholder}}</code> 作为用户输入描述的占位符。",
+    "placeholderLlmCreate": "请输入提示词模板...\n\n支持 Markdown 格式，可使用 {{userDescription}} 作为占位符。",
+    "placeholderLlmOptimize": "请输入提示词模板...\n\n支持 Markdown 格式，可使用 {{currentContent}} 和 {{optimizeTarget}} 作为占位符。",
+    "placeholderAgenticCreate": "请输入提示词模板...\n\n支持 Markdown 格式，可使用 {{userDescription}} 作为占位符。",
+    "emptyPreview": "暂无内容，请切换到编辑模式输入内容",
+    "usageTitle": "使用说明",
+    "usage": {
+      "llmCreate": [
+        "LLM创建技能时，系统会将用户输入的描述替换模板中的占位符",
+        "LLM 会根据提示词生成技能的详细内容",
+        "生成后用户可以二次编辑，确认后才会保存",
+        "技能是一个可复用的能力包，可能包含脚本、参考文档、示例等资源"
+      ],
+      "llmOptimize": [
+        "LLM优化技能时，系统会将当前技能内容和优化目标替换模板中的占位符",
+        "LLM 会根据提示词对技能内容进行优化改进",
+        "优化后可以预览和对比，确认后才会应用",
+        "优化结果可以手动编辑调整"
+      ],
+      "agenticCreate": [
+        "Agentic 创建技能时，系统会将用户输入的描述替换模板中的占位符",
+        "Agent 会根据提示词自主执行任务生成技能内容",
+        "Agent 可以使用工具查看已有技能文档作为参考",
+        "生成后用户可以二次编辑，确认后才会保存"
+      ]
+    }
+  },
+  "knowledge": {
+    "tabs": {
+      "agenticCreate": "Agentic创建模板"
+    },
+    "title": "知识Agentic创建提示词模板",
+    "desc": "配置 Agentic 创建知识时使用的提示词模板。模板中使用 <code>{{placeholder}}</code> 作为用户输入描述的占位符。",
+    "placeholder": "请输入提示词模板...\n\n支持 Markdown 格式，可使用 {{userDescription}} 作为占位符。",
+    "emptyPreview": "暂无内容，请切换到编辑模式输入内容",
+    "usageTitle": "使用说明",
+    "usage": [
+      "Agentic 创建知识时，系统会将用户输入的描述替换模板中的占位符",
+      "Agent 会根据提示词自主执行任务生成知识内容",
+      "Agent 可以使用工具查看已有知识文档作为参考",
+      "生成后用户可以二次编辑，确认后才会保存",
+      "知识文档支持使用 [[文件名.md|关系]] 格式建立与其他文档的关联"
+    ]
+  },
+  "asset": {
+    "switchSuccess": "切换成功"
+  },
+  "cliAgent": {
+    "nameRequired": "请输入 Agent 名称",
+    "pathRequired": "请输入可执行文件路径",
+    "titleEdit": "编辑 CLI Agent",
+    "titleAdd": "添加 CLI Agent",
+    "cancel": "取消",
+    "save": "保存",
+    "name": "Agent 名称",
+    "namePlaceholder": "例如：Claude CLI",
+    "type": "Agent 类型",
+    "path": "可执行文件路径",
+    "browse": "浏览",
+    "pathHint": "输入可执行文件的完整路径",
+    "description": "描述",
+    "descriptionPlaceholder": "Agent 功能描述...",
+    "setDefault": "设为默认 Agent",
+    "enable": "启用此 Agent",
+    "add": "添加 Agent",
+    "emptyTitle": "暂无 CLI Agent 配置",
+    "emptyHint": "点击右上角\"添加 Agent\"按钮创建配置",
+    "test": "测试可执行文件",
+    "edit": "编辑",
+    "delete": "删除",
+    "pathLabel": "路径:",
+    "descLabel": "描述:",
+    "setDefaultShort": "设为默认",
+    "enableShort": "启用",
+    "toast": {
+      "deleted": "删除成功",
+      "verifySuccess": "可执行文件验证成功",
+      "verifyFailed": "可执行文件验证失败",
+      "defaultSet": "已设置为默认 Agent",
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "updated": "更新成功",
+      "created": "创建成功"
+    }
+  },
+  "other": {
+    "title": "其他设置",
+    "wip": "其他设置功能开发中",
+    "hint": "后续将支持外观、语言、快捷键等配置"
+  }
+}

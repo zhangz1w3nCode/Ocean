@@ -5,6 +5,26 @@ const fs = require('fs')
 const crypto = require('crypto')
 const os = require('os')
 const cliInstall = require('./cli-install.cjs')
+const generalSettings = require('./server/generalSettings.cjs')
+const i18n = require('./i18n.cjs')
+const dialogOptions = require('./dialogOptions.cjs')
+// 错误文案本地化的唯一 choke point：所有 ipcMain.handle 的返回值/异常在这里统一过一遍
+// electron/i18n/errors/{zh,en}.json，界面侧（toast / inline / i18n 插值）不再分别接线。
+// 必须在任何 handler 注册之前安装：下面的 webServerHost.cjs 在 require 时就会注册 handler。
+// 语言延迟解析（handler 执行时才读当前项目），避免启动期项目未定就锁死语言。
+// 词典/安装失败只降级成「不翻译」，不允许把应用启动打挂。
+let errorI18n = null
+try {
+  errorI18n = require('./i18n/errors.cjs')
+  errorI18n.installIpcErrorLocalization(ipcMain, {
+    getLanguage: () => mainLanguage(),
+    isDev: !app.isPackaged,
+  })
+} catch (error) {
+  errorI18n = null
+  console.warn('[i18n] 主进程错误文案映射未启用，错误文案将原样透出:', error)
+}
+
 // 网页端宿主：自己注册 web-server-* IPC handler；在网页端子进程内自动禁用
 require('./server/webServerHost.cjs')
 
@@ -15,6 +35,44 @@ let currentProjectPath = null  // 当前项目路径
 const getAppConfigPath = () => {
   const userDir = app.getPath('userData')
   return path.join(userDir, 'flow-editor-config.json')
+}
+
+// 读取已落盘的 AppConfig.lastLanguage：无当前项目 / 项目没有语言记录时，原生对话框
+// 的冷启动语言要和渲染层 resolveStartupLanguage 一致（lastLanguage 或 zh-CN）。
+// 语言缓存失效后按需读盘（文件很小），以便立即看到渲染层刚通过 save-app-config 写入的新值。
+const readPersistedLastLanguage = () => {
+  try {
+    const configPath = getAppConfigPath()
+    if (!fs.existsSync(configPath)) return undefined
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
+    return config && typeof config.lastLanguage === 'string' ? config.lastLanguage : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// 主进程当前语言：显式参数 > 当前实际项目 .ocean/setting/general.json > AppConfig.lastLanguage > 缺省 zh-CN。
+// 项目选择页会通过 set-project-path(null) 清空 currentProjectPath；此时不能沿用
+// flow-editor-config.json 的 lastProjectPath，否则页面已重置中文但原生对话框仍是旧项目语言；
+// 但仍应沿用 lastLanguage，保证冷启动无项目时对话框语言与页面一致。
+// 进程内缓存：项目内每个 handler 都会调用 mainLanguage()，若每次都读盘（general.json），
+// 100 个 IPC 就是 100 次同步读。改为缓存最近一次结果，在「切换项目 / 保存通用设置 / 保存 AppConfig」时失效。
+let mainLanguageCache = { projectPath: undefined, value: null }
+const invalidateMainLanguageCache = () => { mainLanguageCache = { projectPath: undefined, value: null } }
+const mainLanguage = (explicitLang) => {
+  // 显式语言直接采用，不进缓存（避免把它记到项目键上）
+  if (i18n.isSupportedLanguage(explicitLang)) return explicitLang
+  const cacheKey = currentProjectPath || ''
+  if (mainLanguageCache.projectPath === cacheKey && mainLanguageCache.value) return mainLanguageCache.value
+  const value = i18n.resolveLanguage({
+    explicitLang,
+    appConfig: currentProjectPath
+      ? { lastProjectPath: currentProjectPath, lastLanguage: readPersistedLastLanguage() }
+      : { lastLanguage: readPersistedLastLanguage() },
+    readGeneralSettings: generalSettings.readGeneralSettings,
+  })
+  mainLanguageCache = { projectPath: cacheKey, value }
+  return value
 }
 
 // 生成路径 hash 作为项目 ID
@@ -33,14 +91,17 @@ const getProjectRoot = () => {
 
 // 设置项目路径
 const setProjectPath = (projectPath) => {
-  currentProjectPath = projectPath
+  currentProjectPath = typeof projectPath === 'string' && projectPath ? projectPath : null
+  // 项目切换：语言缓存失效，下次 mainLanguage() 重新读取目标项目的 general.json
+  invalidateMainLanguageCache()
+  if (!currentProjectPath) return
   // 网页端按目标项目的通用设置自动启停/跟随
-  try { require('./server/webServerHost.cjs').syncProject(projectPath) } catch {}
+  try { require('./server/webServerHost.cjs').syncProject(currentProjectPath) } catch {}
   // 同步更新 CLI 默认 root 配置，wrapper 脚本会读取
   try {
     const cliRootDir = path.join(os.homedir(), '.ocean')
     fs.mkdirSync(cliRootDir, { recursive: true })
-    fs.writeFileSync(path.join(cliRootDir, 'cli-root'), projectPath)
+    fs.writeFileSync(path.join(cliRootDir, 'cli-root'), currentProjectPath)
   } catch {
     // 忽略写入失败
   }
@@ -204,11 +265,11 @@ const referenceCore = () => ({
 const parseReferenceSelector = (kind, name) => {
   const { paths } = referenceCore()
   if (typeof kind !== 'string' || !paths.isAssetKind(kind)) {
-    return { error: `未知的资产类型 "${String(kind ?? '')}"` }
+    return { error: i18n.tMain('prompts.unknownAssetType', mainLanguage(), { kind: String(kind ?? '') }) }
   }
-  if (typeof name !== 'string') return { error: '资产名称不能为空' }
+  if (typeof name !== 'string') return { error: i18n.tMain('prompts.assetNameRequired', mainLanguage()) }
   const normalized = paths.normalizeAssetNameForKind(kind, name)
-  if (!normalized) return { error: `非法的资产名 "${name}"` }
+  if (!normalized) return { error: i18n.tMain('prompts.invalidAssetName', mainLanguage(), { name }) }
   return { kind, name: normalized }
 }
 
@@ -251,11 +312,19 @@ const reviewManagedState = () => {
 
 // 托管开启时结构性操作（删除/重命名/建目录）统一关闭（D6：没有直写逃生口）
 // 仓库不可用（error）时同样拒绝，并带上 git stderr
-const structuralBlock = (action) => {
+// 结构性动作以逻辑 key 传入：
+// - 向 core 的 structuralWriteBlock 仍传中文动作（core 文案不在本次范围，行为保持不变）；
+// - launch.cjs 自己的 catch 兜底文案按当前语言本地化。
+const structuralBlock = (actionKey) => {
+  const lang = mainLanguage()
+  const coreAction = i18n.tMain(`prompts.action.${actionKey}`, i18n.DEFAULT_LANGUAGE)
   try {
-    return reviewCore().assetWrite.structuralWriteBlock(getProjectRoot(), action)
+    return reviewCore().assetWrite.structuralWriteBlock(getProjectRoot(), coreAction)
   } catch (error) {
-    return `资产托管状态检查失败，已拒绝${action}: ${String(error)}`
+    return i18n.tMain('prompts.assetHostingCheckFailedRefuse', lang, {
+      action: i18n.tMain(`prompts.action.${actionKey}`, lang),
+      error: String(error),
+    })
   }
 }
 
@@ -277,7 +346,7 @@ ipcMain.handle('create-workflow-folder', (_, name) => {
     // 托管开启时目录只在审核通过时创建：这里不落盘，避免未审内容出现在资产目录（D1）
     const state = reviewManagedState()
     if (state.state === 'error') {
-      return { success: false, error: `资产托管仓库不可用，已拒绝新建目录: ${state.error}` }
+      return { success: false, error: i18n.tMain('prompts.assetHostingUnavailableRefuseCreateDir', mainLanguage(), { error: state.error }) }
     }
     if (state.state === 'managed') return { success: true, queued: true }
     const folderPath = getWorkflowFolderPath(name)
@@ -400,7 +469,7 @@ ipcMain.handle('load-all-workflow-folders', () => {
 // 删除工作流文件夹
 ipcMain.handle('delete-workflow-folder', (_, name) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const folderPath = getWorkflowFolderPath(name)
     if (fs.existsSync(folderPath)) {
@@ -417,7 +486,7 @@ ipcMain.handle('delete-workflow-folder', (_, name) => {
 ipcMain.handle('rename-workflow-folder', (_, oldName, newName) => {
   try {
     // 重命名直接改线上目录，与「入队后再落盘」冲突，托管开启时先关闭
-    const blocked = structuralBlock('重命名')
+    const blocked = structuralBlock('rename')
     if (blocked) return { success: false, error: blocked }
     const oldPath = getWorkflowFolderPath(oldName)
     const newPath = getWorkflowFolderPath(newName)
@@ -818,7 +887,7 @@ ipcMain.handle('load-node-file', (_, name) => {
 // 删除单个节点文件
 ipcMain.handle('delete-node-file', (_, name) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const nodesDir = getNodesDir()
     const filePath = path.join(nodesDir, `${name}.md`)
@@ -954,7 +1023,7 @@ ipcMain.handle('load-resource-file', (_, name) => {
 // 删除单个资源文件
 ipcMain.handle('delete-resource-file', (_, name) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const resourcesDir = getResourcesDir()
     const filePath = path.join(resourcesDir, `${name}.md`)
@@ -1017,7 +1086,7 @@ ipcMain.handle('load-agent-file', (_, name) => {
 // 删除单个智能体文件
 ipcMain.handle('delete-agent-file', (_, name) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const agentsDir = getAgentsDir()
     const filePath = path.join(agentsDir, `${name}.md`)
@@ -1101,7 +1170,7 @@ ipcMain.handle('load-knowledge-file', (_, name) => {
 // 删除单个知识库文件（支持子目录路径）
 ipcMain.handle('delete-knowledge-file', (_, name) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const knowledgesDir = getKnowledgesDir()
     const filePath = path.join(knowledgesDir, `${name}.md`)
@@ -1172,10 +1241,7 @@ ipcMain.handle('list-knowledge-folders', () => {
 // 打开文件夹选择对话框
 ipcMain.handle('open-folder-dialog', async () => {
   try {
-    const result = await dialog.showOpenDialog(mainWindow, {
-      properties: ['openDirectory', 'createDirectory'],
-      title: '选择项目文件夹',
-    })
+    const result = await dialog.showOpenDialog(mainWindow, dialogOptions.buildOpenFolderDialogOptions(mainLanguage()))
 
     if (result.canceled || result.filePaths.length === 0) {
       return { success: true, path: null }
@@ -1191,14 +1257,10 @@ ipcMain.handle('open-folder-dialog', async () => {
 // 选择工作流导出包的保存路径（仅弹对话框，不写文件；打包由渲染进程直连 dist 模块完成）
 ipcMain.handle('pick-workflow-package-export-path', async (_, defaultFileName) => {
   try {
-    const fileName = typeof defaultFileName === 'string' && defaultFileName.trim()
-      ? defaultFileName.trim()
-      : 'workflow.zip'
-    const result = await dialog.showSaveDialog(mainWindow, {
-      title: '导出工作流',
-      defaultPath: path.join(app.getPath('downloads'), fileName),
-      filters: [{ name: 'Ocean 工作流包', extensions: ['zip'] }],
-    })
+    const result = await dialog.showSaveDialog(mainWindow, dialogOptions.buildExportWorkflowDialogOptions(mainLanguage(), {
+      defaultFileName,
+      downloadsDir: app.getPath('downloads'),
+    }))
     if (result.canceled || !result.filePath) return { success: true, path: null }
     return { success: true, path: result.filePath }
   } catch (error) {
@@ -1210,11 +1272,7 @@ ipcMain.handle('pick-workflow-package-export-path', async (_, defaultFileName) =
 // 选择要导入的工作流包文件
 ipcMain.handle('pick-workflow-package-import-path', async () => {
   try {
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: '导入工作流',
-      properties: ['openFile'],
-      filters: [{ name: 'Ocean 工作流包', extensions: ['zip'] }],
-    })
+    const result = await dialog.showOpenDialog(mainWindow, dialogOptions.buildImportWorkflowDialogOptions(mainLanguage()))
     if (result.canceled || result.filePaths.length === 0) return { success: true, path: null }
     return { success: true, path: result.filePaths[0] }
   } catch (error) {
@@ -1235,6 +1293,8 @@ ipcMain.handle('load-app-config', () => {
           recentProjects: [],
           lastProjectPath: null,
           maxRecentProjects: 10,
+          sidebarNavOrder: ['agents', 'knowledges', 'workflows', 'nodes', 'resources'],
+          assetRoot: 'claude',
         }
       }
     }
@@ -1250,6 +1310,8 @@ ipcMain.handle('load-app-config', () => {
         recentProjects: [],
         lastProjectPath: null,
         maxRecentProjects: 10,
+        sidebarNavOrder: ['agents', 'knowledges', 'workflows', 'nodes', 'resources'],
+        assetRoot: 'claude',
       }
     }
   }
@@ -1260,6 +1322,8 @@ ipcMain.handle('save-app-config', (_, config) => {
   try {
     const configPath = getAppConfigPath()
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8')
+    // AppConfig 也可能更新 lastLanguage（无项目冷启动回落）：写入后让语言缓存失效。
+    invalidateMainLanguageCache()
     return { success: true }
   } catch (error) {
     console.error('保存应用配置失败:', error)
@@ -1270,17 +1334,15 @@ ipcMain.handle('save-app-config', (_, config) => {
 // ===== 通用设置（项目级，存储在 <项目>/.ocean/setting/general.json）=====
 
 // 加载通用设置（文件不存在时返回空对象，不创建文件）
-ipcMain.handle('load-general-settings', () => {
+// 可选 projectPath 参数用于启动阶段：此时 currentProjectPath 还没被 set-project-path 设置，
+// 但 main.tsx 已经知道 lastProjectPath，需要先读该项目语言再初始化 i18n。
+ipcMain.handle('load-general-settings', (_, projectPath) => {
   try {
-    if (!currentProjectPath) {
-      return { success: false, error: '未设置项目路径', settings: null }
+    const settingsRoot = typeof projectPath === 'string' && projectPath ? projectPath : currentProjectPath
+    if (!settingsRoot) {
+      return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()), settings: null }
     }
-    const filePath = path.join(currentProjectPath, '.ocean', 'setting', 'general.json')
-    if (!fs.existsSync(filePath)) {
-      return { success: true, settings: {} }
-    }
-    const settings = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-    return { success: true, settings }
+    return { success: true, settings: generalSettings.readGeneralSettings(settingsRoot) }
   } catch (error) {
     console.error('加载通用设置失败:', error)
     return { success: false, error: String(error), settings: null }
@@ -1288,17 +1350,16 @@ ipcMain.handle('load-general-settings', () => {
 })
 
 // 保存通用设置（目录/文件不存在则创建）
-ipcMain.handle('save-general-settings', (_, settings) => {
+// 写入前先读现有文件并深合并，保证只改 language 时 webServerEnabled、reference 和未知键不丢。
+ipcMain.handle('save-general-settings', (_, settings, projectPath) => {
   try {
-    if (!currentProjectPath) {
-      return { success: false, error: '未设置项目路径' }
+    const settingsRoot = typeof projectPath === 'string' && projectPath ? projectPath : currentProjectPath
+    if (!settingsRoot) {
+      return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()) }
     }
-    const settingDir = path.join(currentProjectPath, '.ocean', 'setting')
-    if (!fs.existsSync(settingDir)) {
-      fs.mkdirSync(settingDir, { recursive: true })
-    }
-    const filePath = path.join(settingDir, 'general.json')
-    fs.writeFileSync(filePath, JSON.stringify(settings, null, 2), 'utf-8')
+    generalSettings.updateGeneralSettings(settingsRoot, settings)
+    // 语言变更：写盘后让语言缓存失效，立即按新的 general.json 生效
+    invalidateMainLanguageCache()
     return { success: true }
   } catch (error) {
     console.error('保存通用设置失败:', error)
@@ -1335,7 +1396,11 @@ ipcMain.handle('init-project-dir', (_, projectPath) => {
 // 设置项目路径（用于切换项目）
 ipcMain.handle('set-project-path', (_, projectPath) => {
   try {
+    if (projectPath !== null && (typeof projectPath !== 'string' || !projectPath)) {
+      return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()) }
+    }
     setProjectPath(projectPath)
+    if (!projectPath) return { success: true }
     return {
       success: true,
       projectId: generateProjectId(projectPath),
@@ -1353,7 +1418,7 @@ ipcMain.handle('load-knowledge-graph-config', () => {
     if (!currentProjectPath) {
       return {
         success: false,
-        error: '未设置项目路径',
+        error: i18n.tMain('prompts.noProjectPath', mainLanguage()),
         config: null
       }
     }
@@ -1379,7 +1444,7 @@ ipcMain.handle('load-knowledge-graph-config', () => {
 ipcMain.handle('save-knowledge-graph-config', (_, config) => {
   try {
     if (!currentProjectPath) {
-      return { success: false, error: '未设置项目路径' }
+      return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()) }
     }
 
     // 确保 .ocean 目录存在
@@ -1394,6 +1459,57 @@ ipcMain.handle('save-knowledge-graph-config', (_, config) => {
     return { success: true }
   } catch (error) {
     console.error('保存知识图谱配置失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 加载资产图谱配置
+ipcMain.handle('load-asset-graph-config', () => {
+  try {
+    if (!currentProjectPath) {
+      return {
+        success: false,
+        error: '未设置项目路径',
+        config: null
+      }
+    }
+
+    const configPath = path.join(currentProjectPath, '.ocean', 'asset-graph-config.json')
+
+    if (!fs.existsSync(configPath)) {
+      // 返回 null 表示使用默认配置
+      return { success: true, config: null }
+    }
+
+    const content = fs.readFileSync(configPath, 'utf-8')
+    const config = JSON.parse(content)
+
+    return { success: true, config }
+  } catch (error) {
+    console.error('加载资产图谱配置失败:', error)
+    return { success: false, error: String(error), config: null }
+  }
+})
+
+// 保存资产图谱配置
+ipcMain.handle('save-asset-graph-config', (_, config) => {
+  try {
+    if (!currentProjectPath) {
+      return { success: false, error: '未设置项目路径' }
+    }
+
+    // 确保 .ocean 目录存在
+    const oceanDir = path.join(currentProjectPath, '.ocean')
+    if (!fs.existsSync(oceanDir)) {
+      fs.mkdirSync(oceanDir, { recursive: true })
+    }
+
+    const configPath = path.join(oceanDir, 'asset-graph-config.json')
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8')
+
+    return { success: true }
+  } catch (error) {
+    console.error('保存资产图谱配置失败:', error)
     return { success: false, error: String(error) }
   }
 })
@@ -1424,10 +1540,10 @@ ipcMain.handle('load-asset-root', () => {
 ipcMain.handle('save-asset-root', (_, assetRoot) => {
   try {
     if (!currentProjectPath) {
-      return { success: false, error: '未设置项目路径' }
+      return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()) }
     }
     if (!ASSET_ROOT_VALUES.has(assetRoot)) {
-      return { success: false, error: `无效的资产来源: ${assetRoot}` }
+      return { success: false, error: i18n.tMain('prompts.invalidAssetSource', mainLanguage(), { value: assetRoot }) }
     }
     const oceanDir = path.join(currentProjectPath, '.ocean')
     if (!fs.existsSync(oceanDir)) {
@@ -1530,7 +1646,7 @@ ipcMain.handle('test-executable-path', async (_, filePath) => {
     if (!exists) {
       return {
         success: false,
-        error: '文件不存在',
+        error: i18n.tMain('prompts.fileNotFound', mainLanguage()),
       }
     }
 
@@ -1553,14 +1669,31 @@ ipcMain.handle('test-executable-path', async (_, filePath) => {
 })
 
 /**
+ * E2E / CI 专用封闭开关（仅开发态生效，打包后永不可用）：
+ * 把「app 内置 CLI」指向一个确定不存在的路径，并关闭登录 shell / PATH 探测，
+ * 从而无论宿主是否装过 ocean CLI、是否已 build:cli，都能稳定复现
+ * 「CLI 缺失 → 安装失败」这条错误文案路径，避免 E2E 依赖真实环境（测试不封闭）。
+ */
+const TEST_CLI_SANDBOX = !app.isPackaged && process.env.OCEAN_TEST_CLI_SANDBOX === '1'
+// 用稳定、显眼的假路径（macOS/Linux 固定 /tmp；Windows 退回系统临时目录），
+// 让错误文案/截图里的路径跨机器可复现，且一眼能看出是测试注入。
+const TEST_CLI_MISSING_DIR = process.platform === 'win32'
+  ? path.join(os.tmpdir(), 'ocean-e2e-no-cli')
+  : '/tmp/ocean-e2e-no-cli'
+const TEST_CLI_MISSING_BINARY = TEST_CLI_SANDBOX ? path.join(TEST_CLI_MISSING_DIR, 'ocean') : null
+const cliSandboxOptions = () => (TEST_CLI_SANDBOX ? { usePathLookup: false, candidatePaths: [] } : {})
+
+/**
  * Ocean CLI 二进制路径。
  * 打包后：Contents/Resources/cli/ocean（extraResources 只放这一枚二进制）；
  * 开发环境：build:cli 产出的 electron/dist/cli/ocean。
  */
-const getAppCliBinaryPath = () =>
-  app.isPackaged
+const getAppCliBinaryPath = () => {
+  if (TEST_CLI_MISSING_BINARY) return TEST_CLI_MISSING_BINARY
+  return app.isPackaged
     ? path.join(process.resourcesPath, 'cli', 'ocean')
     : path.join(__dirname, 'dist', 'cli', 'ocean')
+}
 
 /**
  * 检查 ocean CLI 是否已安装且可用（--version --json 契约，2 秒超时）
@@ -1572,6 +1705,8 @@ ipcMain.handle('check-cli-installed', async () => {
     // 传入本 app 的 CLI 产物：用于把「与我们已知产物同源」的同名文件判成 Ocean 所有，
     // 同时让别人的同名可执行文件不再被当成我们的 CLI。
     binaryPath: getAppCliBinaryPath(),
+    lang: mainLanguage(),
+    ...cliSandboxOptions(),
   })
 })
 
@@ -1584,6 +1719,8 @@ ipcMain.handle('install-cli', async () => {
     homeDir: os.homedir(),
     binaryPath: getAppCliBinaryPath(),
     currentProjectPath,
+    lang: mainLanguage(),
+    ...cliSandboxOptions(),
   })
 })
 
@@ -1767,7 +1904,7 @@ const getAgenticConfigPath = () => {
   try {
     const projectRoot = getProjectRoot()
     if (!projectRoot) {
-      throw new Error('项目路径未设置')
+      throw new Error(i18n.tMain('prompts.projectPathNotSet', mainLanguage()))
     }
     const oceanDir = path.join(projectRoot, '.ocean')
     if (!fs.existsSync(oceanDir)) {
@@ -1824,7 +1961,7 @@ const getLlmReviewConfigPath = () => {
   try {
     const projectRoot = getProjectRoot()
     if (!projectRoot) {
-      throw new Error('项目路径未设置')
+      throw new Error(i18n.tMain('prompts.projectPathNotSet', mainLanguage()))
     }
     const oceanDir = path.join(projectRoot, '.ocean')
     if (!fs.existsSync(oceanDir)) {
@@ -1902,7 +2039,7 @@ ipcMain.handle('execute-agentic-tool', async (_, params) => {
   const cwd = args.cwd || getProjectRoot()
 
   if (!cwd) {
-    return { success: false, error: '项目路径未设置' }
+    return { success: false, error: i18n.tMain('prompts.projectPathNotSet', mainLanguage()) }
   }
 
   try {
@@ -1928,7 +2065,7 @@ ipcMain.handle('execute-agentic-tool', async (_, params) => {
           tool = tools.createBashTool(cwd)
           break
         default:
-          return { success: false, error: `未知的工具类型: ${type}` }
+          return { success: false, error: i18n.tMain('prompts.unknownToolType', mainLanguage(), { type }) }
       }
 
       if (tool) {
@@ -1937,7 +2074,7 @@ ipcMain.handle('execute-agentic-tool', async (_, params) => {
     }
 
     if (!tool) {
-      return { success: false, error: `无法创建工具: ${type}` }
+      return { success: false, error: i18n.tMain('prompts.cannotCreateTool', mainLanguage(), { type }) }
     }
 
     // 构建工具参数
@@ -2019,8 +2156,18 @@ let agentLoopAbortController = null
  */
 const sendAgentLoopEvent = (event) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
+    // 推送通道（webContents.send / 网页端 SSE）不经过 ipcMain.handle 包装，
+    // 这里在发送端过一遍同一字典，避免 en 项目里 error/result 仍中文。
+    let localized = event
+    if (errorI18n && typeof errorI18n.localizePushEvent === 'function') {
+      try {
+        localized = errorI18n.localizePushEvent(event, mainLanguage())
+      } catch {
+        localized = event
+      }
+    }
     mainWindow.webContents.send('agent-loop-event', {
-      ...event,
+      ...localized,
       timestamp: new Date().toISOString()
     })
   }
@@ -2523,9 +2670,9 @@ ipcMain.handle('abort-agent-loop', async () => {
   if (agentLoopAbortController) {
     agentLoopAbortController.abort()
     console.log('[Agent Loop] 用户中止执行')
-    return { success: true, message: '已发送中止信号' }
+    return { success: true, message: i18n.tMain('prompts.abortSignalSent', mainLanguage()) }
   }
-  return { success: false, message: '没有正在执行的 Agent Loop' }
+  return { success: false, message: i18n.tMain('prompts.noActiveAgentLoop', mainLanguage()) }
 })
 
 // ===== 技能模板文件相关 IPC =====
@@ -2661,7 +2808,7 @@ ipcMain.handle('create-skill-directory', (_, name, input) => {
     const skillDir = path.join(skillsDir, name)
 
     if (fs.existsSync(skillDir)) {
-      return { success: false, error: '技能目录已存在' }
+      return { success: false, error: i18n.tMain('prompts.skillDirExists', mainLanguage()) }
     }
 
     const data = input || {}
@@ -2750,7 +2897,7 @@ ipcMain.handle('load-skill-file', (_, name) => {
 // 删除技能目录
 ipcMain.handle('delete-skill-directory', (_, name) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const skillsDir = getSkillsDir()
     const skillDir = path.join(skillsDir, name)
@@ -2812,7 +2959,7 @@ ipcMain.handle('load-skill-resource', (_, skillName, resourceType, fileName) => 
 // 删除技能资源文件
 ipcMain.handle('delete-skill-resource', (_, skillName, resourceType, fileName) => {
   try {
-    const blocked = structuralBlock('删除')
+    const blocked = structuralBlock('delete')
     if (blocked) return { success: false, error: blocked }
     const skillsDir = getSkillsDir()
     const filePath = path.join(skillsDir, skillName, resourceType, fileName)
@@ -3118,13 +3265,13 @@ ipcMain.handle('reference-graph', (_, options) => {
 
     const rawCenter = request.center
     if (!rawCenter || typeof rawCenter !== 'object') {
-      return { success: false, error: 'center 必须是 { kind, name } 对象' }
+      return { success: false, error: i18n.tMain('prompts.centerMustBeObject', mainLanguage()) }
     }
     const selector = parseReferenceSelector(rawCenter.kind, rawCenter.name)
     if (selector.error) return { success: false, error: selector.error }
 
     if (request.depth !== undefined && (!Number.isInteger(request.depth) || request.depth <= 0)) {
-      return { success: false, error: 'depth 必须是正整数' }
+      return { success: false, error: i18n.tMain('prompts.depthMustBePositiveInteger', mainLanguage()) }
     }
     const depth = request.depth === undefined
       ? graphCore.readReferenceGraphDepth(root)

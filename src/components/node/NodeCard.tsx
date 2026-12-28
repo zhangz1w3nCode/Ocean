@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Layers, History, Edit3, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { NodeDefinition } from '../../types'
@@ -12,6 +13,7 @@ interface NodeCardProps {
 }
 
 export const NodeCard: FC<NodeCardProps> = ({ node, onClick, onEdit, onHistory, onDelete }) => {
+  const { t } = useTranslation('nodes')
   // 提取内容的前 100 个字符作为预览
   const contentPreview = node.content?.replace(/[#*`]/g, '').slice(0, 100) || ''
 
@@ -54,7 +56,7 @@ export const NodeCard: FC<NodeCardProps> = ({ node, onClick, onEdit, onHistory, 
                   e.stopPropagation()
                   onHistory()
                 }}
-                title="历史版本"
+                title={t('card.history')}
                 className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <History size={14} />
@@ -77,7 +79,7 @@ export const NodeCard: FC<NodeCardProps> = ({ node, onClick, onEdit, onHistory, 
       {/* 内容预览区 - 浅灰色背景 */}
       <div className="flex-1 mx-4 mb-4 mt-0 p-4 rounded-lg bg-gray-50">
         <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">
-          {contentPreview || node.description || '暂无内容'}
+          {contentPreview || node.description || t('card.noContent')}
         </p>
       </div>
     </Card>

@@ -1,9 +1,11 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Bot, Edit3, FileText } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { AgentFile } from '../../types'
 import { assetRootToSide, isPiLikeSide } from '../../utils/subAgentView'
+import { getDateLocale } from '../../utils/format'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface AgentDetailModalProps {
@@ -14,13 +16,13 @@ interface AgentDetailModalProps {
 }
 
 // 颜色配置
-const colorConfig: Record<string, { label: string; color: string; bgColor: string }> = {
-  blue: { label: '蓝色', color: '#007AFF', bgColor: '#E3F2FD' },
-  green: { label: '绿色', color: '#34C759', bgColor: '#E8F5E9' },
-  purple: { label: '紫色', color: '#5856D6', bgColor: '#EDE7F6' },
-  yellow: { label: '黄色', color: '#FF9500', bgColor: '#FFF3E0' },
-  red: { label: '红色', color: '#FF3B30', bgColor: '#FFEBEE' },
-  orange: { label: '橙色', color: '#FF9500', bgColor: '#FFF3E0' },
+const colorConfig: Record<string, { color: string; bgColor: string }> = {
+  blue: { color: '#007AFF', bgColor: '#E3F2FD' },
+  green: { color: '#34C759', bgColor: '#E8F5E9' },
+  purple: { color: '#5856D6', bgColor: '#EDE7F6' },
+  yellow: { color: '#FF9500', bgColor: '#FFF3E0' },
+  red: { color: '#FF3B30', bgColor: '#FFEBEE' },
+  orange: { color: '#FF9500', bgColor: '#FFF3E0' },
 }
 
 // model 配置
@@ -36,6 +38,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
   onEdit,
   agent,
 }) => {
+  const { t } = useTranslation('agents')
   const side = assetRootToSide(useSettingsStore((state) => state.assetRoot))
   if (!agent) return null
 
@@ -43,7 +46,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
   // model 为空就不显示假默认值：以前 claude 侧会给个 haiku 徽章、pi 侧直接渲染空标签。
   const modelLabel = (agent.model || '').trim()
   const modelCfg = !modelLabel
-    ? { label: '未指定模型', color: '#9CA3AF', bgColor: '#F3F4F6' }
+    ? { label: t('detail.unspecifiedModel'), color: '#9CA3AF', bgColor: '#F3F4F6' }
     : isPiLikeSide(side)
       ? { label: modelLabel, color: '#6B7280', bgColor: '#F3F4F6' }
       // claude 侧只认识 haiku/sonnet/opus；pi/codex 侧直接展示原始模型名
@@ -52,7 +55,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
   // 格式化日期
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -76,7 +79,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
             onClick={onClose}
             className="text-gray-500"
           >
-            关闭
+            {t('detail.close')}
           </Button>
           <Button
             variant="outline"
@@ -85,7 +88,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
           >
             <Edit3 size={16} className="mr-1.5" />
-            编辑
+            {t('detail.edit')}
           </Button>
         </div>
       }
@@ -141,7 +144,7 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <FileText size={16} className="text-macos-text-secondary" />
-              智能体描述
+              {t('detail.description')}
             </label>
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-sm text-macos-text-secondary">{agent.description}</p>
@@ -154,13 +157,13 @@ export const AgentDetailModal: FC<AgentDetailModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <Bot size={16} className="text-macos-text-secondary" />
-            角色指令内容
+            {t('detail.content')}
           </label>
           <div className="bg-gray-50 rounded-lg p-4">
             {agent.content ? (
               <MarkdownRenderer content={agent.content} />
             ) : (
-              <p className="text-sm text-macos-text-tertiary">暂无内容</p>
+              <p className="text-sm text-macos-text-tertiary">{t('detail.noContent')}</p>
             )}
           </div>
         </div>

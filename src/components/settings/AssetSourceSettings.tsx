@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Check } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useToastStore } from '../../stores/toastStore'
@@ -67,6 +68,7 @@ const sourceOptions: SourceOption[] = [
 ]
 
 export const AssetSourceSettings: FC = () => {
+  const { t } = useTranslation('settings')
   const { assetRoot, setAssetRoot } = useSettingsStore()
   const { addToast } = useToastStore()
 
@@ -88,7 +90,7 @@ export const AssetSourceSettings: FC = () => {
                 key={option.id}
                 onClick={() => {
                   setAssetRoot(option.id)
-                  addToast('切换成功', 'success')
+                  addToast(t('asset.switchSuccess'), 'success')
                 }}
                 className={getCardClass(isActive)}
               >

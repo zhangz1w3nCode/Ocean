@@ -1,0 +1,152 @@
+{
+  "nav": {
+    "library": "Knowledge",
+    "graph": "Knowledge Graph",
+    "catalog": "Catalog"
+  },
+  "page": {
+    "create": "New Knowledge",
+    "globalIndex": "Global Index",
+    "globalIndexSummary": "Knowledge library global index",
+    "deleteTitle": "Delete Knowledge",
+    "deleteMessage": "Delete this knowledge? This cannot be undone.",
+    "deleteSuccess": "Knowledge deleted",
+    "deleteFailed": "Failed to delete knowledge. Please try again.",
+    "saveSuccess": "Saved",
+    "saveFailed": "Failed to save. Please try again.",
+    "refreshSuccess": "Refreshed",
+    "managedDeleteBlocked": "Deleting is unavailable while Review management is enabled"
+  },
+  "catalog": {
+    "save": "Save",
+    "saved": "Saved",
+    "saveFailed": "Failed to save. Please try again.",
+    "edit": "Edit",
+    "liveEdit": "Live edit",
+    "preview": "Preview",
+    "collapseRelated": "Hide related",
+    "expandRelated": "Show related",
+    "related": "Related",
+    "dragResize": "Drag to resize"
+  },
+  "card": {
+    "history": "Version history",
+    "noContent": "No content"
+  },
+  "detail": {
+    "close": "Close",
+    "edit": "Edit",
+    "updatedAt": "Updated {{date}}",
+    "summary": "Summary",
+    "tags": "Tags",
+    "content": "Knowledge content",
+    "emptyContent": "No knowledge content"
+  },
+  "categorySelect": {
+    "title": "Select Category",
+    "cancel": "Cancel",
+    "newSubcategory": "New subcategory",
+    "newCategoryName": "New category name",
+    "root": "Root"
+  },
+  "graph": {
+    "title": "Knowledge Graph",
+    "stats": "{{nodes}} items, {{links}} links",
+    "settingsTitle": "Graph settings",
+    "settingsButton": "Settings",
+    "emptyTitle": "No knowledge yet",
+    "emptyHint": "Create knowledge to see the graph",
+    "nodeSize": "Node size",
+    "linkLength": "Link length",
+    "linkWidth": "Link width",
+    "labelSize": "Label size",
+    "relationLabelSize": "Relation label size",
+    "showRelationLabel": "Show relation labels",
+    "centerForce": "Center force",
+    "linkStrength": "Link strength",
+    "chargeStrength": "Node repulsion",
+    "reset": "Reset to default"
+  },
+  "graphView": {
+    "updateSuccess": "Knowledge updated",
+    "updateFailed": "Failed to update knowledge. Please try again."
+  },
+  "globalIndex": {
+    "close": "Close",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing...",
+    "save": "Save",
+    "title": "Global Index",
+    "description": "Knowledge library global index",
+    "empty": "No documents in this knowledge library"
+  },
+  "modal": {
+    "userRequirement": "User request",
+    "createMode": {
+      "manual": "Manual",
+      "agentic": "With Agentic"
+    },
+    "createPrompt": "Describe the knowledge you want to create",
+    "agenticPlaceholder": "e.g. Create a coding-standards knowledge doc covering naming, code style and comment conventions...\n\nAgentic mode will:\n1. First look at existing knowledge docs under .ocean/knowledges/\n2. Follow the format and style of existing docs\n3. Create a new knowledge doc based on your description",
+    "back": "Back",
+    "abortGenerate": "Stop generating",
+    "startGenerate": "Generate",
+    "name": "Knowledge name *",
+    "namePlaceholder": "e.g. Business Knowledge",
+    "nameLocked": "The global index file name is fixed as INDEX",
+    "nameImmutable": "The knowledge name can't be changed while editing",
+    "summary": "Summary",
+    "summaryPlaceholder": "Briefly summarize this knowledge...",
+    "category": "Category",
+    "categoryHint": "Click to choose a category (leave empty for the root)",
+    "categoryPathHint": "The category path maps to a subdirectory; multi-level categories are supported",
+    "tags": "Tags",
+    "tagPlaceholder": "Enter a tag",
+    "addTag": "Add tag",
+    "tagsHint": "Tags are used to categorize and search knowledge docs",
+    "content": "Knowledge content *",
+    "edit": "Edit",
+    "preview": "Preview",
+    "contentPlaceholder": "Enter the knowledge content. Markdown is supported...\n\nExample:\n# Overview\n- This is business knowledge...\n\nTip: type @ and % to reference other assets",
+    "emptyContent": "No content yet. Switch to edit mode to add some.",
+    "titleEdit": "Edit Knowledge",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "exitConfirm": {
+      "title": "Discard changes?",
+      "message": "You have unsaved changes. Leave anyway?",
+      "confirm": "Discard",
+      "cancel": "Keep editing"
+    },
+    "backConfirm": {
+      "title": "Discard draft?",
+      "message": "You have unsaved content. Go back anyway?",
+      "confirm": "Go back",
+      "cancel": "Keep editing"
+    },
+    "toast": {
+      "created": "Created",
+      "agenticFailed": "Agentic run failed",
+      "tagExists": "Tag already exists",
+      "tagTooLong": "A tag can be at most 20 characters",
+      "descRequired": "Enter a knowledge description",
+      "agenticUnavailable": "Agentic is only available in the Electron app",
+      "agenticDisabled": "Enable Agentic mode in Settings first",
+      "projectRequired": "Select a project first",
+      "noUsableProvider": "No usable LLM provider found",
+      "abortSent": "Stop signal sent",
+      "nameRequired": "Enter a knowledge name",
+      "nameExists": "Knowledge with this name already exists",
+      "contentRequired": "Enter knowledge content",
+      "createSuccess": "Knowledge created",
+      "updateSuccess": "Knowledge updated",
+      "createFailed": "Failed to create knowledge. Please try again.",
+      "updateFailed": "Failed to update knowledge. Please try again."
+    }
+  },
+  "related": {
+    "notInGraph": "This file is not in the knowledge graph",
+    "reason": "(not approved or not part of the knowledge library)"
+  }
+}

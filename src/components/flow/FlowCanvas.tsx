@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import {
   ReactFlow,
@@ -58,14 +59,15 @@ const defaultEdgeOptions = {
 
 // 节点默认标签
 const nodeTypeLabels: Record<string, string> = {
-  start: '开始',
-  process: '处理数据',
-  decision: '判断条件',
-  business: '业务处理',
-  end: '结束',
+  start: 'canvas.nodeType.start',
+  process: 'canvas.nodeType.process',
+  decision: 'canvas.nodeType.decision',
+  business: 'canvas.nodeType.business',
+  end: 'canvas.nodeType.end',
 }
 
 export const FlowCanvas: FC = () => {
+  const { t } = useTranslation('flow')
   const {
     nodes: initialNodes,
     edges: initialEdges,
@@ -346,7 +348,7 @@ export const FlowCanvas: FC = () => {
   // 双击边编辑标签
   const onEdgeDoubleClick = useCallback(
     (_: React.MouseEvent, edge: Edge) => {
-      const newLabel = window.prompt('输入连线标签:', (edge.label as string) || '')
+      const newLabel = window.prompt(t('canvas.edgeLabelPrompt'), (edge.label as string) || '')
       if (newLabel !== null) {
         pushHistory()
         setEdges((edges) =>
@@ -422,7 +424,7 @@ export const FlowCanvas: FC = () => {
         id: `${type}-${Date.now()}`,
         type: type as ReactFlowNode['type'],
         position: flowPosition,
-        data: { label: nodeTypeLabels[type] || '新节点' },
+        data: { label: nodeTypeLabels[type] ? t(nodeTypeLabels[type]) : t('canvas.newLabel') },
       }
 
       addNode(newNode)

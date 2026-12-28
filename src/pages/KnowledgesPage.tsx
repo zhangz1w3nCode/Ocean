@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Plus, Search, BookOpen, FileSearch, FolderOpen } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { KnowledgeCard, KnowledgeModal, KnowledgeDetailModal, GlobalIndexModal } from '../components/knowledge'
@@ -14,6 +15,7 @@ import { filterKnowledgeFiles } from '../utils/knowledgeFilters'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
+  const { t } = useTranslation('knowledge')
   const { knowledgeFiles, isLoaded, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
@@ -160,7 +162,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   const handleDeleteClick = (knowledgeId: string) => {
     // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
     if (useReviewStore.getState().status.managed) {
-      addToast('审核托管中暂不支持删除', 'warning')
+      addToast(t('page.managedDeleteBlocked'), 'warning')
       return
     }
     setDeletingKnowledgeId(knowledgeId)
@@ -172,9 +174,9 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     if (deletingKnowledgeId) {
       const success = await deleteKnowledgeFile(deletingKnowledgeId)
       if (success) {
-        addToast('知识删除成功', 'success')
+        addToast(t('page.deleteSuccess'), 'success')
       } else {
-        addToast('知识删除失败，请重试', 'error')
+        addToast(t('page.deleteFailed'), 'error')
       }
     }
     setDeleteConfirmOpen(false)
@@ -203,7 +205,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         id: `knowledge-${Date.now()}`,
         name: 'INDEX',
         type: 'knowledge',
-        summary: '知识库全局索引',
+        summary: t('page.globalIndexSummary'),
         content: generatedIndexContent || '',
         tags: ['index'],
         createdAt: now,
@@ -214,10 +216,10 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     if (outcome.success) {
       setIsGlobalIndexOpen(false)
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast('保存成功', 'success')
+        addToast(t('page.saveSuccess'), 'success')
       }
     } else {
-      addToast(outcome.error || '保存失败，请重试', 'error')
+      addToast(outcome.error || t('page.saveFailed'), 'error')
     }
   }
 
@@ -227,11 +229,11 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     const latestFiles = useKnowledgeStore.getState().knowledgeFiles
     const nonIndexFiles = latestFiles.filter((k) => k.name.toLowerCase() !== 'index')
     if (nonIndexFiles.length === 0) {
-      addToast('刷新成功', 'success')
+      addToast(t('page.refreshSuccess'), 'success')
       return null
     }
     const freshContent = generateIndexContent(nonIndexFiles)
-    addToast('刷新成功', 'success')
+    addToast(t('page.refreshSuccess'), 'success')
     return freshContent
   }
 
@@ -247,7 +249,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
             className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
           >
             <FileSearch size={16} />
-            <span>全局索引</span>
+            <span>{t('page.globalIndex')}</span>
           </button>
         </div>
 
@@ -279,7 +281,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
             >
               <Plus size={16} className="flex-shrink-0" />
               <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-                新建知识
+                {t('page.create')}
               </span>
             </Button>
           </div>
@@ -338,10 +340,10 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message="确定要删除这个知识吗？此操作不可恢复。"
-        confirmText="删除"
-        cancelText="取消"
+        title={t('page.deleteTitle')}
+        message={t('page.deleteMessage')}
+        confirmText={t('common:confirm.delete')}
+        cancelText={t('common:confirm.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />

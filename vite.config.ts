@@ -79,6 +79,7 @@ export default defineConfig(({ command }) => {
     },
     test: {
       include: ['src/**/*.test.ts', 'electron/**/*.test.ts'],
+      setupFiles: ['./src/i18n/testSetup.ts'],
     },
   }
 })

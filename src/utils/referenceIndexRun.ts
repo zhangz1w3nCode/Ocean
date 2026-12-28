@@ -1,13 +1,12 @@
 // 引用索引的「一次运行」流程（不含 React）：调 reference-init IPC、把结果映射成卡片状态，
 // 并在成功后 read-merge-write 持久化 { lastRunAt, counts }。页面只负责 running/最终态渲染，
 // 流程本身可在单测里用假 API 覆盖成功 / 部分失败 / 入口失败 / 抛异常 / 保存失败。
-import type { ReferenceInitCounts, ReferenceInitResult } from '../types'
+import type { AppLanguage, ReferenceInitCounts, ReferenceInitResult } from '../types'
 import { mergeReferenceIndexSetting, type ReferenceIndexSetting } from './referenceIndex'
 import {
-  getReferenceIndexCopy,
+  referenceIndexError,
   referenceIndexErrorText,
   summarizeReferenceInitError,
-  type AppLanguage,
 } from './referenceIndexCopy'
 
 export const ZERO_REFERENCE_INIT_COUNTS: ReferenceInitCounts = {
@@ -74,7 +73,7 @@ export const executeReferenceInit = async (
   nowIso: string = new Date().toISOString(),
 ): Promise<ReferenceInitOutcome> => {
   if (!api?.referenceInit) {
-    return { ...failedOutcome(language, null), errorSummary: getReferenceIndexCopy(language).error.unavailable }
+    return { ...failedOutcome(language, null), errorSummary: referenceIndexError(language, 'unavailable') }
   }
 
   let result: ReferenceInitResult

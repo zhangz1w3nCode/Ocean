@@ -38,6 +38,20 @@ vi.mock('../stores/codebaseStore', () => ({
 import { useReferenceItems } from './useReferenceItems'
 
 describe('useReferenceItems path', () => {
+  it('引用选择器 7 个库名称渲染非空（模块加载期不固化 i18n 文案）', () => {
+    let items: ReferenceItem[] = []
+    const Probe = () => {
+      items = useReferenceItems()
+      return null
+    }
+
+    renderToStaticMarkup(React.createElement(Probe))
+
+    const libraryNames = items.filter((item) => item.isLibrary).map((item) => item.name)
+    expect(libraryNames).toEqual(['智能体库', '节点库', '工作流库', '资源文件库', '技能库', '知识库', '代码库'])
+    expect(libraryNames.every((name) => name.trim() !== '')).toBe(true)
+  })
+
   it('技能和工作流具体项带 kind 前缀，库条目保持目录形式', () => {
     let items: ReferenceItem[] = []
     const Probe = () => {

@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Plus, Search } from 'lucide-react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useToastStore } from '../stores/toastStore'
@@ -9,6 +10,7 @@ import { LLMProviderModal } from '../components/settings/LLMProviderModal'
 import type { LLMProvider } from '../types'
 
 export const LLMSettings: FC = () => {
+  const { t } = useTranslation('settings')
   const { llmProviders, addLLMProvider, updateLLMProvider, deleteLLMProvider, testLLMProvider } = useSettingsStore()
   const { addToast } = useToastStore()
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -37,7 +39,7 @@ export const LLMSettings: FC = () => {
   const handleConfirmDelete = () => {
     if (deletingProviderId) {
       deleteLLMProvider(deletingProviderId)
-      addToast('删除成功', 'success')
+      addToast(t('llm.deleteSuccess'), 'success')
     }
     setDeleteConfirmOpen(false)
     setDeletingProviderId(null)
@@ -51,15 +53,15 @@ export const LLMSettings: FC = () => {
   const handleTest = async (id: string) => {
     const success = await testLLMProvider(id)
     if (success) {
-      addToast('配置验证通过', 'success')
+      addToast(t('llm.testSuccess'), 'success')
     } else {
-      addToast('配置不完整，请检查 Base URL 和 API Key', 'warning')
+      addToast(t('llm.testFailed'), 'warning')
     }
   }
 
   const handleToggleEnabled = (id: string, enabled: boolean) => {
     updateLLMProvider(id, { isEnabled: enabled })
-    addToast(enabled ? '已启用' : '已禁用', 'success')
+    addToast(enabled ? t('llm.enabled') : t('llm.disabled'), 'success')
   }
 
   const handleSave = (providerData: Partial<LLMProvider>) => {
@@ -130,7 +132,7 @@ export const LLMSettings: FC = () => {
             className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg px-3 py-2 text-sm flex items-center gap-2"
           >
             <Plus size={16} />
-            添加提供商
+            {t('llm.addProvider')}
           </Button>
         </div>
       </div>
@@ -139,8 +141,8 @@ export const LLMSettings: FC = () => {
       <div className="flex-1 p-6 overflow-y-auto">
         {filteredProviders.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
-            <p className="text-base mb-2">暂无 LLM 提供商配置</p>
-            <p className="text-sm text-gray-400">点击右上角"添加提供商"按钮创建配置</p>
+            <p className="text-base mb-2">{t('llm.emptyTitle')}</p>
+            <p className="text-sm text-gray-400">{t('llm.emptyHint')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -169,10 +171,10 @@ export const LLMSettings: FC = () => {
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message="确定要删除这个 LLM 提供商吗？此操作不可恢复。"
-        confirmText="删除"
-        cancelText="取消"
+        title={t('llm.deleteTitle')}
+        message={t('llm.deleteMessage')}
+        confirmText={t('common:actions.delete')}
+        cancelText={t('common:actions.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />

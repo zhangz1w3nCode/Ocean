@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToastStore } from '../../stores/toastStore'
@@ -36,15 +37,8 @@ const toolIcons: Record<AgenticToolType, typeof FileText> = {
   'bash-execute': Terminal
 }
 
-// 工具标签映射
-const toolLabels: Record<AgenticToolType, string> = {
-  'file-read': '文件读取',
-  'file-write': '文件写入',
-  'file-edit': '文件编辑',
-  'bash-execute': '终端执行'
-}
-
 export const AgenticSettings: FC = () => {
+  const { t } = useTranslation('settings')
   const { agenticConfig, toggleAgenticEnabled, toggleAgenticTool, updateAgenticConfig, setCurrentCategory } = useSettingsStore()
   const { currentProject } = useProjectStore()
   const { addToast } = useToastStore()
@@ -74,13 +68,13 @@ export const AgenticSettings: FC = () => {
   } = useAgentLoop({
     onComplete: (result) => {
       if (result.success) {
-        addToast('Agent 执行完成', 'success')
+        addToast(t('agentic.runComplete'), 'success')
       } else {
-        addToast(result.error || 'Agent 执行失败', 'error')
+        addToast(result.error || t('agentic.runFailed'), 'error')
       }
     },
     onError: (error) => {
-      addToast(error.message || 'Agent 执行失败', 'error')
+      addToast(error.message || t('agentic.runFailed'), 'error')
     }
   })
 
@@ -130,13 +124,13 @@ export const AgenticSettings: FC = () => {
 
   const handleToggleEnabled = (enabled: boolean) => {
     toggleAgenticEnabled(enabled)
-    addToast(enabled ? 'Agentic 模式已启用' : 'Agentic 模式已禁用', 'success')
+    addToast(enabled ? t('agentic.enabled') : t('agentic.disabled'), 'success')
   }
 
   const handleToggleTool = (toolType: AgenticToolType, enabled: boolean) => {
     toggleAgenticTool(toolType, enabled)
-    const toolName = toolLabels[toolType]
-    addToast(`${toolName} ${enabled ? '已启用' : '已禁用'}`, 'success')
+    const toolName = t(`agentic.tools.${toolType}.label`)
+    addToast(t(enabled ? 'agentic.toolEnabled' : 'agentic.toolDisabled', { tool: toolName }), 'success')
   }
 
   const handleMaxIterationsChange = (value: number) => {
@@ -173,36 +167,36 @@ export const AgenticSettings: FC = () => {
       modelId: newModelId
     })
     setIsProviderDropdownOpen(false)
-    addToast('LLM 提供商已更新', 'success')
+    addToast(t('agentic.providerUpdated'), 'success')
   }
 
   // 处理模型选择变化
   const handleModelChange = (modelId: string) => {
     updateAgenticConfig({ modelId: modelId })
     setIsModelDropdownOpen(false)
-    addToast('模型已更新', 'success')
+    addToast(t('agentic.modelUpdated'), 'success')
   }
 
   // 执行 Agent Loop（使用新的 useAgentLoop hook）
   const handleRunAgentLoop = async () => {
     if (!selectedProvider || !selectedModel) {
-      addToast('请先选择 LLM 提供商和模型', 'warning')
+      addToast(t('agentic.needProvider'), 'warning')
       return
     }
 
     if (!agentTask.trim()) {
-      addToast('请输入要执行的任务', 'warning')
+      addToast(t('agentic.needTask'), 'warning')
       return
     }
 
     if (!currentProject?.path) {
-      addToast('请先选择一个项目', 'warning')
+      addToast(t('agentic.needProject'), 'warning')
       return
     }
 
     const enabledTools = agenticConfig.tools.filter(t => t.enabled)
     if (enabledTools.length === 0) {
-      addToast('请至少启用一个工具', 'warning')
+      addToast(t('agentic.needTool'), 'warning')
       return
     }
 
@@ -211,7 +205,7 @@ export const AgenticSettings: FC = () => {
     console.log('[Agent Loop UI] 任务:', agentTask)
     console.log('[Agent Loop UI] 提供商:', selectedProvider.name)
     console.log('[Agent Loop UI] 模型:', selectedModel)
-    console.log('[Agent Loop UI] 工具:', enabledTools.map(t => t.type).join(', '))
+    console.log('[Agent Loop UI] 工具:', enabledTools.map(tool => tool.type).join(', '))
     console.log('='.repeat(60))
 
     try {
@@ -233,7 +227,7 @@ export const AgenticSettings: FC = () => {
   const handleAbortAgentLoop = async () => {
     try {
       await abortAgentLoop()
-      addToast('已发送中止信号', 'warning')
+      addToast(t('agentic.abortSent'), 'warning')
     } catch (error) {
       console.error('中止 Agent Loop 失败:', error)
     }
@@ -248,7 +242,7 @@ export const AgenticSettings: FC = () => {
           <div className="flex items-center gap-2">
             <Sparkles size={18} className={agenticConfig.enabled ? 'text-macos-accent' : 'text-gray-400'} />
             <span className="text-sm font-medium text-gray-700">
-              {agenticConfig.enabled ? 'Agentic 模式已启用' : 'Agentic 模式已禁用'}
+              {agenticConfig.enabled ? t('agentic.enabled') : t('agentic.disabled')}
             </span>
           </div>
           <Switch
@@ -265,16 +259,16 @@ export const AgenticSettings: FC = () => {
           <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
             <AlertCircle size={20} className="text-macos-error mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm text-red-800 font-medium">未配置 LLM 提供商</p>
+              <p className="text-sm text-red-800 font-medium">{t('agentic.noProviderTitle')}</p>
               <p className="text-sm text-red-700 mt-1">
-                Agentic 模式需要 LLM 驱动才能工作。请先前往
+                {t('agentic.noProviderBefore')}
                 <button
                   onClick={() => setCurrentCategory('llm')}
                   className="mx-1 text-red-800 underline hover:text-red-900 font-medium"
                 >
-                  LLM 设置
+                  {t('agentic.noProviderLink')}
                 </button>
-                配置至少一个 LLM 提供商。
+                {t('agentic.noProviderAfter')}
               </p>
             </div>
           </div>
@@ -287,7 +281,7 @@ export const AgenticSettings: FC = () => {
             onClick={() => toggleSectionCollapse('llm')}
           >
             <Cpu size={18} className="text-macos-text-secondary" />
-            <h3 className="font-medium text-gray-900 flex-1">LLM 配置</h3>
+            <h3 className="font-medium text-gray-900 flex-1">{t('agentic.llmSection')}</h3>
             <ChevronDown
               size={18}
               className={`text-macos-text-tertiary transition-transform duration-200 ${!collapsedSections.has('llm') ? 'rotate-180' : ''}`}
@@ -306,22 +300,22 @@ export const AgenticSettings: FC = () => {
                     </div>
                     <div>
                       <p className="font-medium text-gray-900">
-                        {selectedProvider?.name || '未选择'}
+                        {selectedProvider?.name || t('agentic.notSelected')}
                       </p>
                       <p className="text-xs text-macos-text-secondary">
-                        {selectedModel || '未指定模型'}
+                        {selectedModel || t('agentic.noModel')}
                       </p>
                     </div>
                   </div>
                   <span className="text-xs px-2 py-1 bg-gray-200 text-gray-700 rounded-full font-medium">
-                    当前使用
+                    {t('agentic.currentInUse')}
                   </span>
                 </div>
 
                 {/* 第一步：选择提供商 */}
                 <div className="relative" ref={providerDropdownRef}>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    <span className="text-macos-accent mr-1">①</span>选择 LLM 提供商
+                    <span className="text-macos-accent mr-1">①</span>{t('agentic.selectProvider')}
                   </label>
                   <div
                     onClick={() => {
@@ -337,7 +331,7 @@ export const AgenticSettings: FC = () => {
                                  : 'border-gray-200 opacity-50 cursor-not-allowed'}`}
                   >
                     <span className="font-medium text-gray-900">
-                      {selectedProvider?.name || '选择提供商'}
+                      {selectedProvider?.name || t('agentic.selectProviderPlaceholder')}
                     </span>
                     <ChevronDown
                       size={18}
@@ -377,7 +371,7 @@ export const AgenticSettings: FC = () => {
                 {/* 第二步：选择模型 */}
                 <div className="relative" ref={modelDropdownRef}>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    <span className="text-macos-accent mr-1">②</span>选择模型
+                    <span className="text-macos-accent mr-1">②</span>{t('agentic.selectModel')}
                   </label>
                   <div
                     onClick={() => {
@@ -393,7 +387,7 @@ export const AgenticSettings: FC = () => {
                                  : 'border-gray-200 opacity-50 cursor-not-allowed'}`}
                   >
                     <span className="font-medium text-gray-900">
-                      {selectedModel || '选择模型'}
+                      {selectedModel || t('agentic.selectModelPlaceholder')}
                     </span>
                     <ChevronDown
                       size={18}
@@ -420,7 +414,7 @@ export const AgenticSettings: FC = () => {
                               }`} />
                               <span className="font-medium">{model}</span>
                               {model === selectedProvider.defaultModel && (
-                                <span className="text-xs text-gray-500">(默认)</span>
+                                <span className="text-xs text-gray-500">{t('agentic.defaultSuffix')}</span>
                               )}
                             </div>
                             {model === selectedModel && (
@@ -435,7 +429,7 @@ export const AgenticSettings: FC = () => {
               </div>
             ) : (
               <div className="text-center py-4 text-macos-text-secondary">
-                <p>未找到 LLM 提供商配置</p>
+                <p>{t('agentic.noProviderConfig')}</p>
               </div>
             )}
           </div>
@@ -449,7 +443,7 @@ export const AgenticSettings: FC = () => {
             onClick={() => toggleSectionCollapse('tools')}
           >
             <Settings2 size={18} className="text-macos-text-secondary" />
-            <h3 className="font-medium text-gray-900 flex-1">工具配置</h3>
+            <h3 className="font-medium text-gray-900 flex-1">{t('agentic.toolsSection')}</h3>
             <ChevronDown
               size={18}
               className={`text-macos-text-tertiary transition-transform duration-200 ${!collapsedSections.has('tools') ? 'rotate-180' : ''}`}
@@ -483,8 +477,8 @@ export const AgenticSettings: FC = () => {
                           } />
                         </div>
                         <div>
-                          <p className="font-medium text-gray-900">{toolLabels[tool.type]}</p>
-                          <p className="text-xs text-gray-500">{tool.description}</p>
+                          <p className="font-medium text-gray-900">{t(`agentic.tools.${tool.type}.label`)}</p>
+                          <p className="text-xs text-gray-500">{t(`agentic.tools.${tool.type}.description`)}</p>
                         </div>
                       </div>
                       <Switch
@@ -508,7 +502,7 @@ export const AgenticSettings: FC = () => {
             onClick={() => toggleSectionCollapse('params')}
           >
             <SlidersHorizontal size={18} className="text-macos-text-secondary" />
-            <h3 className="font-medium text-gray-900 flex-1">高级参数</h3>
+            <h3 className="font-medium text-gray-900 flex-1">{t('agentic.paramsSection')}</h3>
             <ChevronDown
               size={18}
               className={`text-macos-text-tertiary transition-transform duration-200 ${!collapsedSections.has('params') ? 'rotate-180' : ''}`}
@@ -520,7 +514,7 @@ export const AgenticSettings: FC = () => {
             {/* 最大迭代次数 */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="text-sm font-medium text-gray-700">最大迭代次数</label>
+                <label className="text-sm font-medium text-gray-700">{t('agentic.maxIterations')}</label>
                 <span className="text-sm text-gray-700 font-medium">{agenticConfig.maxIterations}</span>
               </div>
               <input
@@ -533,14 +527,14 @@ export const AgenticSettings: FC = () => {
                 className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-gray-600 disabled:opacity-50"
               />
               <p className="text-xs text-gray-500 mt-1">
-                AI Agent 单次任务的最大工具调用次数，防止无限循环
+                {t('agentic.maxIterationsHint')}
               </p>
             </div>
 
             {/* 超时时间 */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="text-sm font-medium text-gray-700">超时时间（秒）</label>
+                <label className="text-sm font-medium text-gray-700">{t('agentic.timeout')}</label>
                 <span className="text-sm text-gray-700 font-medium">{agenticConfig.timeout}s</span>
               </div>
               <input
@@ -554,7 +548,7 @@ export const AgenticSettings: FC = () => {
                 className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-gray-600 disabled:opacity-50"
               />
               <p className="text-xs text-gray-500 mt-1">
-                AI Agent 单次任务的最大执行时间
+                {t('agentic.timeoutHint')}
               </p>
             </div>
           </div>
@@ -568,7 +562,7 @@ export const AgenticSettings: FC = () => {
             onClick={() => toggleSectionCollapse('agentic-debug')}
           >
             <Zap size={18} className="text-macos-text-secondary" />
-            <h3 className="font-medium text-gray-900 flex-1">Agentic 调试</h3>
+            <h3 className="font-medium text-gray-900 flex-1">{t('agentic.debugSection')}</h3>
             <ChevronDown
               size={18}
               className={`text-macos-text-tertiary transition-transform duration-200 ${!collapsedSections.has('agentic-debug') ? 'rotate-180' : ''}`}
@@ -581,13 +575,13 @@ export const AgenticSettings: FC = () => {
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
-                  任务描述
+                  {t('agentic.taskLabel')}
                 </label>
                 <div className="relative">
                   <textarea
                     value={agentTask}
                     onChange={(e) => setAgentTask(e.target.value)}
-                    placeholder="例如：查看 src 目录下的所有 TypeScript 文件，找出包含 'export' 关键字的文件"
+                    placeholder={t('agentic.taskPlaceholder')}
                     disabled={!agenticConfig.enabled || isAgentRunning}
                     className={`w-full px-4 py-3 bg-white border rounded-lg text-sm resize-none
                                transition-all duration-200
@@ -599,7 +593,7 @@ export const AgenticSettings: FC = () => {
                   {!currentProject?.path && (
                     <p className="mt-2 text-xs text-amber-600 flex items-center gap-1">
                       <AlertCircle size={12} />
-                      请先选择一个项目
+                      {t('agentic.needProject')}
                     </p>
                   )}
                 </div>
@@ -618,7 +612,7 @@ export const AgenticSettings: FC = () => {
                                transition-all duration-200"
                   >
                     <Send size={16} />
-                    开始执行
+                    {t('agentic.run')}
                   </button>
                 ) : (
                   <button
@@ -629,7 +623,7 @@ export const AgenticSettings: FC = () => {
                                transition-all duration-200"
                   >
                     <Square size={16} />
-                    中止执行
+                    {t('agentic.abort')}
                   </button>
                 )}
 
@@ -643,7 +637,7 @@ export const AgenticSettings: FC = () => {
                              transition-all duration-200"
                 >
                   <RotateCcw size={16} />
-                  清除结果
+                  {t('agentic.clear')}
                 </button>
               </div>
 
@@ -662,12 +656,11 @@ export const AgenticSettings: FC = () => {
 
         {/* 使用说明 */}
         <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
-          <h4 className="text-sm font-medium text-blue-900 mb-2">关于 Agentic 模式</h4>
+          <h4 className="text-sm font-medium text-blue-900 mb-2">{t('agentic.aboutTitle')}</h4>
           <ul className="text-sm text-blue-800 space-y-1 list-disc list-inside">
-            <li>启用后，AI 可以使用工具与本地文件系统交互</li>
-            <li>能力模块等后续功能可以利用 Agentic 方式构建更智能的结果</li>
-            <li>AI 可以读取项目文件作为参考，生成更符合项目上下文的内容</li>
-            <li>所有文件操作都在用户授权的项目目录范围内进行</li>
+            {(t('agentic.about', { returnObjects: true }) as string[]).map((item) => (
+              <li key={item}>{item}</li>
+            ))}
           </ul>
         </div>
       </div>

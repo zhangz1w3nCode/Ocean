@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useRef, useCallback } from 'react'
 import { X, FileText, GitBranch, Plus, Trash2, Tag, AlignLeft, HelpCircle, GripVertical } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -8,6 +9,7 @@ import { MarkdownRenderer } from '../ui'
 import type { Branch } from '../../types'
 
 export const PropertiesPanel: FC = () => {
+  const { t } = useTranslation('flow')
   const [panelWidth, setPanelWidth] = useState(288) // 默认宽度 288px (w-72)
   const [isResizing, setIsResizing] = useState(false)
   const resizeRef = useRef<HTMLDivElement>(null)
@@ -82,11 +84,13 @@ export const PropertiesPanel: FC = () => {
       const otherBranch: Branch = {
         id: now + '-other',
         name: '其他',
-        description: '均不符合上述分类的进入本分支',
+        // 兜底分支说明会写进边标签与 WORKFLOW.md（mermaid 分支名），必须跟随界面语言。
+        description: t('properties.otherDesc'),
       }
       const newBranch: Branch = {
         id: now,
-        name: '分支1',
+        // 默认名跟随当前项目语言（zh「分支1」/ en「Branch 1」）；用户改名后按用户值保存。
+        name: t('properties.branch', { n: 1 }),
       }
       updateNode(selectedNode.id, {
         branches: [newBranch, otherBranch]
@@ -96,7 +100,7 @@ export const PropertiesPanel: FC = () => {
       const normalBranches = currentBranches.filter(b => b.name !== '其他')
       const newBranch: Branch = {
         id: now,
-        name: `分支${normalBranches.length + 1}`,
+        name: t('properties.branch', { n: normalBranches.length + 1 }),
       }
       // 将新分支插入到"其他"分支之前（如果有"其他"分支）
       const otherIndex = currentBranches.findIndex(b => b.name === '其他')
@@ -180,7 +184,7 @@ export const PropertiesPanel: FC = () => {
             onMouseDown={handleMouseDown}
             className={`absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize group z-10
               ${isResizing ? 'bg-gray-400' : 'hover:bg-gray-300 bg-transparent'}`}
-            title="拖拽调整宽度"
+            title={t('properties.dragResize')}
           >
             {/* 手柄指示器 - 始终显示 */}
             <div className={`absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 transition-opacity
@@ -220,7 +224,7 @@ export const PropertiesPanel: FC = () => {
                   <div className="w-5 h-5 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0">
                     <Tag size={11} className="text-blue-500" />
                   </div>
-                  名称
+                  {t('properties.name')}
                 </label>
                 {isBusinessNode ? (
                   <div className="w-full px-2.5 py-1.5 text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-700">
@@ -242,17 +246,17 @@ export const PropertiesPanel: FC = () => {
                   <div className="w-5 h-5 rounded-lg bg-purple-50 flex items-center justify-center flex-shrink-0">
                     <AlignLeft size={11} className="text-purple-500" />
                   </div>
-                  描述
+                  {t('properties.description')}
                 </label>
                 {isBusinessNode ? (
                   <div className="w-full px-2.5 py-1.5 text-sm bg-gray-50 border border-gray-200 rounded-lg text-gray-700 min-h-[60px]">
-                    {selectedNode.data.description || '暂无描述'}
+                    {selectedNode.data.description || t('properties.noDescription')}
                   </div>
                 ) : (
                   <textarea
                     value={selectedNode.data.description || ''}
                     onChange={(e) => handleUpdate('description', e.target.value)}
-                    placeholder="添加描述..."
+                    placeholder={t('properties.addDescription')}
                     rows={2}
                     className={inputClass}
                   />
@@ -264,12 +268,12 @@ export const PropertiesPanel: FC = () => {
                 <div className="pt-2 border-t border-gray-100">
                   <label className="text-xs font-medium text-gray-500 mb-1 flex items-center gap-1">
                     <FileText size={12} />
-                    节点内容
+                    {t('properties.nodeContent')}
                   </label>
                   <textarea
                     value={selectedNode.data.content || ''}
                     onChange={(e) => handleUpdate('content', e.target.value)}
-                    placeholder="描述这个处理节点需要做的事情..."
+                    placeholder={t('properties.processPlaceholder')}
                     rows={4}
                     className={inputClass}
                   />
@@ -281,12 +285,12 @@ export const PropertiesPanel: FC = () => {
                 <div className="pt-2 border-t border-gray-100">
                   <label className="text-xs font-medium text-gray-500 mb-1 flex items-center gap-1">
                     <FileText size={12} />
-                    节点内容
+                    {t('properties.nodeContent')}
                   </label>
                   <textarea
                     value={selectedNode.data.content || ''}
                     onChange={(e) => handleUpdate('content', e.target.value)}
-                    placeholder="描述这个局部节点需要做的事情..."
+                    placeholder={t('properties.localPlaceholder')}
                     rows={4}
                     className={inputClass}
                   />
@@ -302,12 +306,12 @@ export const PropertiesPanel: FC = () => {
                       <div className="w-5 h-5 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
                         <HelpCircle size={11} className="text-orange-500" />
                       </div>
-                      判断内容
+                      {t('properties.judgeContent')}
                     </label>
                     <textarea
                       value={selectedNode.data.condition || ''}
                       onChange={(e) => handleUpdate('condition', e.target.value)}
-                      placeholder="描述判断的主体和条件，如：检查用户是否已登录"
+                      placeholder={t('properties.judgePlaceholder')}
                       rows={2}
                       className={inputClass}
                     />
@@ -319,7 +323,7 @@ export const PropertiesPanel: FC = () => {
                       <div className="w-5 h-5 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0">
                         <GitBranch size={11} className="text-blue-500" />
                       </div>
-                      分支配置
+                      {t('properties.branchConfig')}
                     </label>
                     {/* 分支列表 */}
                     {(selectedNode.data.branches || []).map((branch, index) => {
@@ -334,7 +338,7 @@ export const PropertiesPanel: FC = () => {
                             </span>
                             {/* 分支名称标题 */}
                             <span className="text-xs font-medium text-gray-700">
-                              {isOtherBranch ? '其他' : branch.name || `分支${index + 1}`}
+                              {isOtherBranch ? t('properties.other') : branch.name || t('properties.branch', { n: index + 1 })}
                             </span>
                             <div className="flex-1" />
                             {!isOtherBranch && (
@@ -349,9 +353,9 @@ export const PropertiesPanel: FC = () => {
                           {/* "其他"分支的输入框显示固定文案，不可编辑 */}
                           <input
                             type="text"
-                            value={isOtherBranch ? '均不符合"上述分类"的进入本分支' : branch.name}
+                            value={isOtherBranch ? t('properties.otherDesc') : branch.name}
                             onChange={(e) => handleUpdateBranchName(branch.id, e.target.value)}
-                            placeholder="分支名称"
+                            placeholder={t('properties.branchName')}
                             disabled={isOtherBranch}
                             className={`${inputSmallClass} ${isOtherBranch ? 'opacity-50 cursor-not-allowed bg-gray-100' : ''}`}
                             readOnly={isOtherBranch}
@@ -363,7 +367,7 @@ export const PropertiesPanel: FC = () => {
                     {/* 空状态提示 */}
                     {(selectedNode.data.branches || []).length === 0 && (
                       <div className="text-xs text-gray-400 text-center py-2 bg-gray-50 rounded-lg">
-                        点击下方按钮添加分支
+                        {t('properties.addBranchHint')}
                       </div>
                     )}
 
@@ -373,7 +377,7 @@ export const PropertiesPanel: FC = () => {
                       className="w-full py-2.5 border-2 border-dashed border-gray-300 rounded-lg text-gray-500 text-sm font-medium hover:border-orange-400 hover:text-orange-500 transition-colors flex items-center justify-center gap-1.5"
                     >
                       <Plus size={14} />
-                      添加分支
+                      {t('properties.addBranch')}
                     </button>
                   </div>
                 </div>
@@ -384,7 +388,7 @@ export const PropertiesPanel: FC = () => {
                 <div className="pt-2 border-t border-gray-100">
                   <label className="text-xs font-medium text-gray-500 mb-2 flex items-center gap-1">
                     <FileText size={12} />
-                    内容
+                    {t('properties.content')}
                   </label>
                   <div className="bg-gray-50 rounded-lg p-3 overflow-y-auto">
                     <MarkdownRenderer content={nodeInfo.content} />
@@ -399,7 +403,7 @@ export const PropertiesPanel: FC = () => {
                     <div className="pt-2 border-t border-gray-100">
                       <label className="text-xs font-medium text-gray-500 mb-1 flex items-center gap-1">
                         <FileText size={12} />
-                        描述
+                        {t('properties.description')}
                       </label>
                       <div className="text-xs text-gray-600 bg-gray-50 rounded-lg p-2">
                         {nodeInfo.description}
@@ -410,7 +414,7 @@ export const PropertiesPanel: FC = () => {
                   {nodeInfo.content && (
                     <div>
                       <label className="text-xs font-medium text-gray-500 mb-1">
-                        内容
+                        {t('properties.content')}
                       </label>
                       <div className="text-xs text-gray-600 bg-blue-50 rounded-lg p-2 overflow-y-auto">
                         {nodeInfo.content}

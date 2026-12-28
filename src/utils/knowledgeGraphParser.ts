@@ -5,6 +5,7 @@
  * 1. [[xxx.md|关系]] - WikiLink 格式
  * 2. `xxx.md` - 反引号格式（@引用生成）
  */
+import i18n from '../i18n'
 
 /**
  * 匹配 [[xxx.md|关系]] 或 [[xxx.md]] 或 [[skill-name|关系]] 格式
@@ -110,7 +111,7 @@ export function parseKnowledgeLinks(content: string): KnowledgeLink[] {
   WIKI_LINK_REGEX.lastIndex = 0
   while ((match = WIKI_LINK_REGEX.exec(content)) !== null) {
     const rawPath = match[1].trim()
-    const relation = match[2]?.trim() || '关联'
+    const relation = match[2]?.trim() || i18n.t('reference:edge.related')
 
     // 清理路径中可能存在的反引号（混合格式如 [[`xxx.md`|关系]]）
     const cleanedPath = cleanBackticks(rawPath)
@@ -149,24 +150,24 @@ export function parseKnowledgeLinks(content: string): KnowledgeLink[] {
     if (!isDuplicate) {
       // 根据路径判断关系类型
       // 同时支持带点（.nodes/）与去点（nodes/）两种前缀写法
-      let relation = '引用'
+      let relation = i18n.t('reference:edge.reference')
       if (rawPath.includes('/agents/') || cleanedPath.startsWith('agents/')) {
-        relation = '引用智能体'
+        relation = i18n.t('reference:edge.agent')
       } else if (rawPath.includes('/nodes/') || rawPath.includes('.nodes/') || cleanedPath.startsWith('nodes/')) {
-        relation = '引用节点'
+        relation = i18n.t('reference:edge.node')
       } else if (rawPath.includes('/workflows/') || rawPath.includes('.workflows/') || cleanedPath.startsWith('workflows/')) {
-        relation = '引用工作流'
+        relation = i18n.t('reference:edge.workflow')
       } else if (rawPath.includes('/resources/') || rawPath.includes('.resources/') || cleanedPath.startsWith('resources/')) {
-        relation = '引用资源'
+        relation = i18n.t('reference:edge.resource')
       } else if (rawPath.includes('/abilities/') || cleanedPath.startsWith('abilities/')) {
-        relation = '引用能力'
+        relation = i18n.t('reference:edge.ability')
       } else if (rawPath.includes('/skills/') || cleanedPath.startsWith('skills/')) {
-        relation = '引用技能'
+        relation = i18n.t('reference:edge.skill')
       } else if (rawPath.includes('/knowledges/') || rawPath.includes('.knowledges/') || cleanedPath.startsWith('knowledges/')) {
-        relation = '引用知识'
+        relation = i18n.t('reference:edge.knowledge')
       } else if (!cleanedPath.includes('/') && !cleanedPath.match(/\.(?:md|mdx)$/)) {
         // 纯名称引用（无路径分隔符且无 .md 扩展名）视为技能引用
-        relation = '引用技能'
+        relation = i18n.t('reference:edge.skill')
       }
 
       links.push({

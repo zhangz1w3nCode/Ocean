@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { FlowCanvas } from './FlowCanvas'
@@ -22,6 +23,7 @@ export const FlowEditor: FC<FlowEditorProps> = ({
   onBack,
   onSave,
 }) => {
+  const { t } = useTranslation('flow')
   const { initNewWorkflow, reset, loadWorkflow, workflowId: currentId, canUndo, canRedo, undo, redo } = useFlowEditorStore()
   const { getWorkflowById } = useWorkflowStore()
 
@@ -31,7 +33,7 @@ export const FlowEditor: FC<FlowEditorProps> = ({
     if (workflowId !== currentId) {
       if (workflowId && workflowId.startsWith('wf-')) {
         // 新创建的工作流（id以 wf- 开头）
-        initNewWorkflow(workflowName || '未命名工作流', workflowId)
+        initNewWorkflow(workflowName || t('editor.unnamedWorkflow'), workflowId)
       } else if (workflowId) {
         // 已有工作流，尝试加载保存的数据
         const workflow = getWorkflowById(workflowId)
@@ -41,7 +43,7 @@ export const FlowEditor: FC<FlowEditorProps> = ({
         } else {
           // 没有保存的数据，初始化新的
           reset()
-          initNewWorkflow(workflowName || '未命名工作流', workflowId)
+          initNewWorkflow(workflowName || t('editor.unnamedWorkflow'), workflowId)
         }
       } else {
         // 没有 workflowId，使用默认数据

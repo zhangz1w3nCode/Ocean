@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Edit3, Trash2, Code } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { CodebaseInfo } from '../../types'
@@ -11,6 +12,7 @@ interface CodebaseCardProps {
 }
 
 export const CodebaseCard: FC<CodebaseCardProps> = ({ codebase, onClick, onEdit, onDelete }) => {
+  const { t } = useTranslation('codebases')
   const contentPreview = codebase.preview || ''
 
   return (
@@ -58,7 +60,7 @@ export const CodebaseCard: FC<CodebaseCardProps> = ({ codebase, onClick, onEdit,
       {/* 内容预览区 - 浅灰色背景（README 内容前 200 字符） */}
       <div className="flex-1 mx-4 mb-4 mt-0 p-4 rounded-lg bg-gray-50">
         <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">
-          {contentPreview || '暂无 README 内容'}
+          {contentPreview || t('card.noReadme')}
         </p>
       </div>
     </Card>

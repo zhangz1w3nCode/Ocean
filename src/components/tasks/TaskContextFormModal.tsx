@@ -1,9 +1,11 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, FileText, Edit3, Eye, FolderOpen } from 'lucide-react'
 import { Modal, Input, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
 import type { TaskContextFile } from '../../types'
+import { taskContextDisplayName } from '../../utils/taskContextName'
 
 interface TaskContextFormModalProps {
   isOpen: boolean
@@ -25,6 +27,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
   existingContextNames = [],
   onConfirm,
 }) => {
+  const { t } = useTranslation('tasks')
   const { addToast } = useToastStore()
   const isEdit = mode === 'edit'
   const [folder, setFolder] = useState('')
@@ -63,35 +66,35 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
 
     if (!isEdit && !folder.trim()) {
       setInvalidFields(new Set(['folder']))
-      addToast('请输入上下文文件夹', 'warning')
+      addToast(t('contextForm.toast.folderRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (folder.trim() && (folder.includes('/') || folder.includes('\\') || folder.includes('..') || folder.trim() === '.' || folder.trim().startsWith('.'))) {
       setInvalidFields(new Set(['folder']))
-      addToast('上下文文件夹不能包含 / \\ .. 等非法字符', 'warning')
+      addToast(t('contextForm.toast.folderInvalid'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (!contextName.trim()) {
       setInvalidFields(new Set(['contextName']))
-      addToast('请输入上下文主题', 'warning')
+      addToast(t('contextForm.toast.topicRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (contextName.includes('/') || contextName.includes('\\') || contextName.includes('..')) {
       setInvalidFields(new Set(['contextName']))
-      addToast('上下文主题不能包含 / \\ .. 等非法字符', 'warning')
+      addToast(t('contextForm.toast.topicInvalid'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (!content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入上下文内容', 'warning')
+      addToast(t('contextForm.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -105,7 +108,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
     const success = await onConfirm(contextName.trim(), content, folderValue)
     setIsSubmitting(false)
     if (success) {
-      addToast(isOverwrite || isEdit ? '上下文更新成功' : '上下文添加成功', 'success')
+      addToast(isOverwrite || isEdit ? t('contextForm.toast.updated') : t('contextForm.toast.added'), 'success')
       handleClose(true)
     }
   }
@@ -125,12 +128,12 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={isEdit ? '更新上下文' : '添加上下文'}
+        title={isEdit ? t('contextForm.titleEdit') : t('contextForm.titleAdd')}
         size="lg"
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-              取消
+              {t('contextForm.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -139,7 +142,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
               disabled={isSubmitting}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              保存
+              {t('contextForm.save')}
             </Button>
           </div>
         }
@@ -148,10 +151,10 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <FolderOpen size={16} className="text-macos-text-secondary" />
-              上下文文件夹 *
+              {t('contextForm.folder')}
             </label>
             <Input
-              placeholder="例如：调研"
+              placeholder={t('contextForm.folderPlaceholder')}
               value={folder}
               onChange={(e) => {
                 setFolder(e.target.value)
@@ -161,18 +164,18 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
               invalid={invalidFields.has('folder')}
             />
             {isEdit && (
-              <p className="text-xs text-macos-text-tertiary mt-1">上下文所在文件夹不可修改</p>
+              <p className="text-xs text-macos-text-tertiary mt-1">{t('contextForm.folderImmutable')}</p>
             )}
           </div>
 
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Type size={16} className="text-macos-text-secondary" />
-              上下文主题 *
+              {t('contextForm.topic')}
             </label>
             <Input
-              placeholder="例如：需求背景"
-              value={contextName}
+              placeholder={t('contextForm.topicPlaceholder')}
+              value={isEdit ? taskContextDisplayName(contextName, t) : contextName}
               onChange={(e) => {
                 setContextName(e.target.value)
                 if (invalidFields.has('contextName')) setInvalidFields(new Set())
@@ -182,7 +185,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
               invalid={invalidFields.has('contextName')}
             />
             {isEdit && (
-              <p className="text-xs text-macos-text-tertiary mt-1">上下文主题不可修改</p>
+              <p className="text-xs text-macos-text-tertiary mt-1">{t('contextForm.topicImmutable')}</p>
             )}
           </div>
 
@@ -190,7 +193,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
             <div className="flex items-center justify-between mb-1.5">
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
                 <FileText size={16} className="text-macos-text-secondary" />
-                上下文内容 *
+                {t('contextForm.content')}
               </label>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -204,7 +207,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('contextForm.edit')}
                 </button>
                 <button
                   type="button"
@@ -216,7 +219,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('contextForm.preview')}
                 </button>
               </div>
             </div>
@@ -224,7 +227,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
             {viewMode === 'edit' ? (
               <div className="flex-1 min-h-0">
                 <MarkdownEditor
-                  placeholder="任务的背景、参考资料、约束条件等，支持 Markdown 格式..."
+                  placeholder={t('contextForm.contentPlaceholder')}
                   value={content}
                   onChange={(e) => {
                     setContent(e.target.value)
@@ -240,7 +243,7 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
                 {content.trim() ? (
                   <MarkdownRenderer content={content} className="text-sm" />
                 ) : (
-                  <p className="text-sm text-macos-text-tertiary text-center py-8">暂无内容</p>
+                  <p className="text-sm text-macos-text-tertiary text-center py-8">{t('contextForm.empty')}</p>
                 )}
               </div>
             )}
@@ -250,10 +253,10 @@ export const TaskContextFormModal: FC<TaskContextFormModalProps> = ({
 
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('contextForm.exitTitle')}
+        message={t('contextForm.exitMessage')}
+        confirmText={t('contextForm.exitConfirm')}
+        cancelText={t('contextForm.keepEditing')}
         onConfirm={() => { setShowConfirm(false); handleClose(true) }}
         onCancel={() => setShowConfirm(false)}
       />

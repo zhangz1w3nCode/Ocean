@@ -1,15 +1,22 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReferenceInitResult, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, AssetGraphConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReferenceInitResult, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
+import { DEFAULT_LANGUAGE, isAppLanguage, normalizeLanguage } from '../i18n'
 import { assetRootToSide, composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
+import { getBuiltinPromptTemplate } from './defaultPromptTemplates'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 import { normalizeReviewSyncPlan, normalizeReviewSyncResult, emptyReviewSyncPlan, emptyReviewSyncResult } from './reviewSync'
 import type { CliCheckResult } from './cliStatus'
+import i18n from '../i18n'
+import { applyAppConfigMemoryPatch, captureLanguageEpoch, isLanguageEpochCurrent } from './languageIntent'
+
+// 内置模板（Prompt 模板 / 生成内容）跟随当前界面语言；界面语言本身跟随当前项目。
+const builtinTemplateLanguage = (): AppLanguage => normalizeLanguage(i18n.resolvedLanguage ?? i18n.language)
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -115,10 +122,13 @@ declare global {
       loadAppConfig: () => Promise<{ success: boolean; config: AppConfig; error?: string }>
       saveAppConfig: (config: AppConfig) => Promise<{ success: boolean; error?: string }>
       initProjectDir: (projectPath: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>
-      setProjectPath: (projectPath: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>
+      setProjectPath: (projectPath: string | null) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>
       // 知识图谱配置 API（存储在 .ocean 目录）
       loadKnowledgeGraphConfig: () => Promise<{ success: boolean; config: KnowledgeGraphConfig | null; error?: string }>
       saveKnowledgeGraphConfig: (config: KnowledgeGraphConfig) => Promise<{ success: boolean; error?: string }>
+      // 资产图谱配置 API（存储在 .ocean 目录，与知识图谱配置互相独立）
+      loadAssetGraphConfig: () => Promise<{ success: boolean; config: AssetGraphConfig | null; error?: string }>
+      saveAssetGraphConfig: (config: AssetGraphConfig) => Promise<{ success: boolean; error?: string }>
       // 资产加载来源 API（存储在 .ocean/asset-root.json）
       loadAssetRoot: () => Promise<{ success: boolean; assetRoot: AssetRoot; error?: string }>
       saveAssetRoot: (assetRoot: AssetRoot) => Promise<{ success: boolean; error?: string }>
@@ -179,8 +189,8 @@ declare global {
       saveSkillTemplateFile: (templateType: 'llm-create' | 'agentic-create' | 'llm-optimize', content: string) => Promise<{ success: boolean; error?: string }>
       loadSkillTemplateFile: (templateType: 'llm-create' | 'agentic-create' | 'llm-optimize') => Promise<{ success: boolean; content: string | null; error?: string }>
       // 项目级通用设置（<项目>/.ocean/setting/general.json）
-      loadGeneralSettings?: () => Promise<{ success: boolean; settings?: Record<string, unknown> | null; error?: string }>
-      saveGeneralSettings?: (settings: Record<string, unknown>) => Promise<{ success: boolean; error?: string }>
+      loadGeneralSettings?: (projectPath?: string | null) => Promise<{ success: boolean; settings?: Record<string, unknown> | null; error?: string }>
+      saveGeneralSettings?: (settings: Record<string, unknown>, projectPath?: string | null) => Promise<{ success: boolean; error?: string }>
       // 网页端宿主 API（仅桌面端提供；网页端浏览器内为 undefined）
       webServerStatus?: () => Promise<{ running: boolean; port: number | null; pid: number | null; project: string | null }>
       webServerStart?: (projectPath: string) => Promise<{ success: boolean; alreadyRunning?: boolean; port?: number; pid?: number; error?: string }>
@@ -193,8 +203,6 @@ declare global {
       referenceOut: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceNode[]; error?: string }>
       referenceGraph: (options?: { center?: { kind: AssetKind; name: string }; depth?: number }) => Promise<{ success: boolean; data?: ReferenceGraphData; error?: string }>
       referenceImpact: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceImpactData; error?: string }>
-      // 引用索引初始化：扫描全部资产，缺引用的资产入审核队列（不改已通过内容）
-      referenceInit: () => Promise<ReferenceInitResult>
     }
   }
 }
@@ -2253,7 +2261,7 @@ export const saveKnowledgeRawFile = async (
   filepath: string,
   rawContent: string,
 ): Promise<AssetSaveOutcome> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.saveKnowledgeFile(filepath, rawContent)
     return {
@@ -2339,7 +2347,7 @@ export const loadReviewGitStatus = async (): Promise<ReviewGitStatus> => {
 
 // 开启托管：git init + 白名单 .gitignore + 现有资产基线提交
 export const initReviewGit = async (): Promise<{ success: boolean; alreadyManaged?: boolean; branch?: string; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewGitInit()
     return { success: !!result.success, alreadyManaged: result.alreadyManaged, branch: result.branch, error: result.error }
@@ -2351,7 +2359,7 @@ export const initReviewGit = async (): Promise<{ success: boolean; alreadyManage
 
 // 删除旧知识库仓库（.ocean/knowledges/.git），随后可正常开启托管
 export const removeLegacyKnowledgeRepo = async (): Promise<{ success: boolean; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewGitLegacyRemove()
     return { success: !!result.success, error: result.error }
@@ -2363,7 +2371,7 @@ export const removeLegacyKnowledgeRepo = async (): Promise<{ success: boolean; e
 
 // 切换托管分支
 export const setReviewBranch = async (branch: string): Promise<{ success: boolean; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewGitBranchSet(branch)
     return { success: !!result.success, error: result.error }
@@ -2418,7 +2426,7 @@ export const approveReview = async (
   timestamp: string,
   message?: string,
 ): Promise<{ success: boolean; hash?: string; message?: string; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewApprove(kind, name, timestamp, message)
     return { success: !!result.success, hash: result.hash, message: result.message, error: result.error }
@@ -2435,7 +2443,7 @@ export const rejectReview = async (
   timestamp: string,
   reason: string,
 ): Promise<{ success: boolean; error?: string }> => {
-  if (!isElectron()) return { success: false, error: '需要在桌面端应用环境运行' }
+  if (!isElectron()) return { success: false, error: i18n.t('app:desktopOnly') }
   try {
     const result = await window.electronAPI!.reviewReject(kind, name, timestamp, reason)
     return { success: !!result.success, error: result.error }
@@ -2585,9 +2593,88 @@ const DEFAULT_APP_CONFIG: AppConfig = {
   assetRoot: 'claude',
 }
 
+const createDefaultAppConfig = (): AppConfig => ({
+  ...DEFAULT_APP_CONFIG,
+  recentProjects: [...DEFAULT_APP_CONFIG.recentProjects],
+  sidebarNavOrder: DEFAULT_APP_CONFIG.sidebarNavOrder ? [...DEFAULT_APP_CONFIG.sidebarNavOrder] : undefined,
+})
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isFinitePositiveNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+
+const isAssetRoot = (value: unknown): value is AssetRoot =>
+  value === 'claude' || value === 'pi' || value === 'codex'
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string')
+
+const isKnowledgeGraphConfig = (value: unknown): value is KnowledgeGraphConfig => {
+  if (!isPlainObject(value)) return false
+  const numericKeys = [
+    'nodeSize', 'linkDistance', 'linkWidth', 'labelSize', 'relationLabelSize',
+    'centerForce', 'linkStrength', 'chargeStrength',
+  ] as const
+  return numericKeys.every((key) => isFinitePositiveNumber(value[key]) || value[key] === 0) &&
+    typeof value.showRelationLabel === 'boolean'
+}
+
+// 最近项目是首屏直接消费的数组：只保留路径有效的条目，并补齐旧配置可能缺失的展示字段。
+const normalizeRecentProjects = (value: unknown): AppConfig['recentProjects'] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!isPlainObject(item) || typeof item.path !== 'string' || !item.path) return []
+    const projectPath = item.path
+    const fallbackName = projectPath.split(/[\\/]/).filter(Boolean).pop() || projectPath
+    return [{
+      id: typeof item.id === 'string' && item.id ? item.id : projectPath,
+      name: typeof item.name === 'string' && item.name ? item.name : fallbackName,
+      path: projectPath,
+      lastOpenedAt: typeof item.lastOpenedAt === 'string' ? item.lastOpenedAt : '',
+    }]
+  })
+}
+
+// loadAppConfig 的唯一出口：无论来自 localStorage 还是 IPC，都先与默认配置合并并校验形状。
+const normalizeAppConfig = (value: unknown): AppConfig => {
+  const defaults = createDefaultAppConfig()
+  if (!isPlainObject(value)) return defaults
+
+  const lastProjectPath =
+    typeof value.lastProjectPath === 'string' || value.lastProjectPath === null
+      ? value.lastProjectPath
+      : defaults.lastProjectPath
+
+  return {
+    ...defaults,
+    recentProjects: normalizeRecentProjects(value.recentProjects),
+    lastProjectPath,
+    ...(isAppLanguage(value.lastLanguage) ? { lastLanguage: value.lastLanguage } : {}),
+    maxRecentProjects: isFinitePositiveNumber(value.maxRecentProjects)
+      ? value.maxRecentProjects
+      : defaults.maxRecentProjects,
+    sidebarNavOrder: isStringArray(value.sidebarNavOrder)
+      ? [...value.sidebarNavOrder]
+      : defaults.sidebarNavOrder,
+    assetRoot: isAssetRoot(value.assetRoot) ? value.assetRoot : defaults.assetRoot,
+    ...(typeof value.sidebarCollapsed === 'boolean' ? { sidebarCollapsed: value.sidebarCollapsed } : {}),
+    ...(isKnowledgeGraphConfig(value.knowledgeGraphConfig)
+      ? { knowledgeGraphConfig: value.knowledgeGraphConfig }
+      : {}),
+  }
+}
+
 // 同步资产加载来源缓存
 const syncAssetRootCache = (config: AppConfig) => {
   updateCachedAssetRoot(config.assetRoot ?? 'claude')
+}
+
+const parseAppConfig = (raw: unknown): AppConfig => {
+  const config = normalizeAppConfig(raw)
+  syncAssetRootCache(config)
+  return config
 }
 
 // 加载应用配置
@@ -2596,33 +2683,109 @@ export const loadAppConfig = async (): Promise<AppConfig> => {
     // 浏览器环境：使用 localStorage
     try {
       const data = localStorage.getItem(APP_CONFIG_KEY)
-      if (!data) {
-        syncAssetRootCache(DEFAULT_APP_CONFIG)
-        return DEFAULT_APP_CONFIG
-      }
-      const parsed = JSON.parse(data)
-      syncAssetRootCache(parsed)
-      return parsed
+      if (!data) return parseAppConfig(null)
+      return parseAppConfig(JSON.parse(data))
     } catch (error) {
       console.error('从 localStorage 加载应用配置失败:', error)
-      syncAssetRootCache(DEFAULT_APP_CONFIG)
-      return DEFAULT_APP_CONFIG
+      return parseAppConfig(null)
     }
   }
 
   // Electron 环境
   try {
     const result = await window.electronAPI!.loadAppConfig()
-    if (result.success) {
-      syncAssetRootCache(result.config)
-      return result.config
-    }
-    syncAssetRootCache(DEFAULT_APP_CONFIG)
-    return DEFAULT_APP_CONFIG
+    return parseAppConfig(result.success ? result.config : null)
   } catch (error) {
     console.error('加载应用配置失败:', error)
-    syncAssetRootCache(DEFAULT_APP_CONFIG)
-    return DEFAULT_APP_CONFIG
+    return parseAppConfig(null)
+  }
+}
+
+/**
+ * 读取项目级语言，但没有记录时返回 null（而不是回落 zh-CN）。
+ * 冷启动要靠这个「无记录」信号决定是否使用 AppConfig.lastLanguage：
+ * 项目文件缺失/损坏与「项目明确选了 zh-CN」必须区分开。
+ */
+export const readProjectLanguageOrNull = async (projectPath?: string | null): Promise<AppLanguage | null> => {
+  if (!projectPath || !isElectron()) return null
+  try {
+    const result = await window.electronAPI!.loadGeneralSettings?.(projectPath)
+    if (!result?.success || !result.settings) return null
+    return isAppLanguage(result.settings.language) ? result.settings.language : null
+  } catch (error) {
+    console.error('加载项目语言失败:', error)
+    return null
+  }
+}
+
+// 读取项目级语言：<project>/.ocean/setting/general.json 的 language 字段。
+// 文件缺失、JSON 损坏、language 缺失/非法一律回落 zh-CN，不创建文件。
+export const loadProjectLanguage = async (projectPath?: string | null): Promise<AppLanguage> =>
+  (await readProjectLanguageOrNull(projectPath)) ?? DEFAULT_LANGUAGE
+
+/**
+ * 冷启动语言：先看上次项目自己的语言记录；没有记录（无项目 / 项目文件缺失 / 值非法）时用
+ * AppConfig.lastLanguage；两者都没有才是 zh-CN。项目语言永远优先于 AppConfig 记录。
+ */
+export const resolveStartupLanguage = async (config: AppConfig): Promise<AppLanguage> => {
+  const fromProject = await readProjectLanguageOrNull(config.lastProjectPath)
+  if (fromProject) return fromProject
+  return normalizeLanguage(config.lastLanguage)
+}
+
+// lastLanguage 的读-合并-写串行队列：并发/快速切换时按发起顺序落盘，配合语言代号让后发意图优先。
+let lastLanguageWriteChain: Promise<void> = Promise.resolve()
+
+/**
+ * 记住最近一次生效的界面语言（仅用于无项目冷启动）。
+ * - 串行读-合并-写，避免并发写互相覆盖；
+ * - 仅语言实际变化时写盘；
+ * - 发起时捕获语言代号，写盘前若语言又变了则放弃旧值（切项目/快速切换竞态，防止旧值覆盖新值）；
+ * - 写盘成功后同步 project store 的内存 appConfig，避免后续侧边栏/导航用旧快照覆盖 lastLanguage。
+ */
+export const rememberLastLanguage = (language: AppLanguage): Promise<void> => {
+  const normalized = normalizeLanguage(language)
+  const epoch = captureLanguageEpoch()
+  const run = async () => {
+    // 排队期间已发生更新的语言变化：本次写入过期，交给最新一次写入。
+    if (!isLanguageEpochCurrent(epoch)) return
+    try {
+      const config = await loadAppConfig()
+      if (config.lastLanguage === normalized) {
+        // 磁盘已是目标值：不重复写盘，但仍要把内存快照补齐。
+        if (isLanguageEpochCurrent(epoch)) applyAppConfigMemoryPatch({ lastLanguage: normalized })
+        return
+      }
+      // 读盘期间又发生了语言变化：放弃旧值，避免覆盖新值。
+      if (!isLanguageEpochCurrent(epoch)) return
+      const saved = await saveAppConfig({ ...config, lastLanguage: normalized })
+      if (saved && isLanguageEpochCurrent(epoch)) {
+        applyAppConfigMemoryPatch({ lastLanguage: normalized })
+      }
+    } catch (error) {
+      console.error('记录上次界面语言失败:', error)
+    }
+  }
+  const task = lastLanguageWriteChain.then(run, run)
+  lastLanguageWriteChain = task.catch(() => undefined)
+  return task
+}
+
+// 只提交 { language }；主进程 handler 负责 read-merge-write，保留 general.json 其它键。
+export const saveProjectLanguage = async (
+  projectPath: string | null | undefined,
+  language: AppLanguage,
+): Promise<boolean> => {
+  if (!projectPath || !isElectron()) return false
+  try {
+    const result = await window.electronAPI!.saveGeneralSettings?.(
+      { language: normalizeLanguage(language) },
+      projectPath,
+    )
+    return !!result?.success
+  } catch (error) {
+    console.error('保存项目语言失败:', error)
+    return false
   }
 }
 
@@ -2694,7 +2857,7 @@ export const initProjectDir = async (projectPath: string): Promise<{ success: bo
 }
 
 // 设置项目路径（切换项目时使用）
-export const setProjectPath = async (projectPath: string): Promise<{ success: boolean; projectId?: string; projectName?: string }> => {
+export const setProjectPath = async (projectPath: string | null): Promise<{ success: boolean; projectId?: string; projectName?: string }> => {
   if (!isElectron()) {
     // 浏览器环境不支持
     console.warn('浏览器环境不支持设置项目路径')
@@ -2721,6 +2884,9 @@ export const setProjectPath = async (projectPath: string): Promise<{ success: bo
 
 // 知识图谱配置在 localStorage 中的 key（浏览器环境）
 const KNOWLEDGE_GRAPH_CONFIG_KEY = 'ocean-knowledge-graph-config'
+
+// 资产图谱配置在 localStorage 中的 key（浏览器环境）
+const ASSET_GRAPH_CONFIG_KEY = 'ocean-asset-graph-config'
 
 // 默认知识图谱配置
 export const DEFAULT_KNOWLEDGE_GRAPH_CONFIG: KnowledgeGraphConfig = {
@@ -2781,6 +2947,99 @@ export const saveKnowledgeGraphConfig = async (config: KnowledgeGraphConfig): Pr
     return result.success
   } catch (error) {
     console.error('保存知识图谱配置失败:', error)
+    return false
+  }
+}
+
+// 默认资产图谱配置（与知识图谱默认值一致，但独立存储）
+export const DEFAULT_ASSET_GRAPH_CONFIG: AssetGraphConfig = {
+  nodeSize: 5,
+  linkDistance: 80,
+  linkWidth: 1,
+  labelSize: 10,
+  relationLabelSize: 5,
+  showRelationLabel: true,
+  centerForce: 0.05, // 增强向心力，让节点有被困在球里的聚簇感
+  linkStrength: 0.5,
+  chargeStrength: -50,
+}
+
+/**
+ * 把磁盘/localStorage 里的资产图谱配置归一化到完整结构。
+ * 缺字段、类型不合法或非有限数字时逐项回落到 DEFAULT_ASSET_GRAPH_CONFIG；
+ * 这样旧版本配置或手工改坏的 JSON 不会让设置面板读到 undefined 后崩溃。
+ */
+export const normalizeAssetGraphConfig = (raw: unknown): AssetGraphConfig => {
+  const input = raw && typeof raw === 'object'
+    ? raw as Partial<Record<keyof AssetGraphConfig, unknown>>
+    : {}
+  const numberOr = (key: keyof AssetGraphConfig, fallback: number): number => {
+    const value = input[key]
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  }
+  const booleanOr = (key: keyof AssetGraphConfig, fallback: boolean): boolean => {
+    const value = input[key]
+    return typeof value === 'boolean' ? value : fallback
+  }
+  return {
+    nodeSize: numberOr('nodeSize', DEFAULT_ASSET_GRAPH_CONFIG.nodeSize),
+    linkDistance: numberOr('linkDistance', DEFAULT_ASSET_GRAPH_CONFIG.linkDistance),
+    linkWidth: numberOr('linkWidth', DEFAULT_ASSET_GRAPH_CONFIG.linkWidth),
+    labelSize: numberOr('labelSize', DEFAULT_ASSET_GRAPH_CONFIG.labelSize),
+    relationLabelSize: numberOr('relationLabelSize', DEFAULT_ASSET_GRAPH_CONFIG.relationLabelSize),
+    showRelationLabel: booleanOr('showRelationLabel', DEFAULT_ASSET_GRAPH_CONFIG.showRelationLabel),
+    centerForce: numberOr('centerForce', DEFAULT_ASSET_GRAPH_CONFIG.centerForce),
+    linkStrength: numberOr('linkStrength', DEFAULT_ASSET_GRAPH_CONFIG.linkStrength),
+    chargeStrength: numberOr('chargeStrength', DEFAULT_ASSET_GRAPH_CONFIG.chargeStrength),
+  }
+}
+
+// 加载资产图谱配置
+export const loadAssetGraphConfig = async (): Promise<AssetGraphConfig> => {
+  if (!isElectron()) {
+    // 浏览器环境：使用 localStorage
+    try {
+      const data = localStorage.getItem(ASSET_GRAPH_CONFIG_KEY)
+      if (!data) return DEFAULT_ASSET_GRAPH_CONFIG
+      return normalizeAssetGraphConfig(JSON.parse(data))
+    } catch (error) {
+      console.error('从 localStorage 加载资产图谱配置失败:', error)
+      return DEFAULT_ASSET_GRAPH_CONFIG
+    }
+  }
+
+  // Electron 环境：从 .ocean 目录加载
+  try {
+    const result = await window.electronAPI!.loadAssetGraphConfig()
+    if (result.success && result.config) {
+      return normalizeAssetGraphConfig(result.config)
+    }
+    return DEFAULT_ASSET_GRAPH_CONFIG
+  } catch (error) {
+    console.error('加载资产图谱配置失败:', error)
+    return DEFAULT_ASSET_GRAPH_CONFIG
+  }
+}
+
+// 保存资产图谱配置
+export const saveAssetGraphConfig = async (config: AssetGraphConfig): Promise<boolean> => {
+  if (!isElectron()) {
+    // 浏览器环境：使用 localStorage
+    try {
+      localStorage.setItem(ASSET_GRAPH_CONFIG_KEY, JSON.stringify(config))
+      return true
+    } catch (error) {
+      console.error('保存资产图谱配置到 localStorage 失败:', error)
+      return false
+    }
+  }
+
+  // Electron 环境：保存到 .ocean 目录
+  try {
+    const result = await window.electronAPI!.saveAssetGraphConfig(config)
+    return result.success
+  } catch (error) {
+    console.error('保存资产图谱配置失败:', error)
     return false
   }
 }
@@ -3275,72 +3534,6 @@ export const getDefaultAgenticOptimizePromptTemplate = (): string => {
 
 // ===== 技能模块模板存储方法 =====
 
-// 默认的技能 LLM 创建提示词模板
-const DEFAULT_SKILL_PROMPT_TEMPLATE = `## 角色
-你是一个专业的技能设计助手。请根据用户提供的描述，生成高质量的技能内容。
-
-## 工作流程
-1. 深入理解用户的需求描述
-2. 详细设计和构思技能内容
-3. 直接输出技能详情
-
-## 技能说明
-技能是一个可复用的能力包，可能包含脚本、参考文档、示例等资源。技能内容应清晰描述技能用途、执行步骤、注意事项等。
-
-## 注意事项
-- 输出的技能内容必须详细、具体，不可泛泛而谈
-- 内容结构要清晰，使用 Markdown 格式
-- 包含具体的使用场景和执行步骤
-- 如涉及脚本执行，应说明脚本的调用方式
-
-## 输出要求
-请直接输出技能的详细内容（Markdown格式），不需要包含名称和描述字段。输出内容应包括：
-- 技能说明
-- 使用场景
-- 执行步骤
-- 注意事项
-- 相关资源（如有）
-
-用户描述：{{userDescription}}`
-
-// 默认的技能 Agentic 创建提示词模板
-const DEFAULT_SKILL_AGENTIC_CREATE_PROMPT_TEMPLATE = `## 角色
-你是一个专业的技能设计助手，请根据用户需求生成高质量的技能内容。
-
-## 任务
-根据用户描述，生成详细的技能内容。
-
-## 注意事项
-- 内容结构要清晰，使用 Markdown 格式
-- 提供具体的使用场景和执行步骤
-- 如涉及脚本执行，应说明脚本的调用方式
-
-## 输出要求
-直接输出技能的详细内容（Markdown格式），不需要包含名称和描述。
-
-用户描述：{{userDescription}}`
-
-// 默认的技能优化提示词模板
-const DEFAULT_SKILL_OPTIMIZE_PROMPT_TEMPLATE = `你是一个专业的AI技能优化助手。请根据用户提供的优化目标，对现有的技能内容进行优化改进。
-
-## 现有技能内容
-{{currentContent}}
-
-## 优化目标
-{{optimizeTarget}}
-
-## 输出要求
-请直接输出优化后的技能内容（Markdown格式），不需要包含名称和描述字段。
-
-## 优化原则
-1. 保持原有核心功能和价值
-2. 根据优化目标有针对性地改进
-3. 结构清晰，表述准确
-4. 如有必要，可补充使用场景或注意事项
-5. 如涉及脚本执行，说明脚本的调用方式
-
-请直接输出优化后的Markdown内容，不要包含代码块标记。`
-
 /**
  * 加载技能模板文件
  * @param templateType 模板类型: 'llm-create' | 'agentic-create' | 'llm-optimize'
@@ -3351,13 +3544,13 @@ export const loadSkillTemplateFile = async (templateType: 'llm-create' | 'agenti
   const getDefaultTemplate = (type: string): string => {
     switch (type) {
       case 'llm-create':
-        return DEFAULT_SKILL_PROMPT_TEMPLATE
+        return getDefaultSkillPromptTemplate()
       case 'agentic-create':
-        return DEFAULT_SKILL_AGENTIC_CREATE_PROMPT_TEMPLATE
+        return getDefaultSkillAgenticCreatePromptTemplate()
       case 'llm-optimize':
-        return DEFAULT_SKILL_OPTIMIZE_PROMPT_TEMPLATE
+        return getDefaultSkillOptimizePromptTemplate()
       default:
-        return DEFAULT_SKILL_PROMPT_TEMPLATE
+        return getDefaultSkillPromptTemplate()
     }
   }
 
@@ -3410,23 +3603,20 @@ export const saveSkillTemplateFile = async (templateType: 'llm-create' | 'agenti
 /**
  * 获取默认技能创建提示词模板
  */
-export const getDefaultSkillPromptTemplate = (): string => {
-  return DEFAULT_SKILL_PROMPT_TEMPLATE
-}
+export const getDefaultSkillPromptTemplate = (): string =>
+  getBuiltinPromptTemplate('skill-llm-create', builtinTemplateLanguage())
 
 /**
  * 获取默认技能 Agentic 创建提示词模板
  */
-export const getDefaultSkillAgenticCreatePromptTemplate = (): string => {
-  return DEFAULT_SKILL_AGENTIC_CREATE_PROMPT_TEMPLATE
-}
+export const getDefaultSkillAgenticCreatePromptTemplate = (): string =>
+  getBuiltinPromptTemplate('skill-agentic-create', builtinTemplateLanguage())
 
 /**
  * 获取默认技能优化提示词模板
  */
-export const getDefaultSkillOptimizePromptTemplate = (): string => {
-  return DEFAULT_SKILL_OPTIMIZE_PROMPT_TEMPLATE
-}
+export const getDefaultSkillOptimizePromptTemplate = (): string =>
+  getBuiltinPromptTemplate('skill-llm-optimize', builtinTemplateLanguage())
 
 // ===== LLM 配置文件存储方法 =====
 
@@ -4101,24 +4291,6 @@ export const deleteSkillResource = async (
 
 // ===== 知识模块模板存储方法 =====
 
-// 默认的知识 Agentic 创建提示词模板
-const DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE = `## 角色
-你是一个专业的知识库文档设计助手，请根据用户需求生成高质量的知识内容。
-
-## 任务
-根据用户描述，生成详细的知识文档内容。
-
-## 注意事项
-- 内容结构要清晰，使用 Markdown 格式
-- 知识文档应包含清晰的分类和标签
-- 提供具体的使用场景和相关参考资料
-- 可以使用 [[文件名.md|关系]] 格式建立与其他文档的关联
-
-## 输出要求
-直接输出知识的详细内容（Markdown格式），不需要包含名称和描述字段。
-
-用户描述：{{userDescription}}`
-
 /**
  * 加载知识模板文件
  * @param templateType 模板类型: 'agentic-create'
@@ -4129,9 +4301,9 @@ export const loadKnowledgeTemplateFile = async (templateType: 'agentic-create'):
   const getDefaultTemplate = (type: string): string => {
     switch (type) {
       case 'agentic-create':
-        return DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE
+        return getDefaultKnowledgeAgenticCreatePromptTemplate()
       default:
-        return DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE
+        return getDefaultKnowledgeAgenticCreatePromptTemplate()
     }
   }
 
@@ -4184,9 +4356,8 @@ export const saveKnowledgeTemplateFile = async (templateType: 'agentic-create', 
 /**
  * 获取默认知识 Agentic 创建提示词模板
  */
-export const getDefaultKnowledgeAgenticCreatePromptTemplate = (): string => {
-  return DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE
-}
+export const getDefaultKnowledgeAgenticCreatePromptTemplate = (): string =>
+  getBuiltinPromptTemplate('knowledge-agentic-create', builtinTemplateLanguage())
 
 // ===== 资产加载来源（项目级 .ocean/asset-root.json） =====
 

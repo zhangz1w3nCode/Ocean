@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { GitBranch, History, Edit3, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { Workflow } from '../../types'
@@ -18,6 +19,7 @@ export const WorkflowCard: FC<WorkflowCardProps> = ({
   onHistory,
   onDelete,
 }) => {
+  const { t } = useTranslation('workflows')
   // 提取描述的前 100 个字符作为预览
   const contentPreview = workflow.description?.replace(/[#*`]/g, '').slice(0, 100) || ''
 
@@ -60,7 +62,7 @@ export const WorkflowCard: FC<WorkflowCardProps> = ({
                   e.stopPropagation()
                   onHistory()
                 }}
-                title="历史版本"
+                title={t('card.history')}
                 className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <History size={14} />
@@ -83,7 +85,7 @@ export const WorkflowCard: FC<WorkflowCardProps> = ({
       {/* 内容预览区 - 浅灰色背景 */}
       <div className="flex-1 mx-4 mb-4 mt-0 p-4 rounded-lg bg-gray-50">
         <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">
-          {contentPreview || '暂无描述'}
+          {contentPreview || t('card.noDescription')}
         </p>
       </div>
     </Card>

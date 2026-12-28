@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Cpu, Bot, Wand2, BookOpen, Layers, Settings, LucideIcon } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { SettingsCategory } from '../../types'
@@ -39,12 +40,13 @@ const SettingsItem: FC<SettingsItemProps> = ({ label, icon: Icon, isActive, onCl
 }
 
 export const SettingsSidebar: FC = () => {
+  const { t } = useTranslation('settings')
   const { currentCategory, setCurrentCategory } = useSettingsStore()
 
   const settingsItems = [
     {
       id: 'general' as SettingsCategory,
-      label: '通用',
+      label: t('nav.general'),
       icon: Settings,
     },
     {
@@ -59,17 +61,17 @@ export const SettingsSidebar: FC = () => {
     },
     {
       id: 'skill' as SettingsCategory,
-      label: '技能',
+      label: t('nav.skill'),
       icon: Wand2,
     },
     {
       id: 'knowledge' as SettingsCategory,
-      label: '知识',
+      label: t('nav.knowledge'),
       icon: BookOpen,
     },
     {
       id: 'asset' as SettingsCategory,
-      label: '来源',
+      label: t('nav.asset'),
       icon: Layers,
     }
   ]

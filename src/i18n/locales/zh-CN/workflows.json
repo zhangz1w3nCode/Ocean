@@ -1,0 +1,193 @@
+{
+  "nav": {
+    "nodes": "节点",
+    "design": "设计",
+    "instances": "实例",
+    "settings": "设置"
+  },
+  "page": {
+    "create": "新建工作流",
+    "deleteTitle": "确认删除",
+    "deleteMessage": "确定要删除工作流\"{{name}}\"吗？此操作不可恢复。",
+    "deleteSuccess": "工作流删除成功",
+    "deleteFailed": "工作流删除失败，请重试",
+    "managedDeleteBlocked": "审核托管中暂不支持删除"
+  },
+  "card": {
+    "history": "历史版本",
+    "noDescription": "暂无描述"
+  },
+  "detail": {
+    "close": "关闭",
+    "edit": "编辑",
+    "updatedAt": "更新于 {{date}}",
+    "description": "描述",
+    "content": "工作流内容",
+    "loading": "正在加载...",
+    "emptyContent": "暂无工作流内容",
+    "loadError": "无法加载工作流内容，文件可能不存在"
+  },
+  "legacy": {
+    "prefix": "检测到 {{count}} 个旧单文件工作流（.ocean/workflows/*.md）",
+    "files": "{{files}} 不再显示在列表中。请在终端执行",
+    "suffix": "迁移为文件夹结构（原 md 内容保持不变）。",
+    "closeAria": "关闭提示"
+  },
+  "instanceFlow": {
+    "noProgress": "无执行进度数据",
+    "noArtifacts": "暂无产物"
+  },
+  "create": {
+    "titleSelect": "新建工作流",
+    "titleCreate": "创建新工作流",
+    "cancel": "取消",
+    "create": "创建",
+    "modes": {
+      "manual": "手动创建",
+      "import": "外部导入"
+    },
+    "name": "工作流名称 *",
+    "namePlaceholder": "例如：订单处理流程",
+    "description": "描述（可选）",
+    "descriptionPlaceholder": "简要描述这个工作流的用途...",
+    "importTitle": "确认导入",
+    "importing": "导入中...",
+    "confirmImport": "覆盖导入",
+    "exitConfirm": {
+      "title": "确认退出",
+      "message": "当前有未保存的修改，确定要退出吗？",
+      "confirm": "退出",
+      "cancel": "继续编辑"
+    },
+    "importSummary": "将导入工作流「{{name}}」（全局节点 {{global}} 个、局部节点 {{local}} 个）",
+    "overwriteWarning": "目标项目已存在同名工作流，其设计文件将被覆盖",
+    "conflictNodes": "另有 {{count}} 个同名全局节点将被覆盖，引用它们的其他工作流会一并受影响",
+    "toast": {
+      "nameRequired": "请输入工作流名称",
+      "nameExists": "工作流名称已存在，请使用其他名称",
+      "importDesktopOnly": "导入仅支持桌面端",
+      "noProject": "未选择项目目录，无法导入",
+      "importNotReady": "导入模块未就绪，请重新构建桌面端",
+      "pickFailed": "选择导入文件失败",
+      "importFailed": "导入失败：{{error}}",
+      "importSuccess": "导入成功"
+    }
+  },
+  "editor": {
+    "noIdExport": "没有工作流ID，无法导出",
+    "notFoundExport": "工作流不存在，无法导出",
+    "exportDesktopOnly": "导出仅支持桌面端",
+    "noProject": "未选择项目目录，无法导出",
+    "exportNotReady": "导出模块未就绪，请重新构建桌面端",
+    "saveBeforeExport": "当前有未保存的修改，请先保存再导出",
+    "pickExportFailed": "选择导出路径失败",
+    "exportFailed": "导出失败：{{error}}",
+    "exportSuccess": "导出成功",
+    "noIdSave": "没有工作流ID，无法保存",
+    "saving": "正在保存...",
+    "saveSuccess": "保存成功",
+    "saveFailed": "保存失败，请重试",
+    "skippedBinary": "{{count}} 个非文本文件未纳入审核快照（原文件保持不变）：{{files}}",
+    "exitConfirm": {
+      "title": "确认退出",
+      "message": "当前有未保存的修改，确定要退出吗？",
+      "confirm": "退出",
+      "cancel": "继续编辑"
+    }
+  },
+  "settings": {
+    "title": "工作流设置",
+    "storagePath": "工作流存储路径",
+    "storagePathDesc": "工作流定义和实例数据存储在 .ocean/workflows/ 目录下",
+    "instanceRetention": "实例保留",
+    "instanceRetentionDesc": "Agent 使用工作流产生的实例将自动存储在对应工作流的 instance/ 目录下，可在\"实例\"标签页中查看",
+    "nodePath": "节点存储路径",
+    "nodePathDesc": "节点定义存储在 .ocean/nodes/ 目录下，跨资产来源共享",
+    "reviewProduct": "LLM 智能审核产物",
+    "reviewDesc": "开启后，执行 ocean workflow complete 提交产物时，由下方选定的 LLM 按提示词校验产物是否按照节点内容执行：审核不通过或 LLM 不可用时产物均不写入、状态不推进，提示重新提交；LLM 不可用时会在报错中说明原因（可修复后重试或关闭本开关）。",
+    "provider": "模型提供商",
+    "selectProvider": "请选择提供商",
+    "noProvider": "暂无可用提供商",
+    "model": "模型",
+    "selectModel": "请选择模型",
+    "noModel": "该提供商暂无模型",
+    "reviewPrompt": "审核提示词",
+    "resetDefault": "重置为默认",
+    "reviewPromptHint": "使用 {{node_task}} 注入节点任务内容、{{artifact}} 注入产物内容。提示词只需描述判断标准（是否按节点内容执行、何为敷衍/占位）；LLM 输出格式由系统自动约束（对用户不可见），无需在提示词中维护",
+    "temperature": "温度 (temperature)",
+    "maxTokens": "最大输出 token",
+    "timeout": "审核超时 (ms)",
+    "saving": "保存中...",
+    "save": "保存",
+    "toast": {
+      "noProvider": "请先在「设置 → LLM」中配置模型提供商",
+      "saveReviewFailed": "LLM 智能审核配置保存失败",
+      "saveReviewSuccess": "LLM 智能审核配置已保存"
+    }
+  },
+  "instances": {
+    "filter": {
+      "allWorkflows": "全部工作流",
+      "allStatus": "全部状态",
+      "search": "搜索"
+    },
+    "table": {
+      "instanceId": "实例ID",
+      "workflow": "工作流",
+      "input": "输入信息",
+      "status": "状态",
+      "createdAt": "创建时间",
+      "node": "节点",
+      "type": "类型",
+      "executionId": "执行ID",
+      "executedAt": "执行时间",
+      "completedAt": "完成时间",
+      "duration": "耗时",
+      "artifacts": "产物"
+    },
+    "empty": {
+      "title": "暂无工作流实例",
+      "hint": "Agent 使用工作流后将在此显示"
+    },
+    "types": {
+      "start": "开始",
+      "end": "结束",
+      "business": "业务",
+      "decision": "决策",
+      "process": "处理",
+      "local": "局部"
+    },
+    "view": "查看",
+    "live": {
+      "on": "实时刷新中",
+      "off": "实时刷新"
+    },
+    "loading": "加载中...",
+    "detail": {
+      "basic": "基本信息",
+      "status": "状态",
+      "workflow": "工作流",
+      "instanceId": "实例ID",
+      "created": "创建",
+      "steps": "步骤",
+      "loop": "循环",
+      "retry": "重试",
+      "artifacts": "产物",
+      "progress": "执行进度",
+      "userInput": "用户输入",
+      "noUserInput": "暂无用户输入",
+      "searchArtifacts": "搜索产物内容",
+      "timeline": "时间线",
+      "context": "上下文",
+      "noContext": "暂无上下文",
+      "viewNodeChanges": "查看节点变化",
+      "noArtifacts": "未找到产物",
+      "diffTitle": "产物对比 - {{name}}",
+      "loadFailed": "无法加载详情数据",
+      "follow": "跟随模式"
+    },
+    "pagination": {
+      "home": "首页"
+    }
+  }
+}

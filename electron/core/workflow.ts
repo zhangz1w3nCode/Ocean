@@ -5,6 +5,7 @@ import { assetDir, resolveAssetRef } from './paths'
 import { normalizeAssetName } from './review-paths'
 import { parse as parseYaml } from 'yaml'
 import { generateWorkflowMd, newWorkflowId } from './workflow-md-generator'
+import { readProjectLanguage } from './project-language'
 import { readFrontmatterField } from './review-frontmatter'
 import { type SaveAssetResult, assertSaved, saveAsset } from './asset-write'
 import { validateFlow } from './workflow-validate'
@@ -588,7 +589,7 @@ function commitFlow(root: string, wfName: string, flow: any, relationOverrides?:
   const normalized = normalizeFlowForWrite(flow, wfName)
   // 局部节点不再直写线上（P1-B）：与主文件进同一条快照，通过时才落盘。
   // replaceScopes: ['nodes'] 表示 nodes/ 下「线上有、快照里没有」的文件就是已删除的局部节点
-  const md = generateWorkflowMd(normalized, normalized.nodes, normalized.edges)
+  const md = generateWorkflowMd(normalized, normalized.nodes, normalized.edges, readProjectLanguage(root))
   return assertSaved(saveAsset(root, {
     kind: 'workflows',
     name: wfName,
@@ -613,7 +614,7 @@ export function referencePreview(root: string, name: string): { content: string;
   if (!draft) return null
   const normalized = normalizeFlowForWrite(draft.flow, wfName)
   return {
-    content: generateWorkflowMd(normalized, normalized.nodes, normalized.edges),
+    content: generateWorkflowMd(normalized, normalized.nodes, normalized.edges, readProjectLanguage(root)),
     flowJson: JSON.stringify(normalized),
   }
 }
