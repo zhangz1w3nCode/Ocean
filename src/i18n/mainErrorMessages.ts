@@ -50,8 +50,14 @@ function compileTemplate(template: string): { segments: string[]; names: string[
   return { segments, names, trailingWhitespaceTolerant: !/\s$/.test(template) }
 }
 
-const isWhitespaceChar = (c: string): boolean =>
-  c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v'
+// 与旧正则 \s / String.prototype.trim 的空白集合保持一致（含 NBSP、U+3000 等），
+// 否则末尾为 Unicode 空白时会残留尾随空白（P3）。用 Set 保持 O(1)，不引入回溯。
+const WHITESPACE_CHARS = new Set([
+  '\u0009', '\u000a', '\u000b', '\u000c', '\u000d', '\u0020', '\u00a0', '\u1680',
+  '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a',
+  '\u2028', '\u2029', '\u202f', '\u205f', '\u3000', '\ufeff',
+])
+const isWhitespaceChar = (c: string): boolean => WHITESPACE_CHARS.has(c)
 
 const isWhitespaceOnly = (value: string): boolean => {
   for (let i = 0; i < value.length; i++) {
@@ -72,30 +78,40 @@ function matchCompiled(entry: CompiledEntry, candidate: string): Record<string, 
     return null
   }
   if (first && !candidate.startsWith(first)) return null
-  let end = candidate.length
-  if (trailingWhitespaceTolerant) {
-    while (end > first.length && isWhitespaceChar(candidate[end - 1])) end--
-  }
-  if (last) {
-    const lastStart = end - last.length
-    if (lastStart < first.length) return null
-    if (!candidate.startsWith(last, lastStart)) return null
-    end = lastStart
-  }
+
   const values: Record<string, string> = {}
   let pos = first.length
-  for (let i = 1; i <= names.length; i++) {
-    if (i === names.length) {
-      if (end < pos) return null
-      values[names[i - 1]] = candidate.slice(pos, end)
-      break
-    }
+  // 中间分隔符必须在「未裁剪」的候选串上定位：分隔符本身可能以空白结尾（如 ": "、"\n"），
+  // 若先裁剪候选串尾部空白会把分隔符一起裁掉，导致最后一个参数为空/纯空白时整体不命中。
+  for (let i = 1; i < names.length; i++) {
     const sep = segments[i]
     const idx = candidate.indexOf(sep, pos)
-    if (idx < 0 || idx > end) return null
+    if (idx < 0) return null
     values[names[i - 1]] = candidate.slice(pos, idx)
     pos = idx + sep.length
   }
+
+  // 尾部空白只允许出现在「最后一个参数（及其后的末段字面）之后」，等价于旧正则的 \s*$：
+  // 不能提前裁剪整串，否则会破坏以空白结尾的分隔符。
+  if (last === '') {
+    // 模板以占位符结尾：最后参数 = 剩余内容去掉尾部空白。分隔符已在前一步消费，
+    // 因此剩余为空/纯空白时也必须命中（对应旧正则的最后捕获组 + \s*$）。
+    let end = candidate.length
+    if (trailingWhitespaceTolerant) {
+      while (end > pos && isWhitespaceChar(candidate[end - 1])) end--
+    }
+    values[names[names.length - 1]] = candidate.slice(pos, end)
+    return values
+  }
+
+  let end = candidate.length
+  if (trailingWhitespaceTolerant) {
+    while (end > pos && isWhitespaceChar(candidate[end - 1])) end--
+  }
+  const lastStart = end - last.length
+  if (lastStart < pos) return null
+  if (!candidate.startsWith(last, lastStart)) return null
+  values[names[names.length - 1]] = candidate.slice(pos, lastStart)
   return values
 }
 

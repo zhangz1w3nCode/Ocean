@@ -1599,14 +1599,31 @@ ipcMain.handle('test-executable-path', async (_, filePath) => {
 })
 
 /**
+ * E2E / CI 专用封闭开关（仅开发态生效，打包后永不可用）：
+ * 把「app 内置 CLI」指向一个确定不存在的路径，并关闭登录 shell / PATH 探测，
+ * 从而无论宿主是否装过 ocean CLI、是否已 build:cli，都能稳定复现
+ * 「CLI 缺失 → 安装失败」这条错误文案路径，避免 E2E 依赖真实环境（测试不封闭）。
+ */
+const TEST_CLI_SANDBOX = !app.isPackaged && process.env.OCEAN_TEST_CLI_SANDBOX === '1'
+// 用稳定、显眼的假路径（macOS/Linux 固定 /tmp；Windows 退回系统临时目录），
+// 让错误文案/截图里的路径跨机器可复现，且一眼能看出是测试注入。
+const TEST_CLI_MISSING_DIR = process.platform === 'win32'
+  ? path.join(os.tmpdir(), 'ocean-e2e-no-cli')
+  : '/tmp/ocean-e2e-no-cli'
+const TEST_CLI_MISSING_BINARY = TEST_CLI_SANDBOX ? path.join(TEST_CLI_MISSING_DIR, 'ocean') : null
+const cliSandboxOptions = () => (TEST_CLI_SANDBOX ? { usePathLookup: false, candidatePaths: [] } : {})
+
+/**
  * Ocean CLI 二进制路径。
  * 打包后：Contents/Resources/cli/ocean（extraResources 只放这一枚二进制）；
  * 开发环境：build:cli 产出的 electron/dist/cli/ocean。
  */
-const getAppCliBinaryPath = () =>
-  app.isPackaged
+const getAppCliBinaryPath = () => {
+  if (TEST_CLI_MISSING_BINARY) return TEST_CLI_MISSING_BINARY
+  return app.isPackaged
     ? path.join(process.resourcesPath, 'cli', 'ocean')
     : path.join(__dirname, 'dist', 'cli', 'ocean')
+}
 
 /**
  * 检查 ocean CLI 是否已安装且可用（--version --json 契约，2 秒超时）
@@ -1619,6 +1636,7 @@ ipcMain.handle('check-cli-installed', async () => {
     // 同时让别人的同名可执行文件不再被当成我们的 CLI。
     binaryPath: getAppCliBinaryPath(),
     lang: mainLanguage(),
+    ...cliSandboxOptions(),
   })
 })
 
@@ -1632,6 +1650,7 @@ ipcMain.handle('install-cli', async () => {
     binaryPath: getAppCliBinaryPath(),
     currentProjectPath,
     lang: mainLanguage(),
+    ...cliSandboxOptions(),
   })
 })
 

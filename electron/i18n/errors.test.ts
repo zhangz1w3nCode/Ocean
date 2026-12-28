@@ -111,6 +111,105 @@ describe('主进程错误字典完整性', () => {
   })
 })
 
+// P2-3 后续回归：最后一个参数为空/纯空白、且最后一个占位符前的分隔符以空白结尾时，
+// 旧线性扫描会先把整串尾部空白裁掉，从而破坏分隔符，导致不命中（真实场景：API 500 + 空 body）。
+describe('匹配器：尾部空参/空白分隔符回归（P2-3）', () => {
+  const PLACEHOLDER_RE = /\{\{(p\d+)\}\}/g
+  const isWhitespace = (c: string): boolean => /\s/.test(c)
+
+  it('真实样例：API 请求失败 + 空 body 在 en 项目翻成英文', () => {
+    const real = 'API 请求失败: 500 Internal Server Error\n'
+    const expected = 'API request failed: 500 Internal Server Error\n'
+    expect(errors.localizeMessage(real, 'en-US')).toBe(expected)
+    expect(localizeMainErrorMessage(real, 'en-US')).toBe(expected)
+  })
+
+  // 命中面：模板以占位符结尾，且最后一个占位符前的分隔符以空白结尾。
+  // 这类模板在“最后参数为空/纯空白”时最容易触发回归；逐条覆盖，防止将来再次退化。
+  const trailingSeparatorTemplates = Object.entries(zhMessages).filter(([, template]) => {
+    const matches = [...template.matchAll(PLACEHOLDER_RE)]
+    if (matches.length === 0) return false
+    const last = matches[matches.length - 1]
+    if (last.index + last[0].length !== template.length) return false
+    const prevEnd = matches.length > 1
+      ? matches[matches.length - 2].index + matches[matches.length - 2][0].length
+      : 0
+    const separator = template.slice(prevEnd, last.index)
+    return separator.length > 0 && isWhitespace(separator[separator.length - 1])
+  })
+
+  const collectTrailingParamFailures = (lastValue: string, stripLast: boolean): string[] => {
+    const failures: string[] = []
+    for (const [key, template] of trailingSeparatorTemplates) {
+      const count = [...template.matchAll(PLACEHOLDER_RE)].length
+      let filled = 0
+      const message = template.replace(PLACEHOLDER_RE, () => (++filled === count ? lastValue : 'X'))
+      // 期望值：最后一个参数按“去掉尾部空白后的取值”代入，并收敛连续空格（与 interpolate 一致）
+      let expectedIdx = 0
+      const expectedRaw = enMessages[key].replace(
+        PLACEHOLDER_RE,
+        () => (++expectedIdx === count ? (stripLast ? '' : lastValue) : 'X'),
+      )
+      const expected = expectedRaw.replace(/ {2,}/g, ' ')
+      const gotCjs = errors.localizeMessage(message, 'en-US')
+      const gotTs = localizeMainErrorMessage(message, 'en-US')
+      if (gotCjs !== expected) failures.push(`CJS ${key} :: ${JSON.stringify(gotCjs)} != ${JSON.stringify(expected)}`)
+      if (gotTs !== expected) failures.push(`TS ${key} :: ${JSON.stringify(gotTs)} != ${JSON.stringify(expected)}`)
+    }
+    return failures
+  }
+
+  it('空字符串参数：所有尾分隔符模板全部命中', () => {
+    expect(trailingSeparatorTemplates.length).toBeGreaterThan(0)
+    expect(collectTrailingParamFailures('', true)).toEqual([])
+  })
+
+  it('纯空白参数（空格/制表/换行/Unicode 空白）：全部命中并去掉尾随空白', () => {
+    for (const ws of ['   ', '\t\n', '\u3000']) {
+      expect(collectTrailingParamFailures(ws, true), JSON.stringify(ws)).toEqual([])
+    }
+  })
+
+  it('分隔符尾随空白：代表模板逐字节还原', () => {
+    expect(errors.localizeMessage('工作流校验未通过: abc\n草稿已保留: ', 'en-US'))
+      .toBe('Workflow validation failed: abc\nThe draft has been kept: ')
+    expect(errors.localizeMessage('工作流不存在: abc（没有可派生的已通过版本），请先执行 ocean workflow create ', 'en-US'))
+      .toBe('Workflow does not exist: abc (no approved version to derive from); run ocean workflow create first')
+  })
+
+  it('参数缺失：缺少尾段时不误配、不抛错、不凭空补出英文尾段', () => {
+    const missing = '工作流校验未通过: abc'
+    expect(() => errors.localizeMessage(missing, 'en-US')).not.toThrow()
+    expect(errors.localizeMessage(missing, 'en-US')).not.toMatch(/draft has been kept/i)
+    // 两个参数同时为空（中间参数缺失 + 末参数为空）仍应是合法命中
+    expect(errors.localizeMessage('工作流校验未通过: \n草稿已保留: ', 'en-US'))
+      .toBe('Workflow validation failed: \nThe draft has been kept: ')
+  })
+
+  it('超长参数（>16KB）：直接返回原文，不抛错、不吞消息', () => {
+    const huge = 'x'.repeat(17 * 1024)
+    const message = `API 请求失败: 500 Internal Server Error\n${huge}`
+    expect(message.length).toBeGreaterThan(16 * 1024)
+    expect(errors.localizeMessage(message, 'en-US')).toBe(message)
+    // 渲染层 DEV 下会对超长中文打完整 onMissing 告警（P3 已知），这里只校验返回值并静音日志
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(localizeMainErrorMessage(message, 'en-US')).toBe(message)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('250/250 模板在非空示例参数下仍全部命中', () => {
+    let hits = 0
+    for (const [key, zh] of Object.entries(zhMessages)) {
+      if (errors.localizeMessage(fillTemplate(zh, SAMPLE_VALUES), 'en-US') === fillTemplate(enMessages[key], SAMPLE_VALUES)) hits++
+    }
+    expect(Object.keys(zhMessages).length).toBe(250)
+    expect(hits).toBe(250)
+  })
+})
+
 describe('匹配器：静态文案 / 模板参数 / 未匹配回落', () => {
   it('静态文案命中', () => {
     expect(errors.localizeMessage('任务名称已存在', 'en-US')).toBe('Task name already exists')
