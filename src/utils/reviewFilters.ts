@@ -6,13 +6,14 @@ import i18n from '../i18n'
 export type ReviewTypeFilter = 'all' | AssetKind
 export type ReviewStatusFilter = 'pending' | 'rejected' | 'approved'
 
+// 相对 review 命名空间的 key：只在 review 作用域的 t() 里解析（拼 review. 前缀会渲染原始 key）
 export const REVIEW_KIND_LABELS: Record<AssetKind, string> = {
-  nodes: 'review.kinds.nodes',
-  resources: 'review.kinds.resources',
-  agents: 'review.kinds.agents',
-  knowledges: 'review.kinds.knowledges',
-  skills: 'review.kinds.skills',
-  workflows: 'review.kinds.workflows',
+  nodes: 'kinds.nodes',
+  resources: 'kinds.resources',
+  agents: 'kinds.agents',
+  knowledges: 'kinds.knowledges',
+  skills: 'kinds.skills',
+  workflows: 'kinds.workflows',
 }
 
 /** 审核资产类型显示名（按当前界面语言解析）。 */
