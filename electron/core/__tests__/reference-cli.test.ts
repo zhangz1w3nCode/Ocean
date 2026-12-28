@@ -333,6 +333,67 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     return root
   }
 
+  // 六类资产对称覆盖：同一「目标节点 + 缺 reference 的引用资产」形态下，
+  // nodes/resources/agents/skills/workflows/knowledges 的 queued 判定与快照生成必须一致。
+  const initKindCases: Array<{
+    kind: 'nodes' | 'resources' | 'agents' | 'skills' | 'workflows' | 'knowledges'
+    name: string
+    mainRelPath: string
+    primaryRelPath: string
+    withFlowJson?: boolean
+  }> = [
+    { kind: 'nodes', name: 'src', mainRelPath: 'nodes/src.md', primaryRelPath: 'src.md' },
+    { kind: 'resources', name: 'src', mainRelPath: 'resources/src.md', primaryRelPath: 'src.md' },
+    { kind: 'agents', name: 'src', mainRelPath: 'agents/src.md', primaryRelPath: 'src.md' },
+    { kind: 'skills', name: 'src', mainRelPath: 'skills/src/SKILL.md', primaryRelPath: 'SKILL.md' },
+    { kind: 'workflows', name: 'src', mainRelPath: 'workflows/src/WORKFLOW.md', primaryRelPath: 'WORKFLOW.md', withFlowJson: true },
+    { kind: 'knowledges', name: 'domain/src', mainRelPath: 'knowledges/domain/src.md', primaryRelPath: 'domain/src.md' },
+  ]
+
+  it.each(initKindCases)(
+    '六类对称：$kind/$name 缺 reference 时 queued，快照主 md 只补 reference',
+    ({ kind, name, mainRelPath, primaryRelPath, withFlowJson }) => {
+      const root = setupManaged()
+      // 目标节点自身无引用，保持 up-to-date；六类资产正文都指向它。
+      write(root, 'nodes/target.md', '---\nname: target\n---\n\n目标节点\n')
+      const label = name.split('/').pop()!
+      write(root, mainRelPath, `---\nname: ${label}\n---\n\n[[\`nodes/target.md\`]]\n`)
+      if (withFlowJson) {
+        write(
+          root,
+          'workflows/src/meta-data/flow.json',
+          `${JSON.stringify(
+            {
+              nodes: [
+                { id: 'start-1', type: 'start', data: {} },
+                { id: 'node-1', type: 'business', data: { nodeRefPath: 'nodes/target.md' } },
+                { id: 'end-1', type: 'end', data: {} },
+              ],
+              edges: [],
+            },
+            null,
+            2,
+          )}\n`,
+        )
+      }
+
+      const report = referenceInit(root)
+      const item = report.results.find((result) => result.kind === kind && result.name === name)
+      expect(item?.action).toBe('queued')
+      expect(report.results.find((result) => result.kind === 'nodes' && result.name === 'target')?.action).toBe('up-to-date')
+
+      const entry = listQueue(root, 'pending').find((candidate) => candidate.kind === kind && candidate.name === name)
+      expect(entry).toBeTruthy()
+      expect(entry!.primaryRelPath).toBe(primaryRelPath)
+      const primary = entry!.files.find((file) => file.relPath === entry!.primaryRelPath)
+      expect(primary?.content).toContain('reference: [{ type: nodes, name: target }]')
+
+      if (withFlowJson) {
+        expect(entry!.files.map((file) => file.relPath)).toContain('meta-data/flow.json')
+      }
+    },
+  )
+
   it('首次：缺失/不一致入队、已一致跳过；--json 结构完整；二次执行不新增', () => {
     const root = setupManaged()
     // 已一致：正文无引用、也没声明 reference
