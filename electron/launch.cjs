@@ -3153,3 +3153,24 @@ ipcMain.handle('reference-impact', (_, kind, name) => {
     return { success: false, error: String(error), data: { count: 0, references: [] } }
   }
 })
+
+// ===== 引用索引初始化 IPC（referenceInit 核心，只入审核队列，不改已通过内容）=====
+// 结果形状裁剪集中在 electron/core/reference-init-result.ts（可单测）；这里只做 require 与异常兜底。
+// 状态持久化（general.json 的 reference.index）由页面的 load/save general-settings 做 read-merge-write。
+const runReferenceInit = (root) => {
+  try {
+    const { referenceInit } = require('./dist/core/reference-init.js')
+    const { toReferenceInitIpcResult } = require('./dist/core/reference-init-result.js')
+    return toReferenceInitIpcResult(referenceInit(root))
+  } catch (error) {
+    // require 失败（dist 未构建）与执行异常走同一条失败路径：形状固定，页面不崩
+    console.error('初始化引用失败:', error)
+    return {
+      success: false,
+      data: { total: 0, counts: { upToDate: 0, queued: 0, pendingExists: 0, failed: 0 }, results: [] },
+      error: `初始化引用失败: ${String(error)}`,
+    }
+  }
+}
+
+ipcMain.handle('reference-init', () => runReferenceInit(getProjectRoot()))

@@ -35,8 +35,16 @@ module.exports = {
           },
         },
       },
+      keyframes: {
+        // 引用索引卡片「运行中」的不确定进度条（灰阶往返，不代表真实百分比）
+        'reference-indeterminate': {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(300%)' },
+        },
+      },
       animation: {
         'node-breathing': 'node-breathing 1.5s ease-in-out infinite',
+        'reference-indeterminate': 'reference-indeterminate 1.2s ease-in-out infinite',
       },
     },
   },

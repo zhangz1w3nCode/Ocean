@@ -178,6 +178,8 @@ const electronAPI = {
   referenceOut: (kind, name) => ipcRenderer.invoke('reference-out', kind, name),
   referenceGraph: (options) => ipcRenderer.invoke('reference-graph', options),
   referenceImpact: (kind, name) => ipcRenderer.invoke('reference-impact', kind, name),
+  // 引用索引初始化（core 只入审核队列；结果 { success, data: { total, counts, results }, error? }）
+  referenceInit: () => ipcRenderer.invoke('reference-init'),
 
 }
 
