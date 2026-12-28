@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, AssetGraphConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, AssetGraphConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReferenceInitResult, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'

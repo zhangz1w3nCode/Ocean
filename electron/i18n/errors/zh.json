@@ -6,6 +6,7 @@
     "err.01a7ab60fd": "工作流草稿无法解析: {{p1}}（{{p2}}）",
     "err.026f19a330": "写入 error.md 失败: {{p1}}",
     "err.02f8c3b03e": "创建 trace 目录失败: {{p1}}",
+    "err.0363e5220b": "尚未开启资产托管（.ocean/.git 不存在）；请先运行 ocean review init 再补齐引用",
     "err.041e6e8d05": "非法局部节点名: {{p1}}（不能包含 / 或越界路径）",
     "err.052bd283af": "topic 不能为空",
     "err.06f0aec588": "资源不存在: {{p1}}",
@@ -45,7 +46,9 @@
     "err.3111a652b7": "尚未开启资产托管",
     "err.352681ab7f": "reference 字段不是合法 YAML: {{p1}}",
     "err.3848014fe9": "技能不存在: {{p1}}",
+    "err.388548f99f": "读取 HEAD 目录树失败: {{p1}}",
     "err.3a69c5adc5": "business 节点 {{p1}} 存在多条出边",
+    "err.3ae2901365": "资产名归一化冲突（都归一到 '{{p1}}'）：{{p2}}；请先重命名其中一个再补齐引用",
     "err.3b601af8b1": "当前已是结束节点",
     "err.3bc06351ae": "分支 {{p1}} 不存在",
     "err.3c8ce6ace2": "压缩包条目为绝对路径: {{p1}}",
@@ -94,6 +97,7 @@
     "err.669fe70ece": "源目录不存在: {{p1}}",
     "err.68919de7ad": "压缩包条目含上级目录: {{p1}}",
     "err.6be7fa6e35": "工作流不存在: {{p1}}",
+    "err.6d8e47b93a": "初始化引用失败: {{p1}}",
     "err.6dd4ea044b": "--graph-file 不是合法 JSON: {{p1}}（{{p2}}）",
     "err.6e348b56e0": "非法工作流名: {{p1}}（工作流名不能包含 /）",
     "err.6e9a23ea72": "超出最大步数 {{p1}}",
@@ -122,6 +126,7 @@
     "err.7c13c75534": "不是有效的 Ocean 工作流导出包：格式标识不匹配",
     "err.7d2c1bd1d0": "请通过 --node 指定节点",
     "err.7e5fedf0f8": "reference.graphDepth 必须为正整数",
+    "err.802d72e95a": "cat-file 输出被截断",
     "err.80339d7a45": "压缩包条目含盘符: {{p1}}",
     "err.80d2b37cc1": "读取 {{p1}}:{{p2}} 失败: {{p3}}",
     "err.812bf09390": "写回待审快照 reference 失败: {{p1}}",
@@ -140,6 +145,7 @@
     "err.8fc59e0742": "知识不存在: {{p1}}",
     "err.90906ec697": "复制失败: {{p1}}",
     "err.923971d352": "写入失败: {{p1}}",
+    "err.928671b416": "无法解析 cat-file 输出: {{p1}}",
     "err.930b6c3711": "写入拒绝状态失败",
     "err.940cc47740": "请先指定任务处理人，再推进到「处理中」",
     "err.94896ad8d0": "frontmatter 无法解析: {{p1}}",
@@ -172,6 +178,7 @@
     "err.ad66a5e464": "资产托管仓库不可用，无法初始化: {{p1}}",
     "err.aeb08da742": "代码库不存在: {{p1}}",
     "err.aef40e60e5": "任务内容不能为空",
+    "err.af1fa01730": "无法读取托管分支 HEAD: {{p1}}",
     "err.af381ce2ac": "写入线上文件失败: {{p1}}",
     "err.b01e06b210": "结束节点没有连接到其他节点",
     "err.b0fe4ec7d8": "智能体不存在: {{p1}}",
@@ -237,6 +244,7 @@
     "err.d8dc059548": "全局节点文件缺失，已跳过：{{p1}}",
     "err.d8fd2befa0": "没有草稿: {{p1}}；编辑命令会产生草稿，自动化可直接用 ocean workflow import {{p2}} --graph-file <path>",
     "err.daf05f17f0": "决策节点不存在",
+    "err.dd26873c00": "读取 HEAD 内容失败: {{p1}}",
     "err.de8a40c6c2": "上下文主题不能为空，且不能包含 / \\ .. 等非法字符",
     "err.de970ff7ea": "写入 trace.jsonl 失败: {{p1}}",
     "err.df5de3d356": "无法解析分支 {{p1}} 的根提交",
@@ -274,6 +282,7 @@
     "err.fb28a0d7ae": "API 请求失败: {{p1}} {{p2}}\n{{p3}}",
     "err.fba19b1ae0": "同步状态校验失败: {{p1}}",
     "err.fc1018859a": "上下文文件夹不能是符号链接: {{p1}}",
+    "err.fe484e4599": "资产托管仓库不可用，无法补齐引用: {{p1}}",
     "err.fefb0f8c16": "非法的 domain 路径: {{p1}}",
     "err.ff69e51997": "工作流名称过长（上限 100 字符）"
   },
@@ -303,6 +312,13 @@
       "source": "electron/core/state.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.0363e5220b": {
+      "source": "electron/core/reference-init.ts",
+      "categories": [
+        "ipc-error"
       ],
       "occurrences": 1
     },
@@ -579,10 +595,24 @@
       ],
       "occurrences": 1
     },
+    "err.388548f99f": {
+      "source": "electron/core/head-index.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.3a69c5adc5": {
       "source": "electron/core/graph.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.3ae2901365": {
+      "source": "electron/core/reference-init.ts",
+      "categories": [
+        "reason"
       ],
       "occurrences": 1
     },
@@ -922,6 +952,13 @@
       ],
       "occurrences": 3
     },
+    "err.6d8e47b93a": {
+      "source": "electron/launch.cjs",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.6dd4ea044b": {
       "source": "electron/core/workflow.ts",
       "categories": [
@@ -1118,6 +1155,13 @@
       ],
       "occurrences": 1
     },
+    "err.802d72e95a": {
+      "source": "electron/core/head-index.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.80339d7a45": {
       "source": "electron/core/workflow-package.ts",
       "categories": [
@@ -1242,6 +1286,13 @@
       "categories": [
         "ipc-error",
         "reason"
+      ],
+      "occurrences": 2
+    },
+    "err.928671b416": {
+      "source": "electron/core/head-index.ts",
+      "categories": [
+        "ipc-error"
       ],
       "occurrences": 2
     },
@@ -1468,6 +1519,13 @@
         "ipc-error"
       ],
       "occurrences": 4
+    },
+    "err.af1fa01730": {
+      "source": "electron/core/reference-init.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
     },
     "err.af381ce2ac": {
       "source": "electron/core/review-actions.ts",
@@ -1925,6 +1983,13 @@
       ],
       "occurrences": 1
     },
+    "err.dd26873c00": {
+      "source": "electron/core/head-index.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.de8a40c6c2": {
       "source": "electron/core/task.ts",
       "categories": [
@@ -2180,6 +2245,13 @@
     },
     "err.fc1018859a": {
       "source": "electron/core/task.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.fe484e4599": {
+      "source": "electron/core/reference-init.ts",
       "categories": [
         "ipc-error"
       ],

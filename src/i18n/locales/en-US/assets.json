@@ -6,5 +6,46 @@
   "page": {
     "title": "Asset Settings",
     "reserved": "This page is reserved"
+  },
+  "referenceIndex": {
+    "title": "Reference index",
+    "subtitle": "Scan @ / % references between assets and fill missing reference relationships for review.",
+    "badge": {
+      "notStarted": "Not run",
+      "running": "Running",
+      "completed": "Complete",
+      "failed": "Failed"
+    },
+    "lastRun": {
+      "label": "Last run",
+      "never": "Never run"
+    },
+    "hint": "The first run checks every asset. Results will appear here when it finishes.",
+    "metrics": {
+      "upToDate": "Up to date",
+      "queued": "New for review",
+      "pendingExists": "Already queued",
+      "failed": "Failed"
+    },
+    "action": {
+      "initialize": "Initialize references",
+      "initializing": "Initializing…",
+      "reviewQueue": "Open review queue"
+    },
+    "running": {
+      "label": "Scanning references",
+      "hint": "Only pending items are created. Approved content is not changed."
+    },
+    "error": {
+      "itemsFailed_one": "{{count}} failed",
+      "itemsFailed_other": "{{count}} failed",
+      "lastRunFailed_one": "{{count}} failed in the last run",
+      "lastRunFailed_other": "{{count}} failed in the last run",
+      "notManaged": "Asset management is not enabled yet. Initialize asset management first.",
+      "repoUnavailable": "The asset management repository is unavailable, so references cannot be filled.",
+      "headUnreadable": "The managed branch HEAD cannot be read, so references cannot be filled.",
+      "unexpected": "Reference initialization failed",
+      "unavailable": "Reference initialization is not available in this environment."
+    }
   }
 }

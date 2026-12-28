@@ -81,7 +81,7 @@ export const INVOKE_METHODS = [
   'runAgentLoop', 'abortAgentLoop',
   'saveSkillTemplateFile', 'loadSkillTemplateFile',
   'saveKnowledgeTemplateFile', 'loadKnowledgeTemplateFile',
-  'referenceIn', 'referenceOut', 'referenceGraph', 'referenceImpact',
+  'referenceIn', 'referenceOut', 'referenceGraph', 'referenceImpact', 'referenceInit',
 ]
 
 const EVENT_METHODS: Record<string, string> = {

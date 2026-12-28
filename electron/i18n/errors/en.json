@@ -274,6 +274,15 @@
     "err.fb28a0d7ae": "API request failed: {{p1}} {{p2}}\n{{p3}}",
     "err.fba19b1ae0": "Sync state validation failed: {{p1}}",
     "err.fc1018859a": "Context folder must not be a symbolic link: {{p1}}",
+    "err.0363e5220b": "Asset management is not enabled (.ocean/.git does not exist). Run ocean review init before filling references",
+    "err.388548f99f": "Failed to read the HEAD directory tree: {{p1}}",
+    "err.3ae2901365": "Asset name normalization conflict (all normalize to '{{p1}}'): {{p2}}. Rename one of them before filling references",
+    "err.6d8e47b93a": "Reference initialization failed: {{p1}}",
+    "err.802d72e95a": "cat-file output was truncated",
+    "err.928671b416": "Failed to parse cat-file output: {{p1}}",
+    "err.af1fa01730": "Failed to read the managed branch HEAD: {{p1}}",
+    "err.dd26873c00": "Failed to read HEAD content: {{p1}}",
+    "err.fe484e4599": "Asset management repository is unavailable; references cannot be filled: {{p1}}",
     "err.fefb0f8c16": "Invalid domain path: {{p1}}",
     "err.ff69e51997": "Workflow name is too long (limit: 100 characters)"
   }

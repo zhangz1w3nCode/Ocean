@@ -109,6 +109,7 @@ const HTTP_ALLOWED_CHANNELS = new Set([
   'reference-graph',
   'reference-impact',
   'reference-in',
+  'reference-init',
   'reference-out',
   'rename-workflow-folder',
   'run-agent-loop',

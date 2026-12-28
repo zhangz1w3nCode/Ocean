@@ -6,5 +6,44 @@
   "page": {
     "title": "资产设置",
     "reserved": "该页面预留"
+  },
+  "referenceIndex": {
+    "title": "引用索引",
+    "subtitle": "扫描资产之间的 @ / % 引用，并补齐待审核的引用关系。",
+    "badge": {
+      "notStarted": "待运行",
+      "running": "运行中",
+      "completed": "已完成",
+      "failed": "失败"
+    },
+    "lastRun": {
+      "label": "上次运行",
+      "never": "从未运行"
+    },
+    "hint": "首次运行会检查全部资产，完成后可在这里查看结果。",
+    "metrics": {
+      "upToDate": "已一致",
+      "queued": "新增待审",
+      "pendingExists": "已在队列",
+      "failed": "失败"
+    },
+    "action": {
+      "initialize": "初始化引用",
+      "initializing": "正在初始化…",
+      "reviewQueue": "查看审核队列"
+    },
+    "running": {
+      "label": "正在扫描引用",
+      "hint": "只会生成待审条目，不会改动已通过的内容。"
+    },
+    "error": {
+      "itemsFailed": "{{count}} 项失败",
+      "lastRunFailed": "上次运行有 {{count}} 项失败",
+      "notManaged": "尚未开启资产托管，请先初始化资产托管",
+      "repoUnavailable": "资产托管仓库不可用，无法补齐引用",
+      "headUnreadable": "无法读取托管分支 HEAD，无法补齐引用",
+      "unexpected": "初始化引用失败",
+      "unavailable": "当前环境不支持初始化引用"
+    }
   }
 }

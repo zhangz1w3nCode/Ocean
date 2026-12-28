@@ -605,6 +605,36 @@ export interface ReferenceImpactData {
   references: ReferenceNode[]
 }
 
+// ===== 引用索引初始化（IPC: reference-init，返回 electron/core/reference-init-result.ts）=====
+// 四类动作与 core 一致：up-to-date / queued / pending-exists / failed
+export interface ReferenceInitCounts {
+  upToDate: number
+  queued: number
+  pendingExists: number
+  failed: number
+}
+
+export interface ReferenceInitResultItem {
+  kind: AssetKind
+  name: string
+  action: 'up-to-date' | 'queued' | 'pending-exists' | 'failed'
+  reason?: string
+  warning?: string
+  timestamp?: string
+}
+
+export interface ReferenceInitData {
+  total: number
+  counts: ReferenceInitCounts
+  results: ReferenceInitResultItem[]
+}
+
+export interface ReferenceInitResult {
+  success: boolean
+  data?: ReferenceInitData
+  error?: string
+}
+
 export type ReviewStatus = 'pending' | 'approved' | 'rejected'
 
 // 审核来源（只影响卡片展示：新建 = 全新增）
