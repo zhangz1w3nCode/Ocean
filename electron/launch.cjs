@@ -1235,6 +1235,7 @@ ipcMain.handle('load-app-config', () => {
           recentProjects: [],
           lastProjectPath: null,
           maxRecentProjects: 10,
+          language: 'zh-CN',
         }
       }
     }
@@ -1250,6 +1251,7 @@ ipcMain.handle('load-app-config', () => {
         recentProjects: [],
         lastProjectPath: null,
         maxRecentProjects: 10,
+        language: 'zh-CN',
       }
     }
   }

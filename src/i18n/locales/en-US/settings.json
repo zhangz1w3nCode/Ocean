@@ -1,0 +1,264 @@
+{
+  "nav": {
+    "general": "General",
+    "llm": "LLM",
+    "agentic": "Agentic",
+    "skill": "Skills",
+    "knowledge": "Knowledge",
+    "asset": "Sources"
+  },
+  "common": {
+    "unknownError": "Unknown error",
+    "checking": "Checking...",
+    "checkFailed": "Check failed",
+    "installing": "Installing...",
+    "installFailed": "Install failed: {{error}}",
+    "saveSuccess": "Saved",
+    "saveFailed": "Save failed",
+    "loadTemplatesFailed": "Failed to load templates",
+    "resetSuccess": "Reset to the default template"
+  },
+  "general": {
+    "title": "General",
+    "language": {
+      "title": "Language",
+      "ariaLabel": "Interface language",
+      "saveFailed": "Failed to save the language setting"
+    },
+    "cli": {
+      "title": "ocean-cli installation",
+      "description": "Once the CLI is installed, agents can run the full self-driven loop through the ocean command: asset management, workflow orchestration, instance execution, and more",
+      "status": {
+        "ok": "Installed and available",
+        "unknown": "Installed, status unknown (probe timed out)",
+        "failed": "Installed but not working, please reinstall",
+        "missing": "Not installed"
+      },
+      "needsUpdate": "Update required (app v{{version}})",
+      "shellUnknown": "Shell visibility unknown (does not affect availability)",
+      "pathHint": {
+        "found": "Installed at {{target}}; you can also run ocean directly in your shell",
+        "unknown": "Installed at {{target}}; no shell command detected, add that directory to PATH manually"
+      },
+      "install": "Install CLI",
+      "reinstall": "Reinstall CLI",
+      "targetFallback": "the target directory",
+      "toast": {
+        "ok": "CLI is installed and available",
+        "unknown": "CLI status unknown: probe timed out, try refreshing later",
+        "failed": "CLI is installed but not working",
+        "missing": "CLI is not installed",
+        "installOkWithHint": "CLI installed. {{hint}}",
+        "installOk": "CLI installed and available",
+        "installFailedWarn": "CLI installed but not working",
+        "installTarget": "CLI installed at {{target}}, but availability could not be confirmed yet"
+      }
+    },
+    "skill": {
+      "title": "ocean-cli skill",
+      "description": "Installs the ocean-cli usage guide skill into the current project so agents can complete the full self-driven loop through the ocean command",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "install": "Install skill",
+      "reinstall": "Reinstall skill",
+      "installSuccess": "Skill installed",
+      "installedToast": "Skill is installed",
+      "notInstalledToast": "Skill is not installed"
+    },
+    "web": {
+      "title": "Web access",
+      "description": "Use Ocean in a local browser that shares project data with the desktop app; once enabled it starts automatically when the desktop app launches",
+      "busy": "Working...",
+      "running": "Running",
+      "stopped": "Stopped",
+      "startFailed": "Failed to start web access",
+      "saveFailed": "Failed to save settings: {{error}}",
+      "started": "Web access started",
+      "stoppedToast": "Web access stopped",
+      "copied": "Address copied"
+    }
+  },
+  "llm": {
+    "addProvider": "Add provider",
+    "emptyTitle": "No LLM provider configured",
+    "emptyHint": "Click \"Add provider\" in the top right corner to create one",
+    "deleteTitle": "Confirm deletion",
+    "deleteMessage": "Delete this LLM provider? This action cannot be undone.",
+    "deleteSuccess": "Deleted",
+    "testSuccess": "Configuration verified",
+    "testFailed": "Configuration is incomplete, check the Base URL and API Key",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "card": {
+      "testConnection": "Test connection",
+      "enable": "Enable"
+    },
+    "modal": {
+      "titleEdit": "Edit LLM provider",
+      "titleCreate": "Add LLM provider",
+      "providerName": "Provider name",
+      "providerNamePlaceholder": "e.g. OpenAI GPT-4",
+      "providerType": "Provider type",
+      "defaultModel": "Default model",
+      "defaultModelEmpty": "Add a model first",
+      "defaultModelHint": "Choose the default model from the added models",
+      "availableModels": "Available models",
+      "recommended": "Recommended:",
+      "modelPlaceholder": "Enter a model name (e.g. gpt-4o)",
+      "defaultSuffix": "(default)",
+      "noModels": "No models yet, add at least one",
+      "params": "Model parameters",
+      "temperature": "Temperature",
+      "temperatureLow": "Precise (0)",
+      "temperatureHigh": "Creative (1)",
+      "maxTokens": "Max tokens",
+      "maxTokensHint": "Maximum number of tokens returned by the model, 4096-8192 is recommended",
+      "topP": "Top P (nucleus sampling)",
+      "notSet": "Not set",
+      "topPHint": "Optional, use either temperature or top_p",
+      "frequencyPenalty": "Frequency penalty",
+      "frequencyPenaltyHint": "Reduces the likelihood of repeating the same content (0-2)",
+      "presencePenalty": "Presence penalty",
+      "presencePenaltyHint": "Reduces the likelihood of repeating the same topic (0-2)",
+      "discardTitle": "Discard changes",
+      "discardMessage": "There are unsaved changes. Discard them?",
+      "discardConfirm": "Discard",
+      "discardCancel": "Keep editing",
+      "errors": {
+        "modelNameRequired": "Enter a model name",
+        "modelExists": "That model already exists",
+        "providerNameRequired": "Enter a provider name",
+        "baseUrlRequired": "Enter a Base URL",
+        "baseUrlInvalid": "Enter a valid URL",
+        "apiKeyRequired": "Enter an API Key",
+        "modelRequired": "Add at least one model"
+      },
+      "updated": "Updated",
+      "created": "Created"
+    }
+  },
+  "agentic": {
+    "enabled": "Agentic mode is enabled",
+    "disabled": "Agentic mode is disabled",
+    "toolEnabled": "{{tool}} enabled",
+    "toolDisabled": "{{tool}} disabled",
+    "providerUpdated": "LLM provider updated",
+    "modelUpdated": "Model updated",
+    "needProvider": "Select an LLM provider and model first",
+    "needTask": "Enter a task to run",
+    "needProject": "Select a project first",
+    "needTool": "Enable at least one tool",
+    "runComplete": "Agent run completed",
+    "runFailed": "Agent run failed",
+    "abortSent": "Abort signal sent",
+    "noProviderTitle": "No LLM provider configured",
+    "noProviderBefore": "Agentic mode needs an LLM provider. Go to ",
+    "noProviderLink": "LLM settings",
+    "noProviderAfter": " to configure at least one provider.",
+    "llmSection": "LLM configuration",
+    "notSelected": "Not selected",
+    "noModel": "No model specified",
+    "currentInUse": "In use",
+    "selectProvider": "Select LLM provider",
+    "selectProviderPlaceholder": "Select a provider",
+    "selectModel": "Select model",
+    "selectModelPlaceholder": "Select a model",
+    "defaultSuffix": "(default)",
+    "noProviderConfig": "No LLM provider configuration found",
+    "toolsSection": "Tools",
+    "tools": {
+      "file-read": {
+        "label": "File reading",
+        "description": "Read file contents at a given path, with chunked reads"
+      },
+      "file-write": {
+        "label": "File writing",
+        "description": "Write content to a file at a given path, creating directories automatically"
+      },
+      "file-edit": {
+        "label": "File editing",
+        "description": "Edit text in a file by finding and replacing"
+      },
+      "bash-execute": {
+        "label": "Terminal",
+        "description": "Run terminal commands (such as ls, mkdir, rm)"
+      }
+    },
+    "paramsSection": "Advanced parameters",
+    "maxIterations": "Max iterations",
+    "maxIterationsHint": "Maximum number of tool calls for a single agent task, prevents infinite loops",
+    "timeout": "Timeout (seconds)",
+    "timeoutHint": "Maximum execution time for a single agent task",
+    "debugSection": "Agentic debug",
+    "taskLabel": "Task description",
+    "taskPlaceholder": "For example: list all TypeScript files under src and find the ones containing the 'export' keyword",
+    "run": "Run",
+    "abort": "Abort",
+    "clear": "Clear results",
+    "aboutTitle": "About Agentic mode",
+    "about": [
+      "When enabled, the AI can use tools to interact with the local file system",
+      "Follow-up features such as capability modules can use the Agentic workflow to build smarter results",
+      "The AI can read project files as context and generate content that fits the project",
+      "All file operations stay inside the project directory the user has authorized"
+    ]
+  },
+  "skill": {
+    "tabs": {
+      "llmCreate": "LLM creation",
+      "llmOptimize": "LLM optimization",
+      "agenticCreate": "Agentic creation"
+    },
+    "titleLlmCreate": "Skill LLM creation prompt template",
+    "titleLlmOptimize": "Skill LLM optimization prompt template",
+    "titleAgenticCreate": "Agentic skill creation prompt template",
+    "descLlmCreate": "Prompt template used when an LLM creates a skill. The template uses <code>{{placeholder}}</code> as the placeholder for the user's description.",
+    "descLlmOptimize": "Prompt template used when an LLM optimizes a skill. The template uses <code>{{current}}</code> as the placeholder for the current content and <code>{{target}}</code> as the placeholder for the optimization goal.",
+    "descAgenticCreate": "Prompt template used when Agentic mode creates a skill. The template uses <code>{{placeholder}}</code> as the placeholder for the user's description.",
+    "placeholderLlmCreate": "Enter a prompt template...\n\nMarkdown is supported. Use {{userDescription}} as the placeholder.",
+    "placeholderLlmOptimize": "Enter a prompt template...\n\nMarkdown is supported. Use {{currentContent}} and {{optimizeTarget}} as placeholders.",
+    "placeholderAgenticCreate": "Enter a prompt template...\n\nMarkdown is supported. Use {{userDescription}} as the placeholder.",
+    "emptyPreview": "Nothing to preview. Switch to edit mode and enter content.",
+    "usageTitle": "Usage notes",
+    "usage": {
+      "llmCreate": [
+        "When an LLM creates a skill, the system replaces the template placeholders with the user's description",
+        "The LLM generates the detailed skill content from the prompt",
+        "The generated result can be edited before it is saved",
+        "A skill is a reusable capability package that may contain scripts, reference documents, and examples"
+      ],
+      "llmOptimize": [
+        "When an LLM optimizes a skill, the system replaces the template placeholders with the current skill content and the optimization goal",
+        "The LLM improves the skill content based on the prompt",
+        "The optimized result can be previewed and compared before it is applied",
+        "The optimized result can still be edited manually"
+      ],
+      "agenticCreate": [
+        "When Agentic mode creates a skill, the system replaces the template placeholders with the user's description",
+        "The agent runs the task autonomously from the prompt and generates the skill content",
+        "The agent can use tools to read existing skill documents for reference",
+        "The generated result can be edited before it is saved"
+      ]
+    }
+  },
+  "knowledge": {
+    "tabs": {
+      "agenticCreate": "Agentic creation"
+    },
+    "title": "Knowledge Agentic creation prompt template",
+    "desc": "Prompt template used when Agentic mode creates knowledge. The template uses <code>{{placeholder}}</code> as the placeholder for the user's description.",
+    "placeholder": "Enter a prompt template...\n\nMarkdown is supported. Use {{userDescription}} as the placeholder.",
+    "emptyPreview": "Nothing to preview. Switch to edit mode and enter content.",
+    "usageTitle": "Usage notes",
+    "usage": [
+      "When Agentic mode creates knowledge, the system replaces the template placeholders with the user's description",
+      "The agent runs the task autonomously from the prompt and generates the knowledge content",
+      "The agent can use tools to read existing knowledge documents for reference",
+      "The generated result can be edited before it is saved",
+      "Knowledge documents can link to other documents with [[file.md|relation]]"
+    ]
+  },
+  "asset": {
+    "switchSuccess": "Switched"
+  }
+}

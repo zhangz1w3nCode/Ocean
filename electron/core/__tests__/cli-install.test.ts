@@ -1,11 +1,18 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { describe, expect, it, beforeEach, afterEach, beforeAll } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import * as crypto from 'node:crypto'
-import { canInstallCli, getCliPathHint, getCliStatusText, isCliUsable } from '../../../src/utils/cliStatus'
+import {
+  canInstallCli,
+  getCliPathHint,
+  getCliStatusText,
+  isCliUsable,
+  type CliTranslate,
+} from '../../../src/utils/cliStatus'
+import i18n, { initI18n } from '../../../src/i18n'
 
 /**
  * ocean-cli 安装 / 探测回归（临时目录模拟，不触碰真实系统路径）：
@@ -14,6 +21,13 @@ import { canInstallCli, getCliPathHint, getCliStatusText, isCliUsable } from '..
  * - 不删除非 Ocean 的同名文件
  * - check 的 working 判定只认 `--version --json`（不再因为 stderr 非空就置 true）
  */
+
+// 状态文案已迁到 i18n 资源：用真实 zh-CN 资源断言 UI 语义
+let t: CliTranslate
+beforeAll(async () => {
+  await initI18n('zh-CN')
+  t = (key, options) => i18n.t(key, { ns: 'settings', ...(options ?? {}) })
+})
 
 const require = createRequire(import.meta.url)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -286,8 +300,8 @@ describe('installCli 安装链路（临时目录）', () => {
       appPath: false,
     })
     expect(isCliUsable(st)).toBe(true)
-    expect(getCliStatusText(st)).toBe('已安装且可用')
-    expect(getCliStatusText(st)).not.toContain('重新安装')
+    expect(getCliStatusText(st, t)).toBe('已安装且可用')
+    expect(getCliStatusText(st, t)).not.toContain('重新安装')
     expect(canInstallCli(st)).toBe(false)
   })
 
@@ -382,7 +396,7 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
       appPath: true,
     })
     expect(isCliUsable(st)).toBe(true)
-    expect(getCliPathHint(st)).toBe(
+    expect(getCliPathHint(st, t)).toBe(
       `已安装到 ${good}，未检测到 shell 内置命令，可手动把该目录加入 PATH`,
     )
   })
@@ -546,8 +560,8 @@ describe('checkCliInstalled working 判定（--version --json 契约）', () => 
       })
       expect(isCliUsable(st)).toBe(true)
       // unknown 不是错误：状态文案仍是「已安装且可用」，不会提示重新安装。
-      expect(getCliStatusText(st)).toBe('已安装且可用')
-      expect(getCliStatusText(st)).not.toContain('重新安装')
+      expect(getCliStatusText(st, t)).toBe('已安装且可用')
+      expect(getCliStatusText(st, t)).not.toContain('重新安装')
     }
   })
 
@@ -649,8 +663,8 @@ describe('PR #142 第四轮复核回归', () => {
     // 3) 解析到路径即 installed=true；探测超时归为 unknown，不当作「未安装」
     expect(st).toMatchObject({ installed: true, working: false, commandPath: hang, workingState: 'unknown' })
     // 3b) unknown 不影响可用性显示：不显示「未安装」，也不误报「请重新安装」
-    expect(getCliStatusText(st)).not.toBe('未安装')
-    expect(getCliStatusText(st)).not.toContain('重新安装')
+    expect(getCliStatusText(st, t)).not.toBe('未安装')
+    expect(getCliStatusText(st, t)).not.toContain('重新安装')
 
     // 4) 无残留：超时整组 SIGKILL 后，后台 sleep 的 PID 必须消失（SIGKILL 异步投递，最多轮询 500ms）
     const sleepPid = Number(fs.readFileSync(pidFile, 'utf-8').trim())
@@ -710,7 +724,7 @@ describe('PR #142 第五轮 E2E 复验回归', () => {
     expect(isCliUsable(st)).toBe(false)
     // 坏文件要给出修复入口：可「重新安装」，状态文案提示无法正常运行
     expect(canInstallCli(st)).toBe(true)
-    expect(getCliStatusText(st)).toContain('无法正常运行')
+    expect(getCliStatusText(st, t)).toContain('无法正常运行')
   })
 
   it('P1 候选首位 0644 不可执行、次位可执行 -> 仍选定首位（不回退）并判 failed', async () => {
@@ -753,8 +767,8 @@ describe('PR #142 第五轮 E2E 复验回归', () => {
     // UI：unknown 不给「重新安装 CLI」按钮
     expect(canInstallCli(st)).toBe(false)
     // 主状态文案中性，不出现「重新安装」
-    expect(getCliStatusText(st)).not.toContain('重新安装')
-    expect(getCliStatusText(st)).not.toContain('无法正常运行')
+    expect(getCliStatusText(st, t)).not.toContain('重新安装')
+    expect(getCliStatusText(st, t)).not.toContain('无法正常运行')
   })
 })
 

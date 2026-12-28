@@ -2581,6 +2581,7 @@ const DEFAULT_APP_CONFIG: AppConfig = {
   maxRecentProjects: 10,
   sidebarNavOrder: ['agents', 'knowledges', 'workflows', 'nodes', 'resources'],
   assetRoot: 'claude',
+  language: 'zh-CN',
 }
 
 // 同步资产加载来源缓存

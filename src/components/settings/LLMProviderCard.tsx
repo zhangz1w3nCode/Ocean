@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Edit, Trash2, Zap } from 'lucide-react'
 import type { LLMProvider, LLMProviderType } from '../../types'
 import { Button } from '../ui/Button'
@@ -35,6 +36,7 @@ export const LLMProviderCard: FC<LLMProviderCardProps> = ({
   onTest,
   onToggleEnabled,
 }) => {
+  const { t } = useTranslation('settings')
   const badge = getProviderTypeBadge(provider.type)
 
   return (
@@ -60,7 +62,7 @@ export const LLMProviderCard: FC<LLMProviderCardProps> = ({
                 onTest()
               }}
               className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
-              title="测试连接"
+              title={t('llm.card.testConnection')}
             >
               <Zap size={14} />
             </button>
@@ -71,7 +73,7 @@ export const LLMProviderCard: FC<LLMProviderCardProps> = ({
                 onEdit()
               }}
               className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
-              title="编辑"
+              title={t('common:actions.edit')}
             >
               <Edit size={14} />
             </button>
@@ -82,7 +84,7 @@ export const LLMProviderCard: FC<LLMProviderCardProps> = ({
                 onDelete()
               }}
               className="p-1.5 rounded-md hover:bg-red-50 text-macos-text-secondary hover:text-macos-error opacity-0 group-hover:opacity-100 transition-opacity"
-              title="删除"
+              title={t('common:actions.delete')}
             >
               <Trash2 size={14} />
             </button>
@@ -106,7 +108,7 @@ export const LLMProviderCard: FC<LLMProviderCardProps> = ({
       <div className="mx-4 mb-4 p-4 rounded-lg bg-gray-50">
         {/* 启用开关 */}
         <div className="flex items-center justify-between">
-          <span className="text-xs text-gray-600">启用</span>
+          <span className="text-xs text-gray-600">{t('llm.card.enable')}</span>
           <Switch
             checked={provider.isEnabled}
             onChange={(checked) => onToggleEnabled(checked)}

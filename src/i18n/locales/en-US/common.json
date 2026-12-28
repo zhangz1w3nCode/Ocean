@@ -1,0 +1,24 @@
+{
+  "sidebar": {
+    "agents": "Agents",
+    "skills": "Skills",
+    "knowledges": "Knowledge",
+    "assets": "Assets",
+    "workflows": "Workflows",
+    "review": "Review",
+    "tasks": "Tasks",
+    "codebases": "Codebases",
+    "resources": "Resource Files",
+    "settings": "Settings",
+    "switchProject": "Switch Project"
+  },
+  "actions": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "preview": "Preview",
+    "resetToDefault": "Reset to defaults",
+    "add": "Add"
+  }
+}

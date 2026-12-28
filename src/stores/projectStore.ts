@@ -25,6 +25,7 @@ interface ProjectState {
   removeRecentProject: (projectId: string) => Promise<void>
   setCurrentProject: (project: Project | null) => void
   getAppConfig: () => AppConfig | null
+  updateAppConfig: (patch: Partial<AppConfig>) => Promise<boolean>
 }
 
 // 生成项目 ID（路径 hash）
@@ -50,6 +51,19 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   // 获取当前AppConfig
   getAppConfig: () => get().appConfig,
+
+  // 合并更新 AppConfig 并持久化：展开旧对象，保留 language / assetRoot / knowledgeGraphConfig 等所有字段
+  updateAppConfig: async (patch: Partial<AppConfig>) => {
+    const base: AppConfig = get().appConfig ?? {
+      recentProjects: get().recentProjects,
+      lastProjectPath: get().currentProject?.path ?? null,
+      maxRecentProjects: 10,
+    }
+    const config: AppConfig = { ...base, ...patch }
+    const saved = await saveAppConfig(config)
+    set({ appConfig: config })
+    return saved
+  },
 
   // 启动时加载应用配置
   loadAppConfigOnStart: async () => {
@@ -116,13 +130,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       let updatedRecentProjects = recentProjects.filter(p => p.path !== project.path)
       updatedRecentProjects = [updatedProject, ...updatedRecentProjects].slice(0, 10)
 
-      // 保存应用配置，保留sidebarNavOrder
+      // 保存应用配置：展开旧对象（不能手工重建，否则 language / assetRoot / knowledgeGraphConfig 会被静默丢掉）
       const config: AppConfig = {
+        ...(appConfig ?? {
+          recentProjects: updatedRecentProjects,
+          lastProjectPath: project.path,
+          maxRecentProjects: 10,
+        }),
         recentProjects: updatedRecentProjects,
         lastProjectPath: project.path,
         maxRecentProjects: 10,
-        sidebarNavOrder: appConfig?.sidebarNavOrder,
-        sidebarCollapsed: appConfig?.sidebarCollapsed,
       }
       await saveAppConfig(config)
 
@@ -189,13 +206,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const { recentProjects, appConfig } = get()
     const updatedRecentProjects = recentProjects.filter(p => p.id !== projectId)
 
-    // 保存应用配置，保留sidebarNavOrder
+    // 保存应用配置：展开旧对象（不能手工重建，否则 language / assetRoot / knowledgeGraphConfig 会被静默丢掉）
     const config: AppConfig = {
+      ...(appConfig ?? {
+        recentProjects: updatedRecentProjects,
+        lastProjectPath: get().currentProject?.path || null,
+        maxRecentProjects: 10,
+      }),
       recentProjects: updatedRecentProjects,
       lastProjectPath: get().currentProject?.path || null,
       maxRecentProjects: 10,
-      sidebarNavOrder: appConfig?.sidebarNavOrder,
-      sidebarCollapsed: appConfig?.sidebarCollapsed,
     }
     await saveAppConfig(config)
 

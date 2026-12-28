@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
   DndContext,
@@ -22,30 +23,31 @@ import { useAppStore, type PageType } from '../../stores/appStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { prefetchPage } from '../../pages/lazyPages'
 
-// 导航项定义
-const navItemDefinitions: { id: PageType; label: string; icon: typeof Bot }[] = [
-  { id: 'agents', label: '智能体', icon: Bot },
-  { id: 'skills', label: '技能', icon: Wand2 },
-  { id: 'knowledges', label: '知识', icon: BookOpen },
-  { id: 'assets', label: '资产', icon: Boxes },
-  { id: 'workflows', label: '工作流', icon: FolderGit2 },
-  { id: 'review', label: '审核', icon: ShieldCheck },
-  { id: 'tasks', label: '任务', icon: ClipboardList },
-  { id: 'codebases', label: '代码库', icon: Code },
-  { id: 'resources', label: '资源文件', icon: Folder },
-  { id: 'settings', label: '设置', icon: Settings },
+// 导航项定义：只存 i18n key，不在 import 时把标签翻译死（语言切换后要能重渲染）
+const navItemDefinitions: { id: PageType; labelKey: string; icon: typeof Bot }[] = [
+  { id: 'agents', labelKey: 'sidebar.agents', icon: Bot },
+  { id: 'skills', labelKey: 'sidebar.skills', icon: Wand2 },
+  { id: 'knowledges', labelKey: 'sidebar.knowledges', icon: BookOpen },
+  { id: 'assets', labelKey: 'sidebar.assets', icon: Boxes },
+  { id: 'workflows', labelKey: 'sidebar.workflows', icon: FolderGit2 },
+  { id: 'review', labelKey: 'sidebar.review', icon: ShieldCheck },
+  { id: 'tasks', labelKey: 'sidebar.tasks', icon: ClipboardList },
+  { id: 'codebases', labelKey: 'sidebar.codebases', icon: Code },
+  { id: 'resources', labelKey: 'sidebar.resources', icon: Folder },
+  { id: 'settings', labelKey: 'sidebar.settings', icon: Settings },
 ]
 
 interface SortableNavItemProps {
   id: PageType
-  label: string
+  labelKey: string
   icon: typeof Bot
   isActive: boolean
   onClick: () => void
   onPrefetch?: () => void
 }
 
-const SortableNavItem: FC<SortableNavItemProps> = ({ id, label, icon: Icon, isActive, onClick, onPrefetch }) => {
+const SortableNavItem: FC<SortableNavItemProps> = ({ id, labelKey, icon: Icon, isActive, onClick, onPrefetch }) => {
+  const { t } = useTranslation('common')
   const {
     attributes,
     listeners,
@@ -90,13 +92,14 @@ const SortableNavItem: FC<SortableNavItemProps> = ({ id, label, icon: Icon, isAc
         {isActive && <div className="w-1" />}
 
         <Icon size={20} strokeWidth={1.5} />
-        <span className="flex-1 text-left">{label}</span>
+        <span className="flex-1 text-left">{t(labelKey)}</span>
       </motion.button>
     </div>
   )
 }
 
 export const Sidebar: FC = () => {
+  const { t } = useTranslation('common')
   const { currentPage, setCurrentPage, isEditing, stopEditing, startSwitchingProject, sidebarNavOrder, setSidebarNavOrder } = useAppStore()
   const { setCurrentProject } = useProjectStore()
 
@@ -228,7 +231,7 @@ export const Sidebar: FC = () => {
               <SortableNavItem
                 key={item.id}
                 id={item.id}
-                label={item.label}
+                labelKey={item.labelKey}
                 icon={item.icon}
                 isActive={currentPage === item.id}
                 onClick={() => handleNavClick(item.id)}
@@ -247,7 +250,7 @@ export const Sidebar: FC = () => {
           className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-macos-text-secondary hover:bg-gray-200/50 hover:text-macos-text transition-colors"
         >
           <ArrowRightLeft size={16} />
-          <span>切换项目</span>
+          <span>{t('sidebar.switchProject')}</span>
         </button>
       </div>
     </aside>
