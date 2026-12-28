@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -21,6 +21,8 @@ const stub = req('./server/electron-stub.cjs') as {
   dialog: { showOpenDialog: (window: unknown, options: Record<string, unknown>) => Promise<unknown> }
   handlers: Map<string, (...args: unknown[]) => unknown>
   buildChooseFolderPrompt: (options: Record<string, unknown>) => string
+  pushEmitter: { on: (event: string, listener: (payload: any) => void) => void; removeListener: (event: string, listener: (payload: any) => void) => void }
+  ready: Promise<void>
 }
 
 const userDataDir = join(tmp, 'user-data')
@@ -165,5 +167,85 @@ describe('CLI IPC handler 语言接线', () => {
     expect(await call('set-project-path', null)).toEqual({ success: true })
     await call('open-folder-dialog')
     expect(lastOpenDialogOptions).toMatchObject({ title: '选择项目文件夹' })
+  })
+})
+
+describe('主进程语言缓存（P2-1：每个 IPC 不再同步读 general.json）', () => {
+  const gs = req('./server/generalSettings.cjs') as { readGeneralSettings: (p: string) => unknown }
+  const realRead = gs.readGeneralSettings
+  let reads = 0
+
+  beforeAll(() => {
+    gs.readGeneralSettings = (p: string) => { reads++; return realRead(p) }
+  })
+  afterAll(() => {
+    gs.readGeneralSettings = realRead
+  })
+
+  it('同一项目连续 50 次 IPC 最多只读一次 general.json', async () => {
+    expect(await call('set-project-path', enProject)).toMatchObject({ success: true })
+    reads = 0
+    for (let i = 0; i < 50; i++) await call('get-app-version')
+    expect(reads).toBeLessThanOrEqual(1)
+  })
+
+  it('切换项目使缓存失效：en → zh → en 语言随之切换', async () => {
+    await call('set-project-path', enProject)
+    await call('open-folder-dialog')
+    expect(lastOpenDialogOptions).toMatchObject({ title: 'Select Project Folder' })
+
+    await call('set-project-path', zhProject)
+    await call('open-folder-dialog')
+    expect(lastOpenDialogOptions).toMatchObject({ title: '选择项目文件夹' })
+
+    await call('set-project-path', enProject)
+    await call('open-folder-dialog')
+    expect(lastOpenDialogOptions).toMatchObject({ title: 'Select Project Folder' })
+  })
+
+  it('保存通用设置（语言变更）使缓存失效', async () => {
+    await call('set-project-path', zhProject)
+    await call('open-folder-dialog')
+    expect(lastOpenDialogOptions).toMatchObject({ title: '选择项目文件夹' })
+    try {
+      await call('save-general-settings', { language: 'en-US' })
+      await call('open-folder-dialog')
+      expect(lastOpenDialogOptions).toMatchObject({ title: 'Select Project Folder' })
+    } finally {
+      await call('save-general-settings', { language: 'zh-CN' })
+    }
+  })
+})
+
+describe('Agent Loop 推送事件本地化（P2-2：webContents.send 绕过 ipcMain.handle）', () => {
+  const captureAgentLoopEvents = async (project: string) => {
+    await stub.ready
+    await Promise.resolve()
+    await call('set-project-path', project)
+    const events: any[] = []
+    const listener = ({ channel, payload }: { channel: string; payload: any }) => {
+      if (channel === 'agent-loop-event') events.push(payload)
+    }
+    stub.pushEmitter.on('push', listener)
+    try {
+      // timeout:-1 → 循环首轮立即抛「执行超时」，稳定走 error + agent_end 推送分支
+      await call('run-agent-loop', {
+        provider: {}, model: 'm', tools: [], maxIterations: 1, timeout: -1, projectPath: project, task: 't',
+      })
+    } finally {
+      stub.pushEmitter.removeListener('push', listener)
+    }
+    return events
+  }
+
+  it('en 项目：推送的 error 与 agent_end.result 走同一字典（英文）', async () => {
+    const events = await captureAgentLoopEvents(enProject)
+    expect(events.find((e) => e.type === 'error')?.data.error).toBe('Execution timed out')
+    expect(events.find((e) => e.type === 'agent_end')?.data.result).toBe('Execution timed out')
+  })
+
+  it('zh 项目：推送保持中文原文', async () => {
+    const events = await captureAgentLoopEvents(zhProject)
+    expect(events.find((e) => e.type === 'error')?.data.error).toBe('执行超时')
   })
 })

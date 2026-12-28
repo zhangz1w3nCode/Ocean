@@ -3,6 +3,7 @@ import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { CodebaseInfo, CreateCodebasePayload } from '../types'
 import { useProjectStore } from './projectStore'
 import i18n from '../i18n'
+import { localizeMainErrorResult } from '../i18n/mainErrorMessages'
 
 // 代码库 store：渲染进程经 Node 直连（nodeIntegration）调用桌面端适配模块
 // （electron/source/desktop/codebases.ts 编译产物，core 内联为单文件）。
@@ -127,13 +128,13 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
     set({ isBusy: true })
     try {
       const r = await m.createCodebase(projectRoot(), name, payload)
-      if (!r.success) return { success: false, error: r.error }
+      if (!r.success) return localizeMainErrorResult({ success: false, error: r.error }, i18n.language)
       await get().loadCodebases()
       return { success: true }
     } catch (e: any) {
       // 兕底：core 已收敛契约，此处防未知异常冒泡为 unhandled rejection
       console.error('createCodebase 异常:', e)
-      return { success: false, error: e?.message || String(e) }
+      return localizeMainErrorResult({ success: false, error: e?.message || String(e) }, i18n.language)
     } finally {
       set({ isBusy: false })
     }
@@ -144,12 +145,12 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
     if (!m) return unavailable(i18n.t('codebases:actions.update'))
     try {
       const r = await m.updateCodebase(projectRoot(), name, content)
-      if (!r.success) return { success: false, error: r.error }
+      if (!r.success) return localizeMainErrorResult({ success: false, error: r.error }, i18n.language)
       await get().loadCodebases()
       return { success: true }
     } catch (e: any) {
       console.error('updateCodebaseReadme 异常:', e)
-      return { success: false, error: e?.message || String(e) }
+      return localizeMainErrorResult({ success: false, error: e?.message || String(e) }, i18n.language)
     }
   },
 
@@ -158,12 +159,12 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
     if (!m) return unavailable(i18n.t('codebases:actions.delete'))
     try {
       const r = await m.deleteCodebase(projectRoot(), name)
-      if (!r.success) return { success: false, error: r.error }
+      if (!r.success) return localizeMainErrorResult({ success: false, error: r.error }, i18n.language)
       set({ codebases: get().codebases.filter(c => c.name !== name) })
       return { success: true }
     } catch (e: any) {
       console.error('deleteCodebase 异常:', e)
-      return { success: false, error: e?.message || String(e) }
+      return localizeMainErrorResult({ success: false, error: e?.message || String(e) }, i18n.language)
     }
   },
 

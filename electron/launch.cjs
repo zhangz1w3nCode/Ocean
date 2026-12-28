@@ -8,6 +8,23 @@ const cliInstall = require('./cli-install.cjs')
 const generalSettings = require('./server/generalSettings.cjs')
 const i18n = require('./i18n.cjs')
 const dialogOptions = require('./dialogOptions.cjs')
+// 错误文案本地化的唯一 choke point：所有 ipcMain.handle 的返回值/异常在这里统一过一遍
+// electron/i18n/errors/{zh,en}.json，界面侧（toast / inline / i18n 插值）不再分别接线。
+// 必须在任何 handler 注册之前安装：下面的 webServerHost.cjs 在 require 时就会注册 handler。
+// 语言延迟解析（handler 执行时才读当前项目），避免启动期项目未定就锁死语言。
+// 词典/安装失败只降级成「不翻译」，不允许把应用启动打挂。
+let errorI18n = null
+try {
+  errorI18n = require('./i18n/errors.cjs')
+  errorI18n.installIpcErrorLocalization(ipcMain, {
+    getLanguage: () => mainLanguage(),
+    isDev: !app.isPackaged,
+  })
+} catch (error) {
+  errorI18n = null
+  console.warn('[i18n] 主进程错误文案映射未启用，错误文案将原样透出:', error)
+}
+
 // 网页端宿主：自己注册 web-server-* IPC handler；在网页端子进程内自动禁用
 require('./server/webServerHost.cjs')
 
@@ -23,11 +40,23 @@ const getAppConfigPath = () => {
 // 主进程当前语言：显式参数 > 当前实际项目 .ocean/setting/general.json > 缺省 zh-CN。
 // 项目选择页会通过 set-project-path(null) 清空 currentProjectPath；此时不能沿用
 // flow-editor-config.json 的 lastProjectPath，否则页面已重置中文但原生对话框仍是旧项目语言。
-const mainLanguage = (explicitLang) => i18n.resolveLanguage({
-  explicitLang,
-  appConfig: currentProjectPath ? { lastProjectPath: currentProjectPath } : null,
-  readGeneralSettings: generalSettings.readGeneralSettings,
-})
+// 进程内缓存：项目内每个 handler 都会调用 mainLanguage()，若每次都读盘（general.json），
+// 100 个 IPC 就是 100 次同步读。改为缓存最近一次结果，在「切换项目 / 保存通用设置」时失效。
+let mainLanguageCache = { projectPath: undefined, value: null }
+const invalidateMainLanguageCache = () => { mainLanguageCache = { projectPath: undefined, value: null } }
+const mainLanguage = (explicitLang) => {
+  // 显式语言直接采用，不进缓存（避免把它记到项目键上）
+  if (i18n.isSupportedLanguage(explicitLang)) return explicitLang
+  const cacheKey = currentProjectPath || ''
+  if (mainLanguageCache.projectPath === cacheKey && mainLanguageCache.value) return mainLanguageCache.value
+  const value = i18n.resolveLanguage({
+    explicitLang,
+    appConfig: currentProjectPath ? { lastProjectPath: currentProjectPath } : null,
+    readGeneralSettings: generalSettings.readGeneralSettings,
+  })
+  mainLanguageCache = { projectPath: cacheKey, value }
+  return value
+}
 
 // 生成路径 hash 作为项目 ID
 const generateProjectId = (projectPath) => {
@@ -46,6 +75,8 @@ const getProjectRoot = () => {
 // 设置项目路径
 const setProjectPath = (projectPath) => {
   currentProjectPath = typeof projectPath === 'string' && projectPath ? projectPath : null
+  // 项目切换：语言缓存失效，下次 mainLanguage() 重新读取目标项目的 general.json
+  invalidateMainLanguageCache()
   if (!currentProjectPath) return
   // 网页端按目标项目的通用设置自动启停/跟随
   try { require('./server/webServerHost.cjs').syncProject(currentProjectPath) } catch {}
@@ -1308,6 +1339,8 @@ ipcMain.handle('save-general-settings', (_, settings, projectPath) => {
       return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()) }
     }
     generalSettings.updateGeneralSettings(settingsRoot, settings)
+    // 语言变更：写盘后让语言缓存失效，立即按新的 general.json 生效
+    invalidateMainLanguageCache()
     return { success: true }
   } catch (error) {
     console.error('保存通用设置失败:', error)
@@ -1566,14 +1599,31 @@ ipcMain.handle('test-executable-path', async (_, filePath) => {
 })
 
 /**
+ * E2E / CI 专用封闭开关（仅开发态生效，打包后永不可用）：
+ * 把「app 内置 CLI」指向一个确定不存在的路径，并关闭登录 shell / PATH 探测，
+ * 从而无论宿主是否装过 ocean CLI、是否已 build:cli，都能稳定复现
+ * 「CLI 缺失 → 安装失败」这条错误文案路径，避免 E2E 依赖真实环境（测试不封闭）。
+ */
+const TEST_CLI_SANDBOX = !app.isPackaged && process.env.OCEAN_TEST_CLI_SANDBOX === '1'
+// 用稳定、显眼的假路径（macOS/Linux 固定 /tmp；Windows 退回系统临时目录），
+// 让错误文案/截图里的路径跨机器可复现，且一眼能看出是测试注入。
+const TEST_CLI_MISSING_DIR = process.platform === 'win32'
+  ? path.join(os.tmpdir(), 'ocean-e2e-no-cli')
+  : '/tmp/ocean-e2e-no-cli'
+const TEST_CLI_MISSING_BINARY = TEST_CLI_SANDBOX ? path.join(TEST_CLI_MISSING_DIR, 'ocean') : null
+const cliSandboxOptions = () => (TEST_CLI_SANDBOX ? { usePathLookup: false, candidatePaths: [] } : {})
+
+/**
  * Ocean CLI 二进制路径。
  * 打包后：Contents/Resources/cli/ocean（extraResources 只放这一枚二进制）；
  * 开发环境：build:cli 产出的 electron/dist/cli/ocean。
  */
-const getAppCliBinaryPath = () =>
-  app.isPackaged
+const getAppCliBinaryPath = () => {
+  if (TEST_CLI_MISSING_BINARY) return TEST_CLI_MISSING_BINARY
+  return app.isPackaged
     ? path.join(process.resourcesPath, 'cli', 'ocean')
     : path.join(__dirname, 'dist', 'cli', 'ocean')
+}
 
 /**
  * 检查 ocean CLI 是否已安装且可用（--version --json 契约，2 秒超时）
@@ -1586,6 +1636,7 @@ ipcMain.handle('check-cli-installed', async () => {
     // 同时让别人的同名可执行文件不再被当成我们的 CLI。
     binaryPath: getAppCliBinaryPath(),
     lang: mainLanguage(),
+    ...cliSandboxOptions(),
   })
 })
 
@@ -1599,6 +1650,7 @@ ipcMain.handle('install-cli', async () => {
     binaryPath: getAppCliBinaryPath(),
     currentProjectPath,
     lang: mainLanguage(),
+    ...cliSandboxOptions(),
   })
 })
 
@@ -2034,8 +2086,18 @@ let agentLoopAbortController = null
  */
 const sendAgentLoopEvent = (event) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
+    // 推送通道（webContents.send / 网页端 SSE）不经过 ipcMain.handle 包装，
+    // 这里在发送端过一遍同一字典，避免 en 项目里 error/result 仍中文。
+    let localized = event
+    if (errorI18n && typeof errorI18n.localizePushEvent === 'function') {
+      try {
+        localized = errorI18n.localizePushEvent(event, mainLanguage())
+      } catch {
+        localized = event
+      }
+    }
     mainWindow.webContents.send('agent-loop-event', {
-      ...event,
+      ...localized,
       timestamp: new Date().toISOString()
     })
   }

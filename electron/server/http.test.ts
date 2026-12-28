@@ -207,4 +207,43 @@ describe('HTTP API 层', () => {
     const extra = [...HTTP_ALLOWED_CHANNELS].filter((ch: string) => !webChannels.has(ch))
     expect(extra).toEqual([])
   })
+
+  it('P2-4 http.cjs 直出的 401/404 文案按当前项目语言本地化（en 英文 / zh 中文）', async () => {
+    const CJK = /[\u3400-\u9fff]/
+    const mkProject = (name: string, language: string) => {
+      const dir = join(tmp, name)
+      mkdirSync(join(dir, '.ocean', 'setting'), { recursive: true })
+      writeFileSync(join(dir, '.ocean', 'setting', 'general.json'), JSON.stringify({ language }))
+      return dir
+    }
+    const enProj = mkProject('proj-http-en', 'en-US')
+    const zhProj = mkProject('proj-http-zh', 'zh-CN')
+    // 缺失 dist → 触发 404 直出文案
+    const second = createServer({ handlers, pushEmitter, distDir: join(tmp, 'missing-dist'), token: 'second-token' })
+    await new Promise<void>((r) => second.server.listen(0, '127.0.0.1', r))
+    const b2 = `http://127.0.0.1:${second.server.address().port}`
+    const hit401 = () => fetch(`${b2}/api/ipc/get-app-version`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: [] }),
+    }).then(async (r) => ({ status: r.status, body: await r.json() as any }))
+    try {
+      await second.invoke('set-project-path', enProj)
+      const r401 = await hit401()
+      expect(r401.status).toBe(401)
+      expect(r401.body.error).toContain('token')
+      expect(r401.body.error).not.toMatch(CJK)
+
+      const r404 = await fetch(`${b2}/`)
+      expect(r404.status).toBe(404)
+      const body404 = await r404.json() as any
+      expect(body404.error).toContain('pnpm web:build')
+      expect(body404.error).not.toMatch(CJK)
+
+      // 切到 zh 项目：同一出口立即回中文（同时验证缓存随项目切换失效）
+      await second.invoke('set-project-path', zhProj)
+      const z401 = await hit401()
+      expect(z401.body.error).toMatch(CJK)
+    } finally {
+      await new Promise<void>((r) => second.server.close(r))
+    }
+  })
 })

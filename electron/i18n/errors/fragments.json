@@ -1,0 +1,14 @@
+{
+  "note": "错误文案里被模板变量拼进来的中文片段。只在「整句命中模板后、参数值精确等于片段」时替换，避免误伤中文路径/文件名。",
+  "fragments": {
+    "（除知识外的资产名不能包含 /）": " (asset names other than knowledge must not contain /)",
+    "。思考耗尽了最大输出 token 预算，请提高工作流设置中的「最大输出 token」": ". The model exhausted its max output token budget; raise “Max output tokens” in the workflow settings",
+    "处理人": "assignee",
+    "初始上下文": "initial context",
+    "关联仓库": "related repositories",
+    "标签": "tags",
+    "关联任务": "related tasks",
+    "绑定工作流": "bound workflow",
+    "绑定工作流实例": "bound workflow instance"
+  }
+}
