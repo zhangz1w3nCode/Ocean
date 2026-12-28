@@ -1,9 +1,10 @@
 // Electron 本地存储工具
 
-import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
+import { DEFAULT_LANGUAGE, normalizeLanguage } from '../i18n'
 import { assetRootToSide, composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
@@ -179,8 +180,8 @@ declare global {
       saveSkillTemplateFile: (templateType: 'llm-create' | 'agentic-create' | 'llm-optimize', content: string) => Promise<{ success: boolean; error?: string }>
       loadSkillTemplateFile: (templateType: 'llm-create' | 'agentic-create' | 'llm-optimize') => Promise<{ success: boolean; content: string | null; error?: string }>
       // 项目级通用设置（<项目>/.ocean/setting/general.json）
-      loadGeneralSettings?: () => Promise<{ success: boolean; settings?: Record<string, unknown> | null; error?: string }>
-      saveGeneralSettings?: (settings: Record<string, unknown>) => Promise<{ success: boolean; error?: string }>
+      loadGeneralSettings?: (projectPath?: string | null) => Promise<{ success: boolean; settings?: Record<string, unknown> | null; error?: string }>
+      saveGeneralSettings?: (settings: Record<string, unknown>, projectPath?: string | null) => Promise<{ success: boolean; error?: string }>
       // 网页端宿主 API（仅桌面端提供；网页端浏览器内为 undefined）
       webServerStatus?: () => Promise<{ running: boolean; port: number | null; pid: number | null; project: string | null }>
       webServerStart?: (projectPath: string) => Promise<{ success: boolean; alreadyRunning?: boolean; port?: number; pid?: number; error?: string }>
@@ -2581,12 +2582,89 @@ const DEFAULT_APP_CONFIG: AppConfig = {
   maxRecentProjects: 10,
   sidebarNavOrder: ['agents', 'knowledges', 'workflows', 'nodes', 'resources'],
   assetRoot: 'claude',
-  language: 'zh-CN',
+}
+
+const createDefaultAppConfig = (): AppConfig => ({
+  ...DEFAULT_APP_CONFIG,
+  recentProjects: [...DEFAULT_APP_CONFIG.recentProjects],
+  sidebarNavOrder: DEFAULT_APP_CONFIG.sidebarNavOrder ? [...DEFAULT_APP_CONFIG.sidebarNavOrder] : undefined,
+})
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isFinitePositiveNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+
+const isAssetRoot = (value: unknown): value is AssetRoot =>
+  value === 'claude' || value === 'pi' || value === 'codex'
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string')
+
+const isKnowledgeGraphConfig = (value: unknown): value is KnowledgeGraphConfig => {
+  if (!isPlainObject(value)) return false
+  const numericKeys = [
+    'nodeSize', 'linkDistance', 'linkWidth', 'labelSize', 'relationLabelSize',
+    'centerForce', 'linkStrength', 'chargeStrength',
+  ] as const
+  return numericKeys.every((key) => isFinitePositiveNumber(value[key]) || value[key] === 0) &&
+    typeof value.showRelationLabel === 'boolean'
+}
+
+// 最近项目是首屏直接消费的数组：只保留路径有效的条目，并补齐旧配置可能缺失的展示字段。
+const normalizeRecentProjects = (value: unknown): AppConfig['recentProjects'] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!isPlainObject(item) || typeof item.path !== 'string' || !item.path) return []
+    const projectPath = item.path
+    const fallbackName = projectPath.split(/[\\/]/).filter(Boolean).pop() || projectPath
+    return [{
+      id: typeof item.id === 'string' && item.id ? item.id : projectPath,
+      name: typeof item.name === 'string' && item.name ? item.name : fallbackName,
+      path: projectPath,
+      lastOpenedAt: typeof item.lastOpenedAt === 'string' ? item.lastOpenedAt : '',
+    }]
+  })
+}
+
+// loadAppConfig 的唯一出口：无论来自 localStorage 还是 IPC，都先与默认配置合并并校验形状。
+const normalizeAppConfig = (value: unknown): AppConfig => {
+  const defaults = createDefaultAppConfig()
+  if (!isPlainObject(value)) return defaults
+
+  const lastProjectPath =
+    typeof value.lastProjectPath === 'string' || value.lastProjectPath === null
+      ? value.lastProjectPath
+      : defaults.lastProjectPath
+
+  return {
+    ...defaults,
+    recentProjects: normalizeRecentProjects(value.recentProjects),
+    lastProjectPath,
+    maxRecentProjects: isFinitePositiveNumber(value.maxRecentProjects)
+      ? value.maxRecentProjects
+      : defaults.maxRecentProjects,
+    sidebarNavOrder: isStringArray(value.sidebarNavOrder)
+      ? [...value.sidebarNavOrder]
+      : defaults.sidebarNavOrder,
+    assetRoot: isAssetRoot(value.assetRoot) ? value.assetRoot : defaults.assetRoot,
+    ...(typeof value.sidebarCollapsed === 'boolean' ? { sidebarCollapsed: value.sidebarCollapsed } : {}),
+    ...(isKnowledgeGraphConfig(value.knowledgeGraphConfig)
+      ? { knowledgeGraphConfig: value.knowledgeGraphConfig }
+      : {}),
+  }
 }
 
 // 同步资产加载来源缓存
 const syncAssetRootCache = (config: AppConfig) => {
   updateCachedAssetRoot(config.assetRoot ?? 'claude')
+}
+
+const parseAppConfig = (raw: unknown): AppConfig => {
+  const config = normalizeAppConfig(raw)
+  syncAssetRootCache(config)
+  return config
 }
 
 // 加载应用配置
@@ -2595,33 +2673,53 @@ export const loadAppConfig = async (): Promise<AppConfig> => {
     // 浏览器环境：使用 localStorage
     try {
       const data = localStorage.getItem(APP_CONFIG_KEY)
-      if (!data) {
-        syncAssetRootCache(DEFAULT_APP_CONFIG)
-        return DEFAULT_APP_CONFIG
-      }
-      const parsed = JSON.parse(data)
-      syncAssetRootCache(parsed)
-      return parsed
+      if (!data) return parseAppConfig(null)
+      return parseAppConfig(JSON.parse(data))
     } catch (error) {
       console.error('从 localStorage 加载应用配置失败:', error)
-      syncAssetRootCache(DEFAULT_APP_CONFIG)
-      return DEFAULT_APP_CONFIG
+      return parseAppConfig(null)
     }
   }
 
   // Electron 环境
   try {
     const result = await window.electronAPI!.loadAppConfig()
-    if (result.success) {
-      syncAssetRootCache(result.config)
-      return result.config
-    }
-    syncAssetRootCache(DEFAULT_APP_CONFIG)
-    return DEFAULT_APP_CONFIG
+    return parseAppConfig(result.success ? result.config : null)
   } catch (error) {
     console.error('加载应用配置失败:', error)
-    syncAssetRootCache(DEFAULT_APP_CONFIG)
-    return DEFAULT_APP_CONFIG
+    return parseAppConfig(null)
+  }
+}
+
+// 读取项目级语言：<project>/.ocean/setting/general.json 的 language 字段。
+// 文件缺失、JSON 损坏、language 缺失/非法一律回落 zh-CN，不创建文件。
+export const loadProjectLanguage = async (projectPath?: string | null): Promise<AppLanguage> => {
+  if (!projectPath || !isElectron()) return DEFAULT_LANGUAGE
+  try {
+    const result = await window.electronAPI!.loadGeneralSettings?.(projectPath)
+    if (!result?.success || !result.settings) return DEFAULT_LANGUAGE
+    return normalizeLanguage(result.settings.language)
+  } catch (error) {
+    console.error('加载项目语言失败:', error)
+    return DEFAULT_LANGUAGE
+  }
+}
+
+// 只提交 { language }；主进程 handler 负责 read-merge-write，保留 general.json 其它键。
+export const saveProjectLanguage = async (
+  projectPath: string | null | undefined,
+  language: AppLanguage,
+): Promise<boolean> => {
+  if (!projectPath || !isElectron()) return false
+  try {
+    const result = await window.electronAPI!.saveGeneralSettings?.(
+      { language: normalizeLanguage(language) },
+      projectPath,
+    )
+    return !!result?.success
+  } catch (error) {
+    console.error('保存项目语言失败:', error)
+    return false
   }
 }
 

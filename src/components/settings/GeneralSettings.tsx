@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Settings, CheckCircle2, AlertCircle, Loader2, Terminal, RefreshCw, FileText, Globe, Copy } from 'lucide-react'
@@ -12,6 +12,13 @@ import { canInstallCli, getCliCheckToast, getCliInstallToast, getCliPathHint, ge
 
 export const GeneralSettings: FC = () => {
   const { t } = useTranslation('settings')
+  // 数据加载函数不能依赖 t：语言切换会改变 t 身份，若写进 useCallback 依赖会导致
+  // GeneralSettings 每次换语言都重新执行 CLI shell 探测和 skill 文件读取。
+  // 这里用 ref 持有最新 t，仅用于用户可见的 toast 文案。
+  const tRef = useRef(t)
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
   // cliStatus 的文案函数是纯函数，显式注入绑定 settings 命名空间的 t
   const translateCli: CliTranslate = (key, options) => t(key, options ?? {})
   const { addToast } = useToastStore()
@@ -81,18 +88,18 @@ export const GeneralSettings: FC = () => {
       const result = await window.electronAPI?.checkCliInstalled()
       setCliStatus(result ?? null)
       if (showToast) {
-        const toast = getCliCheckToast(result, translateCli)
+        const toast = getCliCheckToast(result, (key, options) => tRef.current(key, options ?? {}))
         addToast(toast.text, toast.type)
       }
       return result ?? null
     } catch {
       setCliStatus(null)
-      if (showToast) addToast(t('common.checkFailed'), 'error')
+      if (showToast) addToast(tRef.current('common.checkFailed'), 'error')
       return null
     } finally {
       setChecking(false)
     }
-  }, [addToast, t])
+  }, [addToast])
 
   const installCli = useCallback(async () => {
     setInstalling(true)
@@ -121,17 +128,17 @@ export const GeneralSettings: FC = () => {
       setSkillInstalled(installed)
       if (showToast) {
         addToast(
-          installed ? t('general.skill.installedToast') : t('general.skill.notInstalledToast'),
+          installed ? tRef.current('general.skill.installedToast') : tRef.current('general.skill.notInstalledToast'),
           installed ? 'success' : 'info',
         )
       }
     } catch {
       setSkillInstalled(null)
-      if (showToast) addToast(t('common.checkFailed'), 'error')
+      if (showToast) addToast(tRef.current('common.checkFailed'), 'error')
     } finally {
       setCheckingSkill(false)
     }
-  }, [addToast, t])
+  }, [addToast])
 
   const installSkill = useCallback(async () => {
     setInstallingSkill(true)

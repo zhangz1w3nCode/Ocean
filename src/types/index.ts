@@ -29,7 +29,7 @@ export interface KnowledgeGraphConfig {
 // 资产来源：决定 agent frontmatter 读取/写入哪一侧块（pi / claude / codex）
 export type AssetRoot = 'claude' | 'pi' | 'codex'
 
-// 界面语言（应用级偏好，持久化在 AppConfig.language，不随项目切换）
+// 界面语言（项目级偏好，持久化在当前项目 .ocean/setting/general.json）
 export type AppLanguage = 'zh-CN' | 'en-US'
 
 // 应用配置
@@ -41,7 +41,6 @@ export interface AppConfig {
   knowledgeGraphConfig?: KnowledgeGraphConfig  // 知识图谱配置
   assetRoot?: AssetRoot          // 资产来源（决定 agent YAML 的 pi/claude/codex 分块）
   sidebarCollapsed?: boolean     // 侧边栏是否折叠隐藏
-  language?: AppLanguage         // 界面语言，缺省按 'zh-CN' 兜底
 }
 
 // 导入 React Flow 类型用于 Workflow

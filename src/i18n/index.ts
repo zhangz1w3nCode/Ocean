@@ -53,7 +53,7 @@ export const initI18n = async (language: AppLanguage): Promise<void> => {
   syncDocumentLanguage(lng)
 }
 
-/** 切换渲染层语言并同步 <html lang>；持久化由调用方负责写回 AppConfig。 */
+/** 切换渲染层语言并同步 <html lang>；持久化由调用方负责写回当前项目 general.json。 */
 export const changeAppLanguage = async (language: AppLanguage): Promise<void> => {
   const lng = normalizeLanguage(language)
   await i18n.changeLanguage(lng)
