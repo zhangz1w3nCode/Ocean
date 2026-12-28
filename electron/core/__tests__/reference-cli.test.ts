@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -714,6 +715,8 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     const a1 = first.results.find((item) => item.name === 'a')!
     expect(a1.action).toBe('failed')
     expect(a1.reason).toMatch(/空白/)
+    // 磁盘主文档其实读到了，不能再叠加「都没有可用的主文档」的误导文案
+    expect(a1.reason).not.toMatch(/都不能|都没有可用的主文档/)
     expect(listQueue(root, 'pending')).toHaveLength(0)
 
     // 二次执行：仍是 failed，绝不 queued/pending-exists，也不会多出队列目录
@@ -740,6 +743,24 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     expect(listQueue(root, 'pending').find((entry) => entry.name === 'fresh')!.source).toBe('create')
   })
 
+  it('R2 回归：HEAD 里非规范大小写扩展名（A.MD）按 create 处理，基线可过、可 approve', () => {
+    const root = setupManaged()
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    // 非规范路径：系统认的资产路径是 nodes/A.md，HEAD 里只有 nodes/A.MD
+    write(root, 'nodes/A.MD', '---\nname: A\nreference: [{ type: nodes, name: wrong }]\n---\n\n[[`nodes/t.md`]]\n')
+    commitAll(root, 'baseline: uppercase extension')
+
+    const report = referenceInit(root)
+    const a = report.results.find((item) => item.kind === 'nodes' && item.name === 'A')!
+    expect(a.action).toBe('queued')
+    const entry = listQueue(root, 'pending').find((candidate) => candidate.name === 'A')!
+    // headAssetRef(nodes/A) 看的是 nodes/A.md（不存在）→ create + baseRef=absent；
+    // 若把 A.MD 的 blob 当 baseRef，条目会被判 stale 且永远无法通过。
+    expect(entry.source).toBe('create')
+    expect(entry.stale).toBe(false)
+    expect(approveEntry(root, 'nodes', 'A', a.timestamp!).success).toBe(true)
+  })
+
   it('P2-6：dirty 已跟踪资产的未提交正文改动不参与（以 HEAD 为准，不因新增链接而误入队）', () => {
     const root = setupManaged()
     write(root, 'nodes/target.md', '---\nname: target\n---\n\nt\n')
@@ -759,5 +780,118 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     expect(listQueue(root, 'pending').some((entry) => entry.name === 'a')).toBe(false)
   })
 
-})
+  // R2-P1-1：裸名解析的名称索引必须是 HEAD（tracked）∪ 磁盘（HEAD 不存在的新资产）。
+  // dirty 删掉 HEAD 里的同名 workflow 后，[[same]] 仍应判歧义 failed，绝不能解析成 skills/same。
+  it('R2-P1-1：dirty 删除同名 workflow 后 [[same]] 仍按 HEAD 判歧义 failed', () => {
+    const root = setupManaged()
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    write(root, 'skills/same/SKILL.md', '---\nname: same\n---\n\nskill same\n')
+    write(root, 'workflows/same/WORKFLOW.md', '---\nname: same\n---\n\nwf same\n')
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\n[[same]]\n')
+    commitAll(root, 'baseline: skill and workflow share the same bare name')
 
+    // 仅从工作区删除 HEAD 里的 workflow 主文档（dirty，未提交）
+    fs.rmSync(path.join(root, '.ocean', 'workflows', 'same', 'WORKFLOW.md'))
+
+    const report = referenceInit(root)
+    const a = report.results.find((item) => item.kind === 'nodes' && item.name === 'a')!
+    expect(a.action).toBe('failed')
+    expect(a.reason).toMatch(/歧义/)
+    // 关键断言：不得把 [[same]] 解析成磁盘上唯一剩下的 skills/same 并入队
+    expect(listQueue(root, 'pending').some((entry) => entry.kind === 'nodes' && entry.name === 'a')).toBe(false)
+    // dirty 删除的主文档仍按 HEAD 参与处理：t / a / skills/same / workflows/same
+    expect(report.total).toBe(4)
+  })
+
+  // R2-P2-1：资产枚举 = HEAD ∪ 磁盘新增；HEAD 有、工作区删掉的主文档不能静默缺席。
+  it('R2-P2-1：dirty 删除 tracked 主文档仍以 HEAD 底稿处理（total 不丢项）', () => {
+    const root = setupManaged()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n\nt\n')
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\n[[`nodes/target.md`]]\n')
+    commitAll(root, 'baseline')
+    fs.rmSync(path.join(root, '.ocean', 'nodes', 'a.md'))
+
+    const report = referenceInit(root)
+    expect(report.total).toBe(2)
+    const a = report.results.find((item) => item.kind === 'nodes' && item.name === 'a')!
+    expect(a.action).toBe('queued')
+    expect(listQueue(root, 'pending').some((entry) => entry.kind === 'nodes' && entry.name === 'a')).toBe(true)
+  })
+
+  // R2-P2-2：归一化 key 冲突必须逐条 failed（带原因），不能静默省略后出现的那一个。
+  it('R2-P2-2：nodes/a.md 与 nodes/a .md 归一化冲突逐条 failed，total = 处理 + failed', () => {
+    const root = setupManaged()
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    write(root, 'nodes/a.md', '---\nname: a\n---\n\na\n')
+    write(root, 'nodes/a .md', '---\nname: a\n---\n\na\n')
+
+    const report = referenceInit(root)
+    expect(report.total).toBe(3)
+    expect(report.counts).toEqual({ upToDate: 1, queued: 0, pendingExists: 0, failed: 2 })
+    const failed = report.results.filter((item) => item.action === 'failed')
+    expect(failed.map((item) => item.name).sort()).toEqual(['a', 'a '])
+    for (const item of failed) {
+      expect(item.reason).toMatch(/归一化冲突/)
+      // 冲突文案必须把两个真实路径都列出来，不能出现空描述
+      expect(item.reason).toContain('nodes/a.md')
+      expect(item.reason).toContain('nodes/a .md')
+    }
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+
+  it('R2-P2-2：目录型 skills/s 与 skills/s / 归一化冲突同样逐条 failed', () => {
+    const root = setupManaged()
+    write(root, 'skills/s/SKILL.md', '---\nname: s\n---\n\ns\n')
+    write(root, 'skills/s /SKILL.md', '---\nname: s\n---\n\ns\n')
+
+    const report = referenceInit(root)
+    expect(report.total).toBe(2)
+    expect(report.counts.failed).toBe(2)
+    expect(report.results.map((item) => item.name).sort()).toEqual(['s', 's '])
+    expect(report.results.every((item) => /归一化冲突/.test(item.reason ?? ''))).toBe(true)
+  })
+
+  // R2-P2-3：HEAD 固定两次 git 调用（ls-tree -r + cat-file --batch），pending 只读队列元数据。
+  // 20 个资产时旧实现是 60+/20+ 次 git 调用，这里用包装 git 计数把线性增长钉死。
+  it('R2-P2-3：HEAD 批量读取 + pending 元数据快路径（git 调用保持常数级）', () => {
+    const root = setupManaged()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n\nt\n')
+    for (let i = 1; i <= 20; i += 1) {
+      write(root, `nodes/n${i}.md`, `---\nname: n${i}\n---\n\n[[\`nodes/target.md\`]]\n`)
+    }
+    commitAll(root, 'baseline: 20 assets')
+
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-gitwrap-'))
+    roots.push(bin)
+    const log = path.join(bin, 'log')
+    const realGit = spawnSync('/bin/zsh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim()
+    expect(realGit.startsWith('/')).toBe(true)
+    const wrapper = path.join(bin, 'git')
+    fs.writeFileSync(wrapper, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${realGit}' "$@"\n`)
+    fs.chmodSync(wrapper, 0o755)
+    const calls = (): number =>
+      fs.existsSync(log) ? fs.readFileSync(log, 'utf-8').split('\n').filter(Boolean).length : 0
+
+    const oldPath = process.env.PATH
+    let first: ReturnType<typeof referenceInit>
+    let second: ReturnType<typeof referenceInit>
+    let firstCalls = 0
+    let secondCalls = 0
+    try {
+      process.env.PATH = `${bin}:${oldPath}`
+      first = referenceInit(root)
+      firstCalls = calls()
+      fs.writeFileSync(log, '')
+      second = referenceInit(root)
+      secondCalls = calls()
+    } finally {
+      process.env.PATH = oldPath
+    }
+
+    expect(first.counts.queued).toBe(20)
+    expect(second.counts.pendingExists).toBe(20)
+    // 常数级：managed 探测 + HEAD 探测 + ls-tree + cat-file（没有逐资产的 git show/rev-parse）
+    expect(firstCalls).toBeLessThanOrEqual(10)
+    expect(secondCalls).toBeLessThanOrEqual(10)
+  })
+})

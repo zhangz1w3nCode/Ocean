@@ -107,6 +107,9 @@ export interface EnqueueInput {
   name: string
   files: QueueFile[]
   source?: QueueSource
+  // 调用方已经批量算好的基线标识（如 `reference init` 的 HEAD 索引）。
+  // 不传时 enqueue 自己跑一次 headAssetRef；传 ABSENT_ASSET_REF 表示线上不存在。
+  baseRef?: string
 }
 
 export interface EnqueueResult {
@@ -141,12 +144,12 @@ export function enqueue(root: string, input: EnqueueInput): EnqueueResult {
         : file.content
       fs.writeFileSync(target, content, 'utf-8')
     }
-    const meta: QueueMeta = { source: input.source || 'update' }
+    // reviewStatus 一律写进 .review.json：pending 判定（listPendingAssetKeys）只读队列元数据，
+    // 不再为了找状态去读快照正文。主 Markdown 里的 reviewStatus 仍是审核 UI 的展示来源。
+    const meta: QueueMeta = { source: input.source || 'update', reviewStatus: 'pending' }
     // 基线标识在入队时定下：读不到 git（未托管 / 仓库不可用）时不写，该条目走原逻辑
-    const base = headAssetRef(root, kind, name)
-    if (base.ref) meta.baseRef = base.ref
-    // 没有主 Markdown 的快照（如只改了 meta-data/flow.json）用 meta 承载状态
-    if (!primary) meta.reviewStatus = 'pending'
+    const baseRef = input.baseRef !== undefined ? input.baseRef : headAssetRef(root, kind, name).ref
+    if (baseRef) meta.baseRef = baseRef
     writeMeta(dir, meta)
     return { queued: true, timestamp: ts, dir }
   } catch (e: any) {
@@ -260,6 +263,69 @@ export function listQueue(root: string, status: ReviewStatus = 'pending'): Queue
     Number(a.timestamp) - Number(b.timestamp) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
 }
 
+/**
+ * 待审资产的 key 集合（`${kind}/${name}`，名称已归一化）。
+ *
+ * 只读队列目录与 `.review.json`，不读快照正文，也不跑 git —— `reference init` 的二次
+ * 执行（全部 pending-exists）需要这条快路径（R2-P2-3）。旧条目可能没有把状态写进
+ * `.review.json`（历史版本只写主 Markdown 的 frontmatter），这时才回退到读主文档前
+ * 8KB 的 frontmatter 找 reviewStatus；新入队/改状态的条目都会在 meta 里留状态。
+ */
+export function listPendingAssetKeys(root: string): Set<string> {
+  const base = reviewQueueRoot(root)
+  const keys = new Set<string>()
+  if (!fs.existsSync(base)) return keys
+
+  const walk = (kind: AssetKind, dir: string): void => {
+    if (!fs.existsSync(dir)) return
+    for (const item of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!item.isDirectory()) continue
+      const full = path.join(dir, item.name)
+      if (!isQueueEntryDir(full)) {
+        walk(kind, full)
+        continue
+      }
+      const name = path.relative(path.join(base, kind), path.dirname(full)).split(path.sep).join('/')
+      if (!name) continue
+      const status = entryStatusFromMeta(full, kind, name)
+      if (status === 'pending') keys.add(`${kind}/${name}`)
+    }
+  }
+
+  for (const kind of fs.readdirSync(base, { withFileTypes: true })) {
+    if (!kind.isDirectory() || !isAssetKind(kind.name)) continue
+    walk(kind.name, path.join(base, kind.name))
+  }
+  return keys
+}
+
+// 队列条目的状态：优先 .review.json；只有历史条目缺状态时才读主文档 frontmatter。
+function entryStatusFromMeta(dir: string, kind: AssetKind, name: string): ReviewStatus {
+  const meta = readMeta(dir)
+  if (meta?.reviewStatus === 'pending' || meta?.reviewStatus === 'approved' || meta?.reviewStatus === 'rejected') {
+    return meta.reviewStatus
+  }
+  const primaryRel = primaryRelPathForKind(kind, name)
+  if (!primaryRel) return 'pending'
+  const primaryPath = path.join(dir, ...primaryRel.split('/'))
+  if (!fs.existsSync(primaryPath)) return 'pending'
+  let head = ''
+  try {
+    head = fs.readFileSync(primaryPath, 'utf-8').slice(0, 8192)
+  } catch {
+    return 'pending'
+  }
+  const status = readFrontmatterField(head, 'reviewStatus')
+  return status === 'approved' || status === 'rejected' ? status : 'pending'
+}
+
+// 快照里主文档的相对路径：目录型资产固定，其余取 <name>.md（知识可带子目录）。
+function primaryRelPathForKind(kind: AssetKind, name: string): string | null {
+  if (kind === 'skills') return 'SKILL.md'
+  if (kind === 'workflows') return 'WORKFLOW.md'
+  return `${name}.md`
+}
+
 // 「已过时」标注：一次 git 调用算出所有带 baseRef 条目的当前基线。
 // 读不到仓库（未托管 / 仓库不可用）时一律不标：不误报，真正的拦截在通过时。
 function markStale(root: string, entries: QueueEntry[]): void {
@@ -302,13 +368,14 @@ export function setEntryStatus(
       reviewReason: extra?.reason,
     })
     fs.writeFileSync(target, next, 'utf-8')
-    const meta = readMeta(dir)
-    // 状态以主 Markdown 为准，元数据里若残留旧的 reviewStatus 一并清掉
-    if (meta && meta.reviewStatus) {
-      delete meta.reviewStatus
-      delete meta.reviewReason
-      writeMeta(dir, meta)
-    }
+    // 状态以主 Markdown 为准；同时同步一份到 .review.json，让 pending 判定无需读取快照正文。
+    const meta = readMeta(dir) || {}
+    writeMeta(dir, {
+      ...meta,
+      reviewStatus: status,
+      reviewedAt: at,
+      ...(extra?.reason ? { reviewReason: extra.reason } : { reviewReason: undefined }),
+    })
     return true
   }
 

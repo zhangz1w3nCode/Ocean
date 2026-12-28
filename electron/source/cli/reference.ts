@@ -679,13 +679,19 @@ export function handleReference(root: string, args: CliArgs): void {
     case 'init': {
       if (args.positional.length !== 0) throw new UsageError('ocean reference init 不接受位置参数')
       const report = referenceInit(root)
+      // --json 下成功与失败返回同一个对象形状（schemaVersion / success / total / results / counts
+      // / error?），机读方不用分 stdout 与 stderr 两套结构解析；退出码语义保持不变。
+      if (json) {
+        printJson(report)
+        if (!report.success) process.exitCode = report.notManaged ? 2 : 1
+        break
+      }
       if (!report.success) {
         // 未托管是前置条件错误（exit 2）；仓库损坏/不可用是运行时错误（exit 1）。
         if (report.notManaged) throw new UsageError(report.error || '尚未开启资产托管')
         throw new Error(report.error || 'reference init 失败')
       }
-      if (json) printJson(report)
-      else printInitText(report)
+      printInitText(report)
       break
     }
 
@@ -790,12 +796,14 @@ export function referenceHelp(): string {
   此时单独传 --depth 是用法错误（exit 2）。
 
 init（存量补齐）:
-  ocean reference init [--json] 扫描六类资产，按正文重算 reference。已托管到分支 HEAD 的资产以 HEAD
-  内容为底稿、仅 HEAD 不存在的新资产用磁盘内容；重写后的主文档（剥离 reviewStatus 等审核字段）与线上
-  完全一致才跳过，否则写入待审快照并入队（与一次正常保存只加/更新 reference 等价）。已有 pending 的
-  资产跳过且不覆盖；正文畸形、reference 字段非法、歧义/未知裸名、非法路径、名称首尾空白、主文档
-  非文本或 symlink 均按单项 failed（pending 时改为 pending-exists + 提醒）。仅托管项目可用，未托管请先
-  ocean review init；连续执行幂等（第二次不新增队列条目）。
+  ocean reference init [--json] 资产枚举 = 分支 HEAD 已跟踪 ∪ 磁盘新增，裸名解析用同一份名称索引。
+  已托管到分支 HEAD 的资产以 HEAD 内容为底稿（dirty 删除的已跟踪主文档仍按 HEAD 处理），仅 HEAD
+  不存在的新资产用磁盘内容；重写后的主文档（剥离 reviewStatus 等审核字段）与线上完全一致才跳过，
+  否则写入待审快照并入队（与一次正常保存只加/更新 reference 等价）。已有 pending 的资产跳过且不覆盖；
+  正文畸形、reference 字段非法、歧义/未知裸名、非法路径、名称首尾空白、归一化重名冲突、主文档非文本
+  或 symlink 均按单项 failed（pending 时改为 pending-exists + 提醒），total = 处理数 + failed 数。
+  --json 下成功与入口级失败返回同一个对象形状（schemaVersion/success/total/results/counts[/error]）。
+  仅托管项目可用，未托管 exit 2 请先 ocean review init；连续执行幂等（第二次不新增队列条目）。
 
 create/update 的 --reference:
   --reference <kind>:<name>[:<label>]（可重复）

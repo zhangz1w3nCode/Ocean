@@ -1,40 +1,43 @@
 /**
  * ocean reference init —— 存量资产 reference 一次性补齐并进入审核队列。
  *
- * 与正常保存链路对齐的核心原则（避免把工作区的未提交改动带进待审快照）：
- * - 已存在于托管分支 HEAD 的资产，快照以 **HEAD 内容为底稿**（托管态「线上」= HEAD），
- *   工作区的 dirty 改动一律不读 —— 与 saveAsset「线上 = HEAD」同一口径。这样 dirty
- *   worktree 里删掉的已跟踪文件不会从待审快照里消失、approve 时也就不会误删线上文件（P1）。
- * - 仅 HEAD 不存在的资产（例如刚拷进 .ocean、尚未入库的新资产）才用磁盘内容。
- * - 重算 reference 后，用 `snapshotMatchesLive` 的语义（逐文件、剥离审核字段）与线上比较：
- *   完全一致 → up-to-date 跳过；否则把「HEAD 底稿 + 重算 reference」写成待审快照入队。
+ * 数据来源（与 normal save「线上 = HEAD」同一口径）：
+ * - 资产枚举 = **HEAD 已跟踪的资产 ∪ 磁盘上的新资产**。HEAD 有、工作区被 dirty 删除的
+ *   主文档仍然会被处理（用 HEAD 底稿），不会静默缺席（R2-P2-1）。
+ * - 快照底稿：HEAD 已跟踪的资产一律用 **HEAD 内容**（批量索引读入，不读工作区 dirty
+ *   改动）；只有 HEAD 不存在的全新资产才用磁盘内容。
+ * - 裸名解析的名称索引同样 = HEAD（tracked）∪ 磁盘（仅 HEAD 不存在的新资产）：
+ *   dirty 删掉 `workflows/same/WORKFLOW.md` 后，`[[same]]` 仍按 HEAD 判为歧义而不是
+ *   解析成 `skills/same`（R2-P1-1）。
  *
  * 每个资产的判定顺序（先算只读诊断，再决定动作，避免状态互相掩盖）：
- * 0. 只读解析诊断先算：正文畸形 / reference 字段重复或非法 / unresolved（歧义裸名 / 未知裸名 /
- *    非法路径）/ 名称未归一化（首尾空白）等，全部先收集；
- * 1. 已有 pending 条目 → pending-exists（绝不覆盖）；若上面收集到诊断，则附带 warning 说明当前正文问题；
+ * 0. 只读解析诊断先算：正文畸形 / reference 字段重复或非法 / unresolved（歧义裸名 /
+ *    未知裸名 / 非法路径）/ 名称未归一化（首尾空白）等，全部先收集；
+ * 1. 已有 pending 条目 → pending-exists（绝不覆盖）；若上面收集到诊断，则附带 warning；
  * 2. 诊断命中 → failed（不静默丢引用、不把坏数据覆盖成快照）；
  * 3. 重写后的主文档（剥离 reviewStatus 等审核字段）与线上完全一致 → up-to-date；
  * 4. 否则 enqueue 入队：source 在 HEAD 存在时为 update，否则 create。
  *
- * 主文档非文本 / symlink（`scan.ignored`）也映射为 failed，保证 total = 处理数 + failed 数。
+ * 归一化后同名的多个原始文件（`nodes/a.md` 与 `nodes/a .md`、`skills/s/` 与 `skills/s /`）
+ * 会逐条记 failed 并列出全部路径，不再让后出现的一个被静默省略（R2-P2-2），
+ * 因此 total 恒等于 results.length = 处理数 + failed 数。
  *
- * 连续执行两次：第一次入队的资产第二次命中 pending-exists，因此不会新增队列条目。
+ * 性能：目录只 walk 一次；HEAD 读取固定两次 git 调用（`ls-tree -r` + `cat-file --batch`）；
+ * pending 判定只读队列目录与 `.review.json`（listPendingAssetKeys），不读快照正文。
  */
 import {
   type AssetDiskFile,
+  type AssetScan,
   type AssetScanIssue,
-  assetNameIndex,
   primaryAssetOf,
   scanAssets,
   walkAssetFiles,
 } from './asset-scan'
-import { collectLiveAssetFiles, snapshotMatchesLive } from './asset-write'
+import { snapshotMatchesFiles } from './asset-write'
+import { EMPTY_HEAD_ASSET_INDEX, type HeadAsset, hasHeadCommit, readHeadAssetIndex } from './head-index'
 import {
   ABSENT_ASSET_REF,
-  headAssetRefs,
   managedStateDetail,
-  readHeadAssetText,
 } from './review-git'
 import {
   type AssetKind,
@@ -44,12 +47,15 @@ import {
   normalizeAssetNameForKind,
   readSnapshotTextFile,
 } from './review-paths'
-import { type QueueFile, enqueue, listQueue } from './review-queue'
+import { type QueueFile, enqueue, listPendingAssetKeys } from './review-queue'
 import {
+  type ReferenceFilesRewriteResult,
   type UnresolvedReferenceLink,
   readDeclaredReferences,
   rewriteReferenceFiles,
 } from './reference'
+
+export const REFERENCE_INIT_SCHEMA_VERSION = 1
 
 export type ReferenceInitAction = 'up-to-date' | 'queued' | 'pending-exists' | 'failed'
 
@@ -73,6 +79,8 @@ export interface ReferenceInitCounts {
 }
 
 export interface ReferenceInitReport {
+  // 机读格式版本：成功与入口级失败都返回同一个对象形状（success / total / results / counts）。
+  schemaVersion: number
   success: boolean
   total: number
   results: ReferenceInitResultItem[]
@@ -94,6 +102,88 @@ function countResults(results: readonly ReferenceInitResultItem[]): ReferenceIni
     else counts.failed += 1
   }
   return counts
+}
+
+function entryReport(success: false, extra: { error: string; notManaged?: boolean }): ReferenceInitReport {
+  return {
+    schemaVersion: REFERENCE_INIT_SCHEMA_VERSION,
+    success,
+    total: 0,
+    results: [],
+    counts: emptyCounts(),
+    ...extra,
+  }
+}
+
+type DiskPrimaryState = 'text' | 'symlink' | 'non-text' | 'read-error'
+
+interface DiskAsset {
+  kind: AssetKind
+  // 磁盘上的原始主文档名（未 trim）
+  rawName: string
+  // 归一化名称
+  name: string
+  path: string
+  state: DiskPrimaryState
+  content?: string
+  error?: string
+}
+
+// 主文档路径 → 资产的原始名称（未 trim）。目录型取路径里的原始目录段。
+function rawPrimaryNameOf(kind: AssetKind, relPath: string): string {
+  const segs = relPath.split('/').filter(Boolean)
+  if (isDirKind(kind)) return segs[1] ?? ''
+  return segs.slice(1).join('/').replace(/\.md$/i, '')
+}
+
+// scan.issues 里的路径 → 资产（只用于主文档读取失败 / flow.json 读取失败）。
+function issueOwner(issue: AssetScanIssue): { kind: AssetKind; rawName: string } | null {
+  const segs = issue.path.split('/').filter(Boolean)
+  if (segs.length < 2) return null
+  if (segs[0] === 'workflows' && segs.length >= 4 && segs[2] === 'meta-data' && segs[3] === 'flow.json') {
+    return { kind: 'workflows', rawName: segs[1] }
+  }
+  const primary = primaryAssetOf(issue.path)
+  if (!primary) return null
+  return { kind: primary.kind, rawName: rawPrimaryNameOf(primary.kind, issue.path) }
+}
+
+/**
+ * 磁盘主文档索引：key = `<kind>\0<rawName>`。
+ * text 来自 scanAssets；symlink / non-text 来自 scan.ignored；读取失败来自 scan.issues。
+ */
+function buildDiskIndex(scan: AssetScan): Map<string, DiskAsset> {
+  const out = new Map<string, DiskAsset>()
+  const add = (asset: DiskAsset): void => {
+    const key = `${asset.kind}\0${asset.rawName}`
+    if (!out.has(key)) out.set(key, asset)
+  }
+  for (const asset of scan.assets) {
+    const rawName = rawPrimaryNameOf(asset.kind, asset.path)
+    // primaryAssetOf 返回的 name 保留原始写法（不清洗空白），这里必须再归一化一次：
+    // 分组 key / 待审 key / 队列名都以归一化名为准（R2-P2-2）。
+    const name = normalizeAssetNameForKind(asset.kind, rawName)
+    if (!name) continue
+    add({ kind: asset.kind, rawName, name, path: asset.path, state: 'text', content: asset.content })
+  }
+  for (const ignored of scan.ignored) {
+    if (ignored.reason !== 'symlink' && ignored.reason !== 'non-text') continue
+    const primary = primaryAssetOf(ignored.path)
+    if (!primary) continue
+    const rawName = rawPrimaryNameOf(primary.kind, ignored.path)
+    const name = normalizeAssetNameForKind(primary.kind, rawName)
+    if (!name) continue
+    add({ kind: primary.kind, rawName, name, path: ignored.path, state: ignored.reason })
+  }
+  for (const issue of scan.issues) {
+    const owner = issueOwner(issue)
+    if (!owner) continue
+    if (issue.path.endsWith('/meta-data/flow.json')) continue
+    const name = normalizeAssetNameForKind(owner.kind, owner.rawName)
+    if (!name) continue
+    add({ kind: owner.kind, rawName: owner.rawName, name, path: issue.path, state: 'read-error', error: issue.error })
+  }
+  return out
 }
 
 // 目录型资产：按 `kind/<真实磁盘名>/...` 归组磁盘文件，仅供 HEAD 不存在的新资产复用。
@@ -151,15 +241,6 @@ function readDiskAssetBase(
   return out
 }
 
-// HEAD 存在的资产用 HEAD 内容构底稿：目录型 = HEAD 全部快照域文本文件；单文件 = HEAD 主文档。
-// 读不到（HEAD 主文档不是合法 UTF-8 文本等）返回空数组，交由 rewrite 报「没有主 Markdown」。
-function readHeadAssetBase(root: string, kind: AssetKind, name: string): QueueFile[] {
-  if (isDirKind(kind)) return collectLiveAssetFiles(root, kind, name)
-  const relPath = `${name}.md`
-  const content = readHeadAssetText(root, kind, name, relPath)
-  return content === null ? [] : [{ relPath, content }]
-}
-
 function describeUnresolved(link: UnresolvedReferenceLink): string {
   const raw = link.raw.length > 120 ? `${link.raw.slice(0, 120)}…` : link.raw
   switch (link.reason) {
@@ -176,29 +257,32 @@ function describeUnresolved(link: UnresolvedReferenceLink): string {
   }
 }
 
-function issueAssetKey(issue: AssetScanIssue): { kind: AssetKind; name: string } | null {
-  // 只用于把「主文档读取失败 / flow.json 读取失败」映射回资产。
-  const segs = issue.path.split('/').filter(Boolean)
-  if (segs.length < 2) return null
-  const kind = segs[0]
-  if (kind === 'knowledges') {
-    if (!segs[segs.length - 1].toLowerCase().endsWith('.md')) return null
-    return { kind, name: segs.slice(1).join('/').replace(/\.md$/i, '') }
-  }
-  if (kind === 'nodes' || kind === 'resources' || kind === 'agents') {
-    if (segs.length !== 2 || !segs[1].toLowerCase().endsWith('.md')) return null
-    return { kind, name: segs[1].replace(/\.md$/i, '') }
-  }
-  if (kind === 'workflows' && segs.length >= 4 && segs[2] === 'meta-data' && segs[3] === 'flow.json') {
-    return { kind, name: segs[1] }
-  }
-  if (kind === 'workflows' && segs.length === 3 && segs[2] === 'WORKFLOW.md') return { kind, name: segs[1] }
-  if (kind === 'skills' && segs.length === 3 && segs[2] === 'SKILL.md') return { kind, name: segs[1] }
-  return null
+function headPrimaryProblemText(kind: AssetKind, problem: NonNullable<HeadAsset['primaryProblem']>): string {
+  const primary = kind === 'skills' ? 'SKILL.md' : kind === 'workflows' ? 'WORKFLOW.md' : '主文档'
+  if (problem === 'symlink') return `HEAD 里的${primary}是符号链接，无法生成引用快照`
+  if (problem === 'non-text') return `HEAD 里的${primary}是非文本（非 UTF-8 / 二进制），无法生成引用快照`
+  return `HEAD 里缺少${primary}的 blob，无法生成引用快照`
 }
 
-function normalizeKeyName(kind: AssetKind, name: string): string {
-  return normalizeAssetNameForKind(kind, name) ?? name
+function diskProblemText(disk: DiskAsset): string {
+  if (disk.state === 'symlink') return `主文档是符号链接，无法生成引用快照: ${disk.path}`
+  if (disk.state === 'non-text') return `主文档是非文本（非 UTF-8 / 二进制），无法生成引用快照: ${disk.path}`
+  if (disk.state === 'read-error') return `读取 ${disk.path} 失败: ${disk.error ?? '未知错误'}`
+  return `读取主文档失败: ${disk.path}`
+}
+
+interface AssetIdentity {
+  kind: AssetKind
+  rawName: string
+  name: string
+  head?: HeadAsset
+  disk?: DiskAsset
+}
+
+function describeIdentity(identity: AssetIdentity): string {
+  const where = identity.head ? `HEAD:${identity.kind}/${identity.rawName}` : `${identity.disk?.path ?? ''}`
+  const disk = identity.disk && identity.head ? ` + 磁盘:${identity.disk.path}` : ''
+  return `${where}${disk}`
 }
 
 /**
@@ -208,104 +292,166 @@ function normalizeKeyName(kind: AssetKind, name: string): string {
 export function referenceInit(root: string): ReferenceInitReport {
   const state = managedStateDetail(root)
   if (state.state === 'none') {
-    return {
-      success: false,
-      total: 0,
-      results: [],
-      counts: emptyCounts(),
+    return entryReport(false, {
       notManaged: true,
       error: '尚未开启资产托管（.ocean/.git 不存在）；请先运行 ocean review init 再补齐引用',
-    }
+    })
   }
   if (state.state === 'error') {
-    return {
-      success: false,
-      total: 0,
-      results: [],
-      counts: emptyCounts(),
-      error: `资产托管仓库不可用，无法补齐引用: ${state.error ?? '未知错误'}`,
-    }
+    return entryReport(false, { error: `资产托管仓库不可用，无法补齐引用: ${state.error ?? '未知错误'}` })
   }
 
-  // 磁盘只 walk 一次：既供 scanAssets，也供 HEAD 不存在的新资产复用（P2-6）。
+  // 目录只 walk 一次：既供 scanAssets，也供 HEAD 不存在的新资产复用（P2-6）。
   const diskFiles = walkAssetFiles(root)
   const scan = scanAssets(root, diskFiles)
-  const names = assetNameIndex(scan)
   const dirFiles = groupDiskDirFiles(diskFiles)
 
-  // 已有待审条目：先入队、后审核；存在即跳过，绝不覆盖。pending key 用归一化名字派生（P2-5）。
-  const pendingKeys = new Set(
-    listQueue(root, 'pending').map((entry) => `${entry.kind}/${normalizeKeyName(entry.kind, entry.name)}`),
-  )
+  // HEAD 批量索引：固定两次 git 调用（ls-tree -r + cat-file --batch），不逐资产 git show。
+  let head = EMPTY_HEAD_ASSET_INDEX
+  if (hasHeadCommit(root)) {
+    const read = readHeadAssetIndex(root)
+    if (!read.index) {
+      return entryReport(false, { error: `无法读取托管分支 HEAD: ${read.error ?? '未知错误'}` })
+    }
+    head = read.index
+  }
 
-  // 批量读取基线标识（一次 git 调用）：HEAD 存在 = update / 用 HEAD 底稿，不存在 = create / 用磁盘底稿。
-  const headRefQuery = headAssetRefs(
-    root,
-    scan.assets.map((asset) => ({ kind: asset.kind, name: normalizeKeyName(asset.kind, asset.name) })),
-  )
-  const headRefs = headRefQuery.refs
-  const existsInHead = (kind: AssetKind, name: string): boolean => {
-    if (!headRefs) return false // 读不到基线（如没有提交）时视作 HEAD 不存在：磁盘是唯一真相
-    return headRefs.get(`${kind}/${name}`) !== ABSENT_ASSET_REF
+  const diskIndex = buildDiskIndex(scan)
+
+  // HEAD ∪ 磁盘：key = `<kind>/<归一化名>`，同一 key 下按原始名收集身份。
+  const groups = new Map<string, Map<string, AssetIdentity>>()
+  const addIdentity = (kind: AssetKind, rawName: string): void => {
+    const name = normalizeAssetNameForKind(kind, rawName)
+    if (!name) return
+    const key = `${kind}/${name}`
+    let byRaw = groups.get(key)
+    if (!byRaw) {
+      byRaw = new Map()
+      groups.set(key, byRaw)
+    }
+    const existing = byRaw.get(rawName)
+    if (existing) return
+    byRaw.set(rawName, { kind, rawName, name })
+  }
+  for (const disk of diskIndex.values()) addIdentity(disk.kind, disk.rawName)
+  for (const asset of head.assets) addIdentity(asset.kind, asset.rawName)
+
+  for (const disk of diskIndex.values()) {
+    const identity = groups.get(`${disk.kind}/${disk.name}`)?.get(disk.rawName)
+    if (identity) identity.disk = disk
+  }
+  for (const asset of head.assets) {
+    const identity = groups.get(`${asset.kind}/${asset.name}`)?.get(asset.rawName)
+    if (identity) identity.head = asset
+  }
+
+  // 归一化冲突的 key：同一 key 下出现两个及以上不同的原始名。
+  const conflictKeys = new Set<string>()
+  for (const [key, byRaw] of groups) {
+    if (byRaw.size > 1) conflictKeys.add(key)
+  }
+
+  // 裸名解析索引：HEAD（tracked）∪ 磁盘（仅 HEAD 不存在的新资产，且名称可安全归一化）。
+  const headKeys = new Set(head.assets.map((asset) => `${asset.kind}/${asset.name}`))
+  const knownNames = (kind: AssetKind): string[] => {
+    const names = new Set<string>()
+    for (const asset of head.assets) {
+      if (asset.kind !== kind) continue
+      if (conflictKeys.has(`${kind}/${asset.name}`)) continue
+      names.add(asset.name)
+    }
+    for (const disk of diskIndex.values()) {
+      if (disk.kind !== kind || disk.state !== 'text') continue
+      const key = `${kind}/${disk.name}`
+      if (headKeys.has(key) || conflictKeys.has(key)) continue
+      names.add(disk.name)
+    }
+    return [...names].sort()
+  }
+  const knownSkills = knownNames('skills')
+  const knownWorkflows = knownNames('workflows')
+
+  // 已有待审条目：只读队列目录 / .review.json（不读快照正文），命中即跳过、绝不覆盖。
+  const pendingKeys = listPendingAssetKeys(root)
+
+  // flow.json 读取失败（磁盘侧）：仅对 HEAD 不存在的新工作流有意义。
+  const flowIssue = new Map<string, string>()
+  for (const issue of scan.issues) {
+    if (!issue.path.endsWith('/meta-data/flow.json')) continue
+    const owner = issueOwner(issue)
+    if (!owner) continue
+    flowIssue.set(`${owner.kind}/${normalizeAssetNameForKind(owner.kind, owner.rawName) ?? owner.rawName}`, issue.error)
   }
 
   const results: ReferenceInitResultItem[] = []
-  const handledKeys = new Set<string>()
 
-  // flow.json 读取失败会出现在 scan.issues（磁盘侧）；仅对 HEAD 不存在的新工作流有意义。
-  const flowIssue = new Map<string, string>()
-  for (const issue of scan.issues) {
-    const owner = issueAssetKey(issue)
-    if (owner && issue.path.endsWith('/meta-data/flow.json')) {
-      flowIssue.set(`${owner.kind}/${normalizeKeyName(owner.kind, owner.name)}`, issue.error)
-    }
-  }
+  for (const key of [...groups.keys()].sort()) {
+    const byRaw = groups.get(key)!
+    const identities = [...byRaw.values()].sort((a, b) => a.rawName.localeCompare(b.rawName))
 
-  for (const asset of scan.assets) {
-    const kind = asset.kind
-    const norm = normalizeAssetNameForKind(kind, asset.name)
-    if (!norm) {
-      results.push({ kind, name: asset.name, action: 'failed', reason: `非法的资产名: ${asset.name}` })
+    // 归一化冲突：逐条 failed，并列出全部冲突路径；不静默丢任何一个原始文件。
+    if (identities.length > 1) {
+      const all = identities.map(describeIdentity).join('；')
+      for (const identity of identities) {
+        results.push({
+          kind: identity.kind,
+          name: identity.rawName,
+          action: 'failed',
+          reason: `资产名归一化冲突（都归一到 '${identity.name}'）：${all}；请先重命名其中一个再补齐引用`,
+        })
+      }
       continue
     }
-    const key = `${kind}/${norm}`
-    if (handledKeys.has(key)) continue
-    handledKeys.add(key)
 
-    // 真实磁盘名：目录型取路径里的原始目录段，单文件取 scanAssets 去掉 .md 后的原始名。
-    // 归一化（trim 等）后与之不同 = 名字含首尾空白，入队会在磁盘上生成重复目录/文件，直接 failed。
-    const rawPrimaryName = isDirKind(kind) ? (asset.path.split('/')[1] ?? norm) : asset.name
-    const nameHasWhitespace = rawPrimaryName !== norm
-    const rawDirName = isDirKind(kind) ? rawPrimaryName : norm
+    const identity = identities[0]
+    const kind = identity.kind
+    const name = identity.name
+    const tracked = identity.head !== undefined
+    const problems: string[] = []
+    if (identity.rawName !== name) {
+      problems.push(
+        `资产名含首尾空白（'${identity.rawName}'），请先重命名为 '${name}' 再补齐引用（否则会在磁盘上生成重复目录/文件）`,
+      )
+    }
 
-    const tracked = existsInHead(kind, norm)
-    const primaryRelPath = primarySnapshotRelPath(kind, norm)
-    const base: QueueFile[] = tracked
-      ? readHeadAssetBase(root, kind, norm)
-      : readDiskAssetBase(kind, rawDirName, primaryRelPath, asset.content, dirFiles)
+    const primaryRelPath = primarySnapshotRelPath(kind, name)
+    let base: QueueFile[] = []
+    if (identity.head) {
+      if (identity.head.primaryProblem) problems.push(headPrimaryProblemText(kind, identity.head.primaryProblem))
+      base = identity.head.files
+    } else if (identity.disk) {
+      if (identity.disk.state === 'text') {
+        base = readDiskAssetBase(kind, identity.disk.rawName, primaryRelPath, identity.disk.content ?? '', dirFiles)
+      } else {
+        problems.push(diskProblemText(identity.disk))
+      }
+    } else {
+      problems.push('磁盘与 HEAD 都没有可用的主文档')
+    }
 
     // 只读诊断：先收集全部问题，再决定 pending / failed / up-to-date / queued。
-    const problems: string[] = []
-    if (nameHasWhitespace) {
-      problems.push(`资产名含首尾空白（'${rawPrimaryName}'），请先重命名为 '${norm}' 再补齐引用（否则会在磁盘上生成重复目录/文件）`)
-    }
-
-    const rewritten = rewriteReferenceFiles({
-      kind,
-      name: norm,
-      files: base,
-      knownSkills: names.skills,
-      knownWorkflows: names.workflows,
-    })
-    if (rewritten.error) problems.push(rewritten.error)
-    if (rewritten.primaryPath) {
-      const primaryContent = base.find((file) => file.relPath === rewritten.primaryPath)?.content
-      if (primaryContent !== undefined) {
-        const declared = readDeclaredReferences(primaryContent)
-        if (declared.error) problems.push(declared.error)
+    let rewritten: ReferenceFilesRewriteResult | null = null
+    if (base.some((file) => file.relPath === primaryRelPath)) {
+      const result = rewriteReferenceFiles({
+        kind,
+        name,
+        files: base,
+        knownSkills,
+        knownWorkflows,
+      })
+      rewritten = result
+      if (result.error) problems.push(result.error)
+      if (result.primaryPath) {
+        const primaryContent = base.find((file) => file.relPath === result.primaryPath)?.content
+        if (primaryContent !== undefined) {
+          const declared = readDeclaredReferences(primaryContent)
+          if (declared.error) problems.push(declared.error)
+        }
       }
+      for (const link of result.unresolved) problems.push(describeUnresolved(link))
+    } else if (problems.length === 0) {
+      problems.push('主文档缺失，无法生成引用快照')
     }
-    for (const link of rewritten.unresolved) problems.push(describeUnresolved(link))
     if (!tracked && kind === 'workflows') {
       const flowError = flowIssue.get(key)
       if (flowError) problems.push(`读取 meta-data/flow.json 失败: ${flowError}`)
@@ -315,87 +461,54 @@ export function referenceInit(root: string): ReferenceInitReport {
     if (pendingKeys.has(key)) {
       results.push({
         kind,
-        name: norm,
+        name,
         action: 'pending-exists',
         ...(problems.length > 0 ? { warning: problems.join('; ') } : {}),
       })
       continue
     }
     // 2) 诊断命中 → failed（P2-2 / P2-3 / P2-5）。
-    if (problems.length > 0) {
-      results.push({ kind, name: norm, action: 'failed', reason: problems.join('; ') })
+    if (problems.length > 0 || !rewritten) {
+      results.push({ kind, name, action: 'failed', reason: problems.join('; ') || '无法生成引用快照' })
       continue
     }
 
-    // 3) up-to-date：HEAD 存在时用 snapshotMatchesLive 语义（重写后主文档==线上，剥离审核字段）；
-    //    HEAD 不存在（新资产）时线上为空，只能看重写是否改动了磁盘底稿。
-    const upToDate = tracked
-      ? snapshotMatchesLive(root, kind, norm, rewritten.files)
+    // 3) up-to-date：HEAD 存在时与 HEAD 文件逐文件比较（剥离审核字段，与 snapshotMatchesLive
+    //    同一实现）；HEAD 不存在（新资产）时线上为空，只能看重写是否改动了磁盘底稿。
+    const upToDate = identity.head
+      ? snapshotMatchesFiles(identity.head.files, rewritten.files)
       : !rewritten.changed
     if (upToDate) {
-      results.push({ kind, name: norm, action: 'up-to-date' })
+      results.push({ kind, name, action: 'up-to-date' })
       continue
     }
 
-    // 4) 入队（source：HEAD 存在 update，否则 create）。
+    // 4) 入队（source：HEAD 存在 update，否则 create；baseRef 用批量索引的结果，不再跑 git）。
     try {
+      const baseRef = identity.head ? identity.head.baseRef : ABSENT_ASSET_REF
       const queued = enqueue(root, {
         kind,
-        name: norm,
+        name,
         files: rewritten.files,
         source: tracked ? 'update' : 'create',
+        ...(baseRef ? { baseRef } : {}),
       })
       if (!queued.queued) {
-        results.push({ kind, name: norm, action: 'failed', reason: queued.error || '入队失败' })
+        results.push({ kind, name, action: 'failed', reason: queued.error || '入队失败' })
         continue
       }
       results.push({
         kind,
-        name: norm,
+        name,
         action: 'queued',
         ...(queued.timestamp ? { timestamp: queued.timestamp } : {}),
       })
     } catch (e: any) {
-      results.push({ kind, name: norm, action: 'failed', reason: e?.message ?? String(e) })
+      results.push({ kind, name, action: 'failed', reason: e?.message ?? String(e) })
     }
-  }
-
-  // 主文档读取失败的资产不在 scan.assets 里：从 scan.issues 里补一条 failed，保证不静默丢失。
-  for (const issue of scan.issues) {
-    if (issue.path.endsWith('/meta-data/flow.json')) continue
-    const owner = issueAssetKey(issue)
-    if (!owner) continue
-    const key = `${owner.kind}/${normalizeKeyName(owner.kind, owner.name)}`
-    if (handledKeys.has(key)) continue
-    handledKeys.add(key)
-    results.push({
-      kind: owner.kind,
-      name: normalizeKeyName(owner.kind, owner.name),
-      action: 'failed',
-      reason: `读取 ${issue.path} 失败: ${issue.error}`,
-    })
-  }
-
-  // 主文档是 symlink / 非文本（scan.ignored）时既不进 scan.assets 也不进 issues：单列 failed，
-  // 保证 total = 处理数 + failed 数（P2-4）。index / outside-snapshot 属于生成物/运行期目录，跳过。
-  for (const ignored of scan.ignored) {
-    if (ignored.reason !== 'symlink' && ignored.reason !== 'non-text') continue
-    const owner = primaryAssetOf(ignored.path)
-    if (!owner) continue
-    const norm = normalizeKeyName(owner.kind, owner.name)
-    const key = `${owner.kind}/${norm}`
-    if (handledKeys.has(key)) continue
-    handledKeys.add(key)
-    const why = ignored.reason === 'symlink' ? '符号链接' : '非文本（非 UTF-8 / 二进制）'
-    results.push({
-      kind: owner.kind,
-      name: norm,
-      action: 'failed',
-      reason: `主文档是${why}，无法生成引用快照: ${ignored.path}`,
-    })
   }
 
   results.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
   const counts = countResults(results)
-  return { success: true, total: results.length, results, counts }
+  return { schemaVersion: REFERENCE_INIT_SCHEMA_VERSION, success: true, total: results.length, results, counts }
 }

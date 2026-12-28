@@ -230,7 +230,19 @@ export function snapshotMatchesLive(
   name: string,
   files: readonly QueueFile[],
 ): boolean {
-  const live = new Map(liveSnapshotFiles(root, kind, name).map((file) => [file.relPath, file.content]))
+  return snapshotMatchesFiles(liveSnapshotFiles(root, kind, name), files)
+}
+
+/**
+ * 同一口径的纯内存版本：`live` 是已经读好的线上文件（例如 `reference init` 从 HEAD
+ * 批量索引里取得的内容），不在这里再跑 git。`snapshotMatchesLive` 也走这一份实现，
+ * 保证「init 判 up-to-date」与「正常保存判无差异」永远是同一把尺子。
+ */
+export function snapshotMatchesFiles(
+  liveFiles: readonly QueueFile[],
+  files: readonly QueueFile[],
+): boolean {
+  const live = new Map(liveFiles.map((file) => [file.relPath, file.content]))
   const snapshot = new Map(files.map((file) => [file.relPath, file.content]))
   const relPaths = [...new Set([...live.keys(), ...snapshot.keys()])].sort()
   const inputs: DiffFileInput[] = []

@@ -323,6 +323,22 @@ describe.skipIf(!CLI_EXISTS)('ocean reference init（子进程）', () => {
     expect(r.stderr).toContain('请先运行 ocean review init')
   })
 
+  it('未托管 + --json：失败也返回与成功同一个对象形状（stdout，exit 2）', () => {
+    const root = project()
+    const r = run(root, ['reference', 'init', '--json'])
+    expect(r.code).toBe(2)
+    const report = JSON.parse(r.stdout)
+    expect(report).toMatchObject({
+      schemaVersion: 1,
+      success: false,
+      total: 0,
+      results: [],
+      counts: { upToDate: 0, queued: 0, pendingExists: 0, failed: 0 },
+      notManaged: true,
+    })
+    expect(report.error).toContain('请先运行 ocean review init')
+  })
+
   it('托管项目：--json 结构正确、入队后 review list 可见、二次执行不新增', () => {
     const root = project()
     initReviewGit(root)
@@ -335,6 +351,7 @@ describe.skipIf(!CLI_EXISTS)('ocean reference init（子进程）', () => {
     expect(first.code).toBe(0)
     const report = JSON.parse(first.stdout)
     expect(report).toMatchObject({
+      schemaVersion: 1,
       success: true,
       total: 3,
       results: expect.any(Array),
