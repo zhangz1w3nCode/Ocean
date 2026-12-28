@@ -5,6 +5,7 @@ const fs = require('fs')
 const crypto = require('crypto')
 const os = require('os')
 const cliInstall = require('./cli-install.cjs')
+const generalSettings = require('./server/generalSettings.cjs')
 // 网页端宿主：自己注册 web-server-* IPC handler；在网页端子进程内自动禁用
 require('./server/webServerHost.cjs')
 
@@ -1235,6 +1236,8 @@ ipcMain.handle('load-app-config', () => {
           recentProjects: [],
           lastProjectPath: null,
           maxRecentProjects: 10,
+          sidebarNavOrder: ['agents', 'knowledges', 'workflows', 'nodes', 'resources'],
+          assetRoot: 'claude',
         }
       }
     }
@@ -1250,6 +1253,8 @@ ipcMain.handle('load-app-config', () => {
         recentProjects: [],
         lastProjectPath: null,
         maxRecentProjects: 10,
+        sidebarNavOrder: ['agents', 'knowledges', 'workflows', 'nodes', 'resources'],
+        assetRoot: 'claude',
       }
     }
   }
@@ -1270,17 +1275,15 @@ ipcMain.handle('save-app-config', (_, config) => {
 // ===== 通用设置（项目级，存储在 <项目>/.ocean/setting/general.json）=====
 
 // 加载通用设置（文件不存在时返回空对象，不创建文件）
-ipcMain.handle('load-general-settings', () => {
+// 可选 projectPath 参数用于启动阶段：此时 currentProjectPath 还没被 set-project-path 设置，
+// 但 main.tsx 已经知道 lastProjectPath，需要先读该项目语言再初始化 i18n。
+ipcMain.handle('load-general-settings', (_, projectPath) => {
   try {
-    if (!currentProjectPath) {
+    const settingsRoot = typeof projectPath === 'string' && projectPath ? projectPath : currentProjectPath
+    if (!settingsRoot) {
       return { success: false, error: '未设置项目路径', settings: null }
     }
-    const filePath = path.join(currentProjectPath, '.ocean', 'setting', 'general.json')
-    if (!fs.existsSync(filePath)) {
-      return { success: true, settings: {} }
-    }
-    const settings = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-    return { success: true, settings }
+    return { success: true, settings: generalSettings.readGeneralSettings(settingsRoot) }
   } catch (error) {
     console.error('加载通用设置失败:', error)
     return { success: false, error: String(error), settings: null }
@@ -1288,17 +1291,14 @@ ipcMain.handle('load-general-settings', () => {
 })
 
 // 保存通用设置（目录/文件不存在则创建）
-ipcMain.handle('save-general-settings', (_, settings) => {
+// 写入前先读现有文件并深合并，保证只改 language 时 webServerEnabled、reference 和未知键不丢。
+ipcMain.handle('save-general-settings', (_, settings, projectPath) => {
   try {
-    if (!currentProjectPath) {
+    const settingsRoot = typeof projectPath === 'string' && projectPath ? projectPath : currentProjectPath
+    if (!settingsRoot) {
       return { success: false, error: '未设置项目路径' }
     }
-    const settingDir = path.join(currentProjectPath, '.ocean', 'setting')
-    if (!fs.existsSync(settingDir)) {
-      fs.mkdirSync(settingDir, { recursive: true })
-    }
-    const filePath = path.join(settingDir, 'general.json')
-    fs.writeFileSync(filePath, JSON.stringify(settings, null, 2), 'utf-8')
+    generalSettings.updateGeneralSettings(settingsRoot, settings)
     return { success: true }
   } catch (error) {
     console.error('保存通用设置失败:', error)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import {
   canInstallCli,
   getCliCheckToast,
@@ -6,7 +6,18 @@ import {
   getCliStatusText,
   isCliUsable,
   type CliCheckResult,
+  type CliTranslate,
 } from './cliStatus'
+import i18n, { initI18n } from '../i18n'
+
+// 文案已在 i18n 资源里：这里用真实 zh-CN 资源断言中文语义（含「unknown 不得出现重装/无法正常运行」）。
+let t: CliTranslate
+
+beforeAll(async () => {
+  await initI18n('zh-CN')
+  // cliStatus 的 key 都在 settings 命名空间下
+  t = (key, options) => i18n.t(key, { ns: 'settings', ...(options ?? {}) })
+})
 
 // PR #142 第五轮：unknown 态 UI 语义（不给重装按钮、toast 中性，不含「无法正常运行」）。
 const make = (over: Partial<CliCheckResult>): CliCheckResult => ({
@@ -33,12 +44,12 @@ describe('cliStatus unknown / failed 语义', () => {
     // 1) 不给「重新安装 CLI」按钮
     expect(canInstallCli(unknown)).toBe(false)
     // 2) 主状态文案中性：不提示重装、不误报无法运行
-    expect(getCliStatusText(unknown)).not.toContain('重新安装')
-    expect(getCliStatusText(unknown)).not.toContain('无法正常运行')
+    expect(getCliStatusText(unknown, t)).not.toContain('重新安装')
+    expect(getCliStatusText(unknown, t)).not.toContain('无法正常运行')
     // 3) 刷新/安装 toast 都中性，且明确说明状态未知
     for (const toast of [
-      getCliCheckToast(unknown),
-      getCliInstallToast(unknown, '/opt/homebrew/bin/ocean'),
+      getCliCheckToast(unknown, t),
+      getCliInstallToast(unknown, '/opt/homebrew/bin/ocean', t),
     ]) {
       expect(toast.text).not.toContain('无法正常运行')
       expect(toast.text).toContain('状态未知')
@@ -51,9 +62,9 @@ describe('cliStatus unknown / failed 语义', () => {
 
     expect(isCliUsable(failed)).toBe(false)
     expect(canInstallCli(failed)).toBe(true)
-    expect(getCliStatusText(failed)).toContain('无法正常运行')
-    expect(getCliCheckToast(failed).text).toContain('无法正常运行')
-    expect(getCliInstallToast(failed, failed.commandPath as string).text).toContain('无法正常运行')
+    expect(getCliStatusText(failed, t)).toContain('无法正常运行')
+    expect(getCliCheckToast(failed, t).text).toContain('无法正常运行')
+    expect(getCliInstallToast(failed, failed.commandPath as string, t).text).toContain('无法正常运行')
   })
 
   it('ok（可用）：不要求重装，toast 为成功', () => {
@@ -61,14 +72,14 @@ describe('cliStatus unknown / failed 语义', () => {
 
     expect(isCliUsable(ok)).toBe(true)
     expect(canInstallCli(ok)).toBe(false)
-    expect(getCliCheckToast(ok).type).toBe('success')
-    expect(getCliInstallToast(ok, ok.commandPath as string).type).toBe('success')
+    expect(getCliCheckToast(ok, t).type).toBe('success')
+    expect(getCliInstallToast(ok, ok.commandPath as string, t).type).toBe('success')
   })
 
   it('未安装：需要「安装 CLI」，toast 为未安装', () => {
     const missing = make({ installed: false, working: false, workingState: undefined, commandPath: null, wrapperPath: null })
 
     expect(canInstallCli(missing)).toBe(true)
-    expect(getCliCheckToast(missing).text).toBe('CLI 未安装')
+    expect(getCliCheckToast(missing, t).text).toBe('CLI 未安装')
   })
 })

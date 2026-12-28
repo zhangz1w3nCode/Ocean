@@ -29,6 +29,9 @@ export interface KnowledgeGraphConfig {
 // 资产来源：决定 agent frontmatter 读取/写入哪一侧块（pi / claude / codex）
 export type AssetRoot = 'claude' | 'pi' | 'codex'
 
+// 界面语言（项目级偏好，持久化在当前项目 .ocean/setting/general.json）
+export type AppLanguage = 'zh-CN' | 'en-US'
+
 // 应用配置
 export interface AppConfig {
   recentProjects: Project[]     // 最近打开的项目列表

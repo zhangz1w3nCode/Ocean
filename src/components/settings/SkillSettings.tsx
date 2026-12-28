@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { useState, useEffect } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { FileText, RotateCcw, Edit3, Eye, Wand2 } from 'lucide-react'
 import { useToastStore } from '../../stores/toastStore'
 import { Button, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -15,6 +16,7 @@ import {
 type TabType = 'llm-create' | 'agentic-create' | 'llm-optimize'
 
 export const SkillSettings: FC = () => {
+  const { t } = useTranslation('settings')
   const { addToast } = useToastStore()
   const [llmCreateTemplate, setLlmCreateTemplate] = useState('')
   const [agenticCreateTemplate, setAgenticCreateTemplate] = useState('')
@@ -34,7 +36,7 @@ export const SkillSettings: FC = () => {
         setLlmOptimizeTemplate(llmOptimizeTpl)
       } catch (error) {
         console.error('加载模板失败:', error)
-        addToast('加载模板失败', 'error')
+        addToast(t('common.loadTemplatesFailed'), 'error')
       }
     }
     loadTemplates()
@@ -48,10 +50,10 @@ export const SkillSettings: FC = () => {
       await saveSkillTemplateFile('agentic-create', agenticCreateTemplate)
       // 保存 LLM 优化模板
       await saveSkillTemplateFile('llm-optimize', llmOptimizeTemplate)
-      addToast('保存成功', 'success')
+      addToast(t('common.saveSuccess'), 'success')
     } catch (error) {
       console.error('保存模板失败:', error)
-      addToast('保存失败', 'error')
+      addToast(t('common.saveFailed'), 'error')
     }
   }
 
@@ -67,7 +69,7 @@ export const SkillSettings: FC = () => {
         setLlmOptimizeTemplate(getDefaultSkillOptimizePromptTemplate())
         break
     }
-    addToast('已重置为默认模板', 'success')
+    addToast(t('common.resetSuccess'), 'success')
   }
 
   return (
@@ -82,7 +84,7 @@ export const SkillSettings: FC = () => {
             className="text-gray-600 hover:text-gray-800"
           >
             <RotateCcw size={14} className="mr-1.5" />
-            重置为默认
+            {t('common:actions.resetToDefault')}
           </Button>
           <Button
             variant="secondary"
@@ -90,7 +92,7 @@ export const SkillSettings: FC = () => {
             onClick={handleSave}
             className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg px-4 py-2 text-sm"
           >
-            保存
+            {t('common:actions.save')}
           </Button>
         </div>
       </div>
@@ -107,7 +109,7 @@ export const SkillSettings: FC = () => {
                 : 'text-gray-500 border-transparent hover:text-gray-700'
             }`}
           >
-            LLM创建模板
+            {t('skill.tabs.llmCreate')}
           </button>
           <button
             onClick={() => setActiveTab('llm-optimize')}
@@ -117,7 +119,7 @@ export const SkillSettings: FC = () => {
                 : 'text-gray-500 border-transparent hover:text-gray-700'
             }`}
           >
-            LLM优化模板
+            {t('skill.tabs.llmOptimize')}
           </button>
           <button
             onClick={() => setActiveTab('agentic-create')}
@@ -127,7 +129,7 @@ export const SkillSettings: FC = () => {
                 : 'text-gray-500 border-transparent hover:text-gray-700'
             }`}
           >
-            Agentic创建模板
+            {t('skill.tabs.agenticCreate')}
           </button>
         </div>
 
@@ -137,7 +139,7 @@ export const SkillSettings: FC = () => {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Wand2 size={18} className="text-violet-500" />
-                <h3 className="text-base font-medium text-gray-800">技能LLM创建提示词模板</h3>
+                <h3 className="text-base font-medium text-gray-800">{t('skill.titleLlmCreate')}</h3>
               </div>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -151,7 +153,7 @@ export const SkillSettings: FC = () => {
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('common:actions.edit')}
                 </button>
                 <button
                   type="button"
@@ -163,18 +165,18 @@ export const SkillSettings: FC = () => {
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('common:actions.preview')}
                 </button>
               </div>
             </div>
             <p className="text-sm text-gray-500 mb-3">
-              配置LLM创建技能时使用的提示词模板。模板中使用 <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">{'{{userDescription}}'}</code> 作为用户输入描述的占位符。
+              <Trans t={t} i18nKey="skill.descLlmCreate" values={{ placeholder: '{{userDescription}}' }} components={{ code: <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs" /> }} />
             </p>
 
             {/* 编辑模式 */}
             {viewMode === 'edit' && (
               <MarkdownEditor
-                placeholder="请输入提示词模板...&#10;&#10;支持 Markdown 格式，可使用 {{userDescription}} 作为占位符。"
+                placeholder={t('skill.placeholderLlmCreate')}
                 value={llmCreateTemplate}
                 onChange={(e) => setLlmCreateTemplate(e.target.value)}
                 rows={20}
@@ -189,7 +191,7 @@ export const SkillSettings: FC = () => {
                   <MarkdownRenderer content={llmCreateTemplate} />
                 ) : (
                   <p className="text-sm text-gray-400 text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('skill.emptyPreview')}
                   </p>
                 )}
               </div>
@@ -203,7 +205,7 @@ export const SkillSettings: FC = () => {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Wand2 size={18} className="text-violet-500" />
-                <h3 className="text-base font-medium text-gray-800">技能LLM优化提示词模板</h3>
+                <h3 className="text-base font-medium text-gray-800">{t('skill.titleLlmOptimize')}</h3>
               </div>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -217,7 +219,7 @@ export const SkillSettings: FC = () => {
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('common:actions.edit')}
                 </button>
                 <button
                   type="button"
@@ -229,18 +231,23 @@ export const SkillSettings: FC = () => {
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('common:actions.preview')}
                 </button>
               </div>
             </div>
             <p className="text-sm text-gray-500 mb-3">
-              配置LLM优化技能时使用的提示词模板。模板中使用 <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">{'{{currentContent}}'}</code> 作为当前内容的占位符，<code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">{'{{optimizeTarget}}'}</code> 作为优化目标的占位符。
+              <Trans
+                t={t}
+                i18nKey="skill.descLlmOptimize"
+                values={{ current: '{{currentContent}}', target: '{{optimizeTarget}}' }}
+                components={{ code: <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs" /> }}
+              />
             </p>
 
             {/* 编辑模式 */}
             {viewMode === 'edit' && (
               <MarkdownEditor
-                placeholder="请输入提示词模板...&#10;&#10;支持 Markdown 格式，可使用 {{currentContent}} 和 {{optimizeTarget}} 作为占位符。"
+                placeholder={t('skill.placeholderLlmOptimize')}
                 value={llmOptimizeTemplate}
                 onChange={(e) => setLlmOptimizeTemplate(e.target.value)}
                 rows={20}
@@ -255,7 +262,7 @@ export const SkillSettings: FC = () => {
                   <MarkdownRenderer content={llmOptimizeTemplate} />
                 ) : (
                   <p className="text-sm text-gray-400 text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('skill.emptyPreview')}
                   </p>
                 )}
               </div>
@@ -269,7 +276,7 @@ export const SkillSettings: FC = () => {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Wand2 size={18} className="text-violet-500" />
-                <h3 className="text-base font-medium text-gray-800">Agentic创建技能提示词模板</h3>
+                <h3 className="text-base font-medium text-gray-800">{t('skill.titleAgenticCreate')}</h3>
               </div>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -283,7 +290,7 @@ export const SkillSettings: FC = () => {
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('common:actions.edit')}
                 </button>
                 <button
                   type="button"
@@ -295,18 +302,18 @@ export const SkillSettings: FC = () => {
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('common:actions.preview')}
                 </button>
               </div>
             </div>
             <p className="text-sm text-gray-500 mb-3">
-              配置 Agentic 创建技能时使用的提示词模板。模板中使用 <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">{'{{userDescription}}'}</code> 作为用户输入描述的占位符。
+              <Trans t={t} i18nKey="skill.descAgenticCreate" values={{ placeholder: '{{userDescription}}' }} components={{ code: <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs" /> }} />
             </p>
 
             {/* 编辑模式 */}
             {viewMode === 'edit' && (
               <MarkdownEditor
-                placeholder="请输入提示词模板...&#10;&#10;支持 Markdown 格式，可使用 {{userDescription}} 作为占位符。"
+                placeholder={t('skill.placeholderAgenticCreate')}
                 value={agenticCreateTemplate}
                 onChange={(e) => setAgenticCreateTemplate(e.target.value)}
                 rows={20}
@@ -321,7 +328,7 @@ export const SkillSettings: FC = () => {
                   <MarkdownRenderer content={agenticCreateTemplate} />
                 ) : (
                   <p className="text-sm text-gray-400 text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('skill.emptyPreview')}
                   </p>
                 )}
               </div>
@@ -331,29 +338,26 @@ export const SkillSettings: FC = () => {
 
         {/* 使用说明 */}
         <div className="bg-gray-50 rounded-lg p-4">
-          <h4 className="text-sm font-medium text-gray-700 mb-2">使用说明</h4>
+          <h4 className="text-sm font-medium text-gray-700 mb-2">{t('skill.usageTitle')}</h4>
           {activeTab === 'llm-create' && (
             <ul className="text-sm text-gray-600 space-y-1.5 list-disc list-inside">
-              <li>LLM创建技能时，系统会将用户输入的描述替换模板中的占位符</li>
-              <li>LLM 会根据提示词生成技能的详细内容</li>
-              <li>生成后用户可以二次编辑，确认后才会保存</li>
-              <li>技能是一个可复用的能力包，可能包含脚本、参考文档、示例等资源</li>
+              {(t('skill.usage.llmCreate', { returnObjects: true }) as string[]).map((item) => (
+                <li key={item}>{item}</li>
+              ))}
             </ul>
           )}
           {activeTab === 'llm-optimize' && (
             <ul className="text-sm text-gray-600 space-y-1.5 list-disc list-inside">
-              <li>LLM优化技能时，系统会将当前技能内容和优化目标替换模板中的占位符</li>
-              <li>LLM 会根据提示词对技能内容进行优化改进</li>
-              <li>优化后可以预览和对比，确认后才会应用</li>
-              <li>优化结果可以手动编辑调整</li>
+              {(t('skill.usage.llmOptimize', { returnObjects: true }) as string[]).map((item) => (
+                <li key={item}>{item}</li>
+              ))}
             </ul>
           )}
           {activeTab === 'agentic-create' && (
             <ul className="text-sm text-gray-600 space-y-1.5 list-disc list-inside">
-              <li>Agentic 创建技能时，系统会将用户输入的描述替换模板中的占位符</li>
-              <li>Agent 会根据提示词自主执行任务生成技能内容</li>
-              <li>Agent 可以使用工具查看已有技能文档作为参考</li>
-              <li>生成后用户可以二次编辑，确认后才会保存</li>
+              {(t('skill.usage.agenticCreate', { returnObjects: true }) as string[]).map((item) => (
+                <li key={item}>{item}</li>
+              ))}
             </ul>
           )}
         </div>

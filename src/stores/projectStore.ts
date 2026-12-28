@@ -2,12 +2,14 @@ import { create } from 'zustand'
 import type { Project, AppConfig } from '../types'
 import {
   loadAppConfig,
+  loadProjectLanguage,
   saveAppConfig,
   openFolderDialog,
   initProjectDir,
   setProjectPath,
   isElectron,
 } from '../utils/storage'
+import { changeAppLanguage, DEFAULT_LANGUAGE } from '../i18n'
 import { useAppStore } from './appStore'
 interface ProjectState {
   // 状态
@@ -25,6 +27,7 @@ interface ProjectState {
   removeRecentProject: (projectId: string) => Promise<void>
   setCurrentProject: (project: Project | null) => void
   getAppConfig: () => AppConfig | null
+  updateAppConfig: (patch: Partial<AppConfig>) => Promise<boolean>
 }
 
 // 生成项目 ID（路径 hash）
@@ -50,6 +53,19 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   // 获取当前AppConfig
   getAppConfig: () => get().appConfig,
+
+  // 合并更新 AppConfig 并持久化：展开旧对象，保留 assetRoot / knowledgeGraphConfig 等所有字段
+  updateAppConfig: async (patch: Partial<AppConfig>) => {
+    const base: AppConfig = get().appConfig ?? {
+      recentProjects: get().recentProjects,
+      lastProjectPath: get().currentProject?.path ?? null,
+      maxRecentProjects: 10,
+    }
+    const config: AppConfig = { ...base, ...patch }
+    const saved = await saveAppConfig(config)
+    set({ appConfig: config })
+    return saved
+  },
 
   // 启动时加载应用配置
   loadAppConfigOnStart: async () => {
@@ -103,6 +119,10 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         throw new Error('设置项目路径失败')
       }
 
+      // 语言跟随项目：读该项目 .ocean/setting/general.json；缺失/非法值回落 zh-CN。
+      const language = await loadProjectLanguage(project.path)
+      await changeAppLanguage(language)
+
       // 更新项目信息
       const updatedProject: Project = {
         ...project,
@@ -116,13 +136,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       let updatedRecentProjects = recentProjects.filter(p => p.path !== project.path)
       updatedRecentProjects = [updatedProject, ...updatedRecentProjects].slice(0, 10)
 
-      // 保存应用配置，保留sidebarNavOrder
+      // 保存应用配置：展开旧对象（不能手工重建，否则 assetRoot / knowledgeGraphConfig 会被静默丢掉）
       const config: AppConfig = {
+        ...(appConfig ?? {
+          recentProjects: updatedRecentProjects,
+          lastProjectPath: project.path,
+          maxRecentProjects: 10,
+        }),
         recentProjects: updatedRecentProjects,
         lastProjectPath: project.path,
         maxRecentProjects: 10,
-        sidebarNavOrder: appConfig?.sidebarNavOrder,
-        sidebarCollapsed: appConfig?.sidebarCollapsed,
       }
       await saveAppConfig(config)
 
@@ -189,13 +212,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     const { recentProjects, appConfig } = get()
     const updatedRecentProjects = recentProjects.filter(p => p.id !== projectId)
 
-    // 保存应用配置，保留sidebarNavOrder
+    // 保存应用配置：展开旧对象（不能手工重建，否则 assetRoot / knowledgeGraphConfig 会被静默丢掉）
     const config: AppConfig = {
+      ...(appConfig ?? {
+        recentProjects: updatedRecentProjects,
+        lastProjectPath: get().currentProject?.path || null,
+        maxRecentProjects: 10,
+      }),
       recentProjects: updatedRecentProjects,
       lastProjectPath: get().currentProject?.path || null,
       maxRecentProjects: 10,
-      sidebarNavOrder: appConfig?.sidebarNavOrder,
-      sidebarCollapsed: appConfig?.sidebarCollapsed,
     }
     await saveAppConfig(config)
 
@@ -204,6 +230,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   // 设置当前项目（用于切换项目）
   setCurrentProject: (project: Project | null) => {
+    // 项目选择页没有项目，按规格固定 zh-CN；具体项目的语言在 selectProject 中按 general.json 应用。
+    if (!project) {
+      void changeAppLanguage(DEFAULT_LANGUAGE).catch((error) => {
+        console.error('重置界面语言失败:', error)
+      })
+    }
     set({
       currentProject: project,
       isProjectLoaded: !!project,
