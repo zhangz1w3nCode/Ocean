@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ChevronDown } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 export interface DropdownOption {
   value: string
@@ -20,6 +21,7 @@ interface DropdownProps {
 }
 
 export const Dropdown: FC<DropdownProps> = ({ value, options, onChange, placeholder, disabled = false, className = '', buttonClassName = '', optionClassName = '' }) => {
+  const { t } = useTranslation('ui')
   const [isOpen, setIsOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -38,7 +40,7 @@ export const Dropdown: FC<DropdownProps> = ({ value, options, onChange, placehol
   }, [disabled])
 
   const selected = options.find(o => o.value === value)
-  const displayLabel = selected ? selected.label : (placeholder || '请选择')
+  const displayLabel = selected ? selected.label : (placeholder || t('dropdown.placeholder'))
 
   return (
     <div ref={ref} className={`relative ${className}`}>

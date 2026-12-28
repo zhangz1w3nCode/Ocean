@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Edit3, Eye } from 'lucide-react'
 import { Modal, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -18,6 +19,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
   initialContent,
   onConfirm,
 }) => {
+  const { t } = useTranslation('tasks')
   const { addToast } = useToastStore()
   const [content, setContent] = useState('')
   const [isEditing, setIsEditing] = useState(false)
@@ -52,7 +54,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
 
     if (!content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入任务内容', 'warning')
+      addToast(t('content.toast.required'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -62,7 +64,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
     const success = await onConfirm(content.trim())
     setIsSubmitting(false)
     if (success) {
-      addToast('任务内容已更新', 'success')
+      addToast(t('content.toast.updated'), 'success')
       handleClose(true)
     }
   }
@@ -103,13 +105,13 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title="任务内容"
+        title={t('content.title')}
         size="xl"
         footer={
           isEditing ? (
             <div className="flex justify-end gap-3">
               <Button variant="ghost" size="sm" onClick={() => handleCancel()}>
-                取消
+                {t('content.cancel')}
               </Button>
               <Button
                 variant="outline"
@@ -118,13 +120,13 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
                 disabled={isSubmitting}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
               >
-                保存
+                {t('content.save')}
               </Button>
             </div>
           ) : (
             <div className="flex justify-end gap-3">
               <Button variant="ghost" size="sm" onClick={() => handleClose(true)}>
-                取消
+                {t('content.cancel')}
               </Button>
               <Button
                 variant="outline"
@@ -132,7 +134,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
                 onClick={() => setIsEditing(true)}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
               >
-                编辑
+                {t('content.edit')}
               </Button>
             </div>
           )
@@ -153,7 +155,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('content.edit')}
                 </button>
                 <button
                   type="button"
@@ -165,7 +167,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('content.preview')}
                 </button>
               </div>
             </div>
@@ -173,7 +175,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
             {viewMode === 'edit' ? (
               <div className="flex-1 min-h-0">
                 <MarkdownEditor
-                  placeholder="在此输入任务内容，支持 Markdown 格式..."
+                  placeholder={t('content.placeholder')}
                   value={content}
                   onChange={(e) => {
                     setContent(e.target.value)
@@ -189,7 +191,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
                 {content.trim() ? (
                   <MarkdownRenderer content={content} className="text-sm" />
                 ) : (
-                  <p className="text-sm text-macos-text-tertiary text-center py-8">暂无内容</p>
+                  <p className="text-sm text-macos-text-tertiary text-center py-8">{t('content.empty')}</p>
                 )}
               </div>
             )}
@@ -201,7 +203,7 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
               {initialContent.trim() ? (
                 <MarkdownRenderer content={initialContent} className="text-sm" />
               ) : (
-                <p className="text-sm text-macos-text-tertiary text-center py-8">暂无内容</p>
+                <p className="text-sm text-macos-text-tertiary text-center py-8">{t('content.empty')}</p>
               )}
             </div>
           </div>
@@ -210,10 +212,10 @@ export const TaskContentModal: FC<TaskContentModalProps> = ({
 
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要放弃修改吗？"
-        confirmText="放弃修改"
-        cancelText="继续编辑"
+        title={t('content.exitTitle')}
+        message={t('content.exitMessage')}
+        confirmText={t('content.exitConfirm')}
+        cancelText={t('content.keepEditing')}
         onConfirm={() => { setShowConfirm(false); backToView() }}
         onCancel={() => setShowConfirm(false)}
       />

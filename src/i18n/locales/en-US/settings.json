@@ -260,5 +260,48 @@
   },
   "asset": {
     "switchSuccess": "Switched"
+  },
+  "cliAgent": {
+    "nameRequired": "Enter an agent name",
+    "pathRequired": "Enter the executable path",
+    "titleEdit": "Edit CLI Agent",
+    "titleAdd": "Add CLI Agent",
+    "cancel": "Cancel",
+    "save": "Save",
+    "name": "Agent name",
+    "namePlaceholder": "e.g. Claude CLI",
+    "type": "Agent type",
+    "path": "Executable path",
+    "browse": "Browse",
+    "pathHint": "Enter the full path to the executable",
+    "description": "Description",
+    "descriptionPlaceholder": "Describe what this agent does...",
+    "setDefault": "Set as default agent",
+    "enable": "Enable this agent",
+    "add": "Add Agent",
+    "emptyTitle": "No CLI agents configured",
+    "emptyHint": "Click Add Agent in the top-right to create one",
+    "test": "Test executable",
+    "edit": "Edit",
+    "delete": "Delete",
+    "pathLabel": "Path:",
+    "descLabel": "Description:",
+    "setDefaultShort": "Set default",
+    "enableShort": "Enable",
+    "toast": {
+      "deleted": "Deleted",
+      "verifySuccess": "Executable verified",
+      "verifyFailed": "Executable verification failed",
+      "defaultSet": "Set as default agent",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "updated": "Updated",
+      "created": "Created"
+    }
+  },
+  "other": {
+    "title": "Other Settings",
+    "wip": "Other settings are under construction",
+    "hint": "Appearance, language and keyboard shortcuts are coming soon"
   }
 }

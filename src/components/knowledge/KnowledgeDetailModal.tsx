@@ -1,7 +1,9 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { BookOpen, MessageSquare, FileText, Tag, FolderOpen } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { KnowledgeFile } from '../../types'
+import { getDateLocale } from '../../utils/format'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface KnowledgeDetailModalProps {
@@ -23,12 +25,13 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
   onEdit,
   knowledge,
 }) => {
+  const { t } = useTranslation('knowledge')
   if (!knowledge) return null
 
   // 格式化日期
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -45,7 +48,7 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
       footer={
         <div className="flex justify-between">
           <Button variant="ghost" size="sm" onClick={onClose}>
-            关闭
+            {t('detail.close')}
           </Button>
           <div className="flex items-center gap-2">
             <Button
@@ -54,7 +57,7 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
               onClick={onEdit}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              编辑
+              {t('detail.edit')}
             </Button>
           </div>
         </div>
@@ -81,7 +84,7 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
               knowledge
             </span>
             <span className="text-sm text-macos-text-tertiary">
-              更新于 {formatDate(knowledge.updatedAt)}
+              {t('detail.updatedAt', { date: formatDate(knowledge.updatedAt) })}
             </span>
             {knowledge.category && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full text-xs">
@@ -100,7 +103,7 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} />
-              知识摘要
+              {t('detail.summary')}
             </label>
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-sm text-macos-text-secondary">{knowledge.summary}</p>
@@ -113,7 +116,7 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Tag size={16} />
-              知识标签
+              {t('detail.tags')}
             </label>
             <div className="flex flex-wrap gap-2">
               {knowledge.tags.map((tag, index) => (
@@ -132,14 +135,14 @@ export const KnowledgeDetailModal: FC<KnowledgeDetailModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <FileText size={16} />
-            知识内容
+            {t('detail.content')}
           </label>
           <div className="bg-gray-50 rounded-lg p-4">
             {knowledge.content ? (
               <MarkdownRenderer content={knowledge.content} />
             ) : (
               <p className="text-sm text-macos-text-tertiary text-center py-4">
-                暂无知识内容
+                {t('detail.emptyContent')}
               </p>
             )}
           </div>

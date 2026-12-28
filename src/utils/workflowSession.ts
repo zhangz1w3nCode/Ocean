@@ -1,6 +1,7 @@
 // 工作流编辑会话（编辑器是唯一写入口：提交前不产生任何文件）
 import type { Workflow } from '../types'
 import type { ReactFlowEdge, ReactFlowNode } from '../types/flow'
+import i18n from '../i18n'
 
 export const isNewWorkflowSession = (workflowId?: string | null, newWorkflow?: unknown): boolean =>
   !workflowId && !!newWorkflow
@@ -65,6 +66,6 @@ export const applyWorkflowEditorTarget = (
   if (workflow && workflow.nodes && workflow.nodes.length > 0) {
     editor.loadWorkflow(workflow.nodes, workflow.edges, workflow.name, workflowId)
   } else {
-    editor.initNewWorkflow(workflow?.name || '未命名工作流', workflowId)
+    editor.initNewWorkflow(workflow?.name || i18n.t('flow:editor.unnamedWorkflow'), workflowId)
   }
 }

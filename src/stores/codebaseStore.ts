@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
 import type { CodebaseInfo, CreateCodebasePayload } from '../types'
 import { useProjectStore } from './projectStore'
+import i18n from '../i18n'
 
 // 代码库 store：渲染进程经 Node 直连（nodeIntegration）调用桌面端适配模块
 // （electron/source/desktop/codebases.ts 编译产物，core 内联为单文件）。
@@ -65,7 +66,7 @@ function loadDesktopModule(): DesktopModule | null {
 }
 
 function unavailable(action: string): { success: false; error: string } {
-  return { success: false, error: `代码库模块不可用（${action}）：当前环境无渲染进程 Node 直连能力，请通过 Ocean 桌面端使用` }
+  return { success: false, error: i18n.t('app:store.errors.codebaseUnavailable', { action }) }
 }
 
 // 项目根从 projectStore 读取；未选择项目时返回空串交由适配层拦截
@@ -122,7 +123,7 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
 
   createCodebase: async (name, payload) => {
     const m = loadDesktopModule()
-    if (!m) return unavailable('创建代码库')
+    if (!m) return unavailable(i18n.t('codebases:actions.create'))
     set({ isBusy: true })
     try {
       const r = await m.createCodebase(projectRoot(), name, payload)
@@ -140,7 +141,7 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
 
   updateCodebaseReadme: async (name, content) => {
     const m = loadDesktopModule()
-    if (!m) return unavailable('更新代码库')
+    if (!m) return unavailable(i18n.t('codebases:actions.update'))
     try {
       const r = await m.updateCodebase(projectRoot(), name, content)
       if (!r.success) return { success: false, error: r.error }
@@ -154,7 +155,7 @@ export const useCodebaseStore = create<CodebaseState>((set, get) => ({
 
   deleteCodebase: async (name) => {
     const m = loadDesktopModule()
-    if (!m) return unavailable('删除代码库')
+    if (!m) return unavailable(i18n.t('codebases:actions.delete'))
     try {
       const r = await m.deleteCodebase(projectRoot(), name)
       if (!r.success) return { success: false, error: r.error }

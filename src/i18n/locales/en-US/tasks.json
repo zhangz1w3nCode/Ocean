@@ -1,0 +1,196 @@
+{
+  "nav": {
+    "library": "Task Library"
+  },
+  "status": {
+    "pending": "Waiting",
+    "processing": "In progress",
+    "completed": "Completed",
+    "cancelled": "Cancelled"
+  },
+  "page": {
+    "create": "New Task",
+    "allStatus": "All statuses",
+    "search": "Search",
+    "table": {
+      "name": "Task",
+      "handler": "Assignee",
+      "codebases": "Codebases",
+      "tags": "Tags",
+      "status": "Status",
+      "updatedAt": "Updated"
+    },
+    "empty": {
+      "title": "No tasks yet",
+      "hint": "Click New Task in the top-right to get started"
+    },
+    "loading": "Loading...",
+    "unassigned": "Unassigned",
+    "emptyValue": "(empty)",
+    "sections": {
+      "basic": "Overview",
+      "content": "Task content",
+      "timeline": "Timeline",
+      "context": "Task context"
+    },
+    "detailFields": {
+      "status": "Status",
+      "name": "Name",
+      "handler": "Assignee",
+      "codebase": "Codebase",
+      "tags": "Tags",
+      "related": "Related",
+      "workflow": "Workflow",
+      "created": "Created",
+      "updated": "Updated"
+    },
+    "noContent": "No task content",
+    "noContext": "No context yet. Click Add context to create one.",
+    "loadFailed": "Couldn't load details",
+    "addContext": "Add context",
+    "updateTask": "Edit task info",
+    "editContent": "Edit task content",
+    "viewTimeline": "View full timeline",
+    "home": "First",
+    "toast": {
+      "saveContentFailed": "Failed to save task content. Please try again.",
+      "saveContextFailed": "Failed to save context. Please try again.",
+      "actionFailed": "Failed to {{action}}. Please try again.",
+      "createAction": "create task",
+      "updateAction": "update task"
+    }
+  },
+  "content": {
+    "toast": {
+      "required": "Enter task content",
+      "updated": "Task content updated"
+    },
+    "title": "Task Content",
+    "cancel": "Cancel",
+    "save": "Save",
+    "edit": "Edit",
+    "preview": "Preview",
+    "placeholder": "Enter task content. Markdown is supported...",
+    "empty": "No content",
+    "exitTitle": "Discard changes?",
+    "exitMessage": "You have unsaved changes. Discard them?",
+    "exitConfirm": "Discard",
+    "keepEditing": "Keep editing"
+  },
+  "contextForm": {
+    "toast": {
+      "folderRequired": "Enter a context folder",
+      "folderInvalid": "The context folder can't contain / \\\\ .. or other invalid characters",
+      "topicRequired": "Enter a context topic",
+      "topicInvalid": "The context topic can't contain / \\\\ .. or other invalid characters",
+      "contentRequired": "Enter context content",
+      "updated": "Context updated",
+      "added": "Context added"
+    },
+    "titleEdit": "Update Context",
+    "titleAdd": "Add Context",
+    "cancel": "Cancel",
+    "save": "Save",
+    "folder": "Context folder *",
+    "folderPlaceholder": "e.g. Research",
+    "folderImmutable": "The context folder can't be changed",
+    "topic": "Context topic *",
+    "topicPlaceholder": "e.g. Background",
+    "topicImmutable": "The context topic can't be changed",
+    "content": "Context content *",
+    "edit": "Edit",
+    "preview": "Preview",
+    "contentPlaceholder": "Background, references, constraints, etc. Markdown is supported...",
+    "empty": "No content",
+    "exitTitle": "Discard changes?",
+    "exitMessage": "You have unsaved changes. Leave anyway?",
+    "exitConfirm": "Discard",
+    "keepEditing": "Keep editing"
+  },
+  "context": {
+    "close": "Close",
+    "edit": "Edit",
+    "empty": "Context is empty"
+  },
+  "timeline": {
+    "title": "Timeline",
+    "eventType": {
+      "taskCreated": "Task created",
+      "taskUpdated": "Fields updated",
+      "statusChanged": "Status changed",
+      "contextCreated": "Context added",
+      "contextUpdated": "Context updated"
+    },
+    "start": "Start",
+    "end": "End",
+    "empty": "No events yet",
+    "occurredAt": "Time",
+    "description": "Description",
+    "statusChange": "Status change",
+    "changedFields": "Changed fields",
+    "context": "Context"
+  },
+  "tagChips": {
+    "emptyOption": "No options",
+    "exists": "{{label}} already exists",
+    "tooLong": "{{label}} can be at most {{max}} characters",
+    "collapse": "Hide"
+  },
+  "workflowBinding": {
+    "remove": "Remove binding",
+    "collapse": "Hide",
+    "add": "Add workflow",
+    "emptyWorkflows": "No workflows yet. Create one on the Workflows page first.",
+    "back": "Back to workflows",
+    "bindThis": "Bind this workflow only",
+    "emptyInstances": "This workflow has no instances"
+  },
+  "form": {
+    "titleCreate": "New Task",
+    "titleUpdate": "Update Task",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "name": "Task name *",
+    "namePlaceholder": "e.g. Implement sign-in",
+    "nameImmutable": "The task name can't be changed after creation",
+    "handler": "Assignee (optional)",
+    "handlerPlaceholder": "e.g. Alex",
+    "handlerHint": "After you set an assignee and save, the status automatically becomes In progress",
+    "codebases": "Codebases (optional)",
+    "addCodebase": "Add codebase",
+    "selectCodebase": "Select a codebase",
+    "codebaseItem": "Codebase",
+    "noCodebases": "No codebases available. Add one on the Codebases page first.",
+    "tags": "Tags (optional)",
+    "addTag": "Add tag",
+    "tagPlaceholder": "Enter a tag",
+    "tagItem": "Tag",
+    "relatedTasks": "Related tasks (optional)",
+    "addRelatedTask": "Add task",
+    "selectTask": "Select a task",
+    "relatedTaskItem": "Related task",
+    "noTasks": "No related tasks available",
+    "bindWorkflow": "Bind workflow (optional)",
+    "content": "Task content *",
+    "edit": "Edit",
+    "preview": "Preview",
+    "contentPlaceholder": "Describe the goal, scope and acceptance criteria. Markdown is supported...",
+    "empty": "No content",
+    "status": "Status",
+    "statusHintNoHandler": "If you don't choose, setting an assignee and saving will switch it to In progress",
+    "terminalHint": "A finished task can't change status",
+    "exitTitle": "Discard changes?",
+    "exitMessage": "You have unsaved changes. Leave anyway?",
+    "exitConfirm": "Discard",
+    "keepEditing": "Keep editing",
+    "toast": {
+      "handlerRequired": "Set an assignee before moving to In progress",
+      "nameRequired": "Enter a task name",
+      "nameExists": "A task with this name already exists",
+      "contentRequired": "Enter task content",
+      "createSuccess": "Task created",
+      "updateSuccess": "Task updated"
+    }
+  }
+}

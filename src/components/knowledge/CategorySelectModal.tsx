@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { FolderOpen, FolderClosed, ChevronRight, ChevronDown, Plus, Check, X } from 'lucide-react'
 import { Modal, Button } from '../ui'
@@ -18,6 +19,7 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
   onSelect,
   currentCategory,
 }) => {
+  const { t } = useTranslation('knowledge')
   const [folders, setFolders] = useState<KnowledgeFolder[]>([])
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
   const [isCreating, setIsCreating] = useState(false)
@@ -220,7 +222,7 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
                 if (!isExpanded) toggleExpand(folder.path)
               }}
               className="ml-auto p-0.5 rounded hover:bg-gray-100 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-              title="新建子分类"
+              title={t('categorySelect.newSubcategory')}
             >
               <Plus size={14} className="text-gray-400" />
             </button>
@@ -248,7 +250,7 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
                     if (e.key === 'Enter') handleConfirmCreate()
                     if (e.key === 'Escape') { setIsCreating(false); setNewFolderName('') }
                   }}
-                  placeholder="新分类名"
+                  placeholder={t('categorySelect.newCategoryName')}
                   className="flex-1 text-sm px-1.5 py-0.5 border border-gray-300 rounded focus:outline-none focus:border-blue-400"
                 />
                 <button onClick={handleConfirmCreate} className="p-0.5 hover:bg-gray-100 rounded">
@@ -269,12 +271,12 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="选择分类"
+      title={t('categorySelect.title')}
       size="md"
       footer={
         <div className="flex justify-end gap-3">
           <Button variant="ghost" size="sm" onClick={onClose}>
-            取消
+            {t('categorySelect.cancel')}
           </Button>
         </div>
       }
@@ -309,7 +311,7 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
           )}
 
           <FolderOpen size={16} className={currentCategory === '' ? 'text-blue-500' : 'text-gray-400'} />
-          <span className="text-sm">根目录</span>
+          <span className="text-sm">{t('categorySelect.root')}</span>
           {/* 悬浮时显示新建子分类按钮 */}
           {!isCreating && (
             <button
@@ -319,7 +321,7 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
                 if (!expandedPaths.has(ROOT_EXPAND_KEY)) toggleExpand(ROOT_EXPAND_KEY)
               }}
               className="ml-auto p-0.5 rounded hover:bg-gray-100 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-              title="新建子分类"
+              title={t('categorySelect.newSubcategory')}
             >
               <Plus size={14} className="text-gray-400" />
             </button>
@@ -345,7 +347,7 @@ export const CategorySelectModal: FC<CategorySelectModalProps> = ({
                     if (e.key === 'Enter') handleConfirmCreate()
                     if (e.key === 'Escape') { setIsCreating(false); setNewFolderName('') }
                   }}
-                  placeholder="新分类名"
+                  placeholder={t('categorySelect.newCategoryName')}
                   className="flex-1 text-sm px-1.5 py-0.5 border border-gray-300 rounded focus:outline-none focus:border-blue-400"
                 />
                 <button onClick={handleConfirmCreate} className="p-0.5 hover:bg-gray-100 rounded">

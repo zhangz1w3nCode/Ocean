@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useMemo, useRef, useCallback } from 'react'
 import {
   Hexagon,
@@ -49,46 +50,46 @@ const nodeTypeColors: Record<string, string> = {
 const defaultNodes: NodeTemplate[] = [
   {
     type: 'start',
-    label: '开始',
+    label: 'nodePanel.start',
     category: 'start',
     icon: <Play size={16} />,
     color: '#34C759',
-    description: '流程开始点',
+    description: 'nodePanel.startDesc',
   },
   {
     type: 'end',
-    label: '结束',
+    label: 'nodePanel.end',
     category: 'end',
     icon: <Square size={16} />,
     color: '#FF3B30',
-    description: '流程结束点',
+    description: 'nodePanel.endDesc',
   },
   {
     type: 'process',
-    label: '处理节点',
+    label: 'nodePanel.process',
     category: 'process',
     icon: <Hexagon size={16} />,
     color: '#007AFF',
-    description: '执行处理任务',
+    description: 'nodePanel.processDesc',
   },
   {
     type: 'decision',
-    label: '分支节点',
+    label: 'nodePanel.decision',
     category: 'decision',
     icon: <GitBranch size={16} />,
     color: '#FF9500',
-    description: '条件分支判断',
+    description: 'nodePanel.decisionDesc',
   },
 ]
 
 // 局部节点模板
 const localNodeTemplate: NodeTemplate = {
   type: 'local',
-  label: '局部节点',
+  label: 'nodePanel.local',
   category: 'local',
   icon: <Hexagon size={16} />,
   color: '#8E8E93',
-  description: '局部节点，保存为独立文件',
+  description: 'nodePanel.localDesc',
 }
 
 // 节点分类组件
@@ -100,10 +101,12 @@ interface NodeCategoryProps {
 }
 
 const NodeCategory: FC<NodeCategoryProps> = ({ title, nodes, searchTerm, onDragStart }) => {
+  const { t } = useTranslation('flow')
   const [expanded, setExpanded] = useState(true)
 
+  const labelText = (label: string) => label.startsWith('nodePanel.') ? t(label) : label
   const filteredNodes = nodes.filter((n) =>
-    n.label.toLowerCase().includes(searchTerm.toLowerCase())
+    labelText(n.label).toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   if (filteredNodes.length === 0) return null
@@ -142,7 +145,7 @@ const NodeCategory: FC<NodeCategoryProps> = ({ title, nodes, searchTerm, onDragS
                 {node.icon}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-gray-700 whitespace-normal break-words">{node.label}</div>
+                <div className="text-sm font-medium text-gray-700 whitespace-normal break-words">{labelText(node.label)}</div>
               </div>
             </div>
           ))}
@@ -170,6 +173,7 @@ export const NodePanel: FC<NodePanelProps> = ({
   width = 208,
   onWidthChange,
 }) => {
+  const { t } = useTranslation('flow')
   const [searchTerm, setSearchTerm] = useState('')
   const [isResizing, setIsResizing] = useState(false)
   const resizeRef = useRef<HTMLDivElement>(null)
@@ -263,7 +267,7 @@ export const NodePanel: FC<NodePanelProps> = ({
           className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md
                      flex items-center justify-center
                      hover:bg-gray-50 text-gray-500 hover:text-gray-700 transition-colors"
-          title="展开节点库"
+          title={t('nodePanel.expand')}
         >
           <PanelLeft size={16} />
         </button>
@@ -283,7 +287,7 @@ export const NodePanel: FC<NodePanelProps> = ({
           onMouseDown={handleMouseDown}
           className={`absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize group z-10
             ${isResizing ? 'bg-gray-400' : 'hover:bg-gray-300 bg-transparent'}`}
-          title="拖拽调整宽度"
+          title={t('nodePanel.dragResize')}
         >
           {/* 手柄指示器 - 始终显示 */}
           <div className={`absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 transition-opacity
@@ -298,12 +302,12 @@ export const NodePanel: FC<NodePanelProps> = ({
         <div className="px-3 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Workflow size={16} className="text-gray-500" />
-            <h3 className="font-medium text-sm text-gray-700">节点库</h3>
+            <h3 className="font-medium text-sm text-gray-700">{t('nodePanel.library')}</h3>
           </div>
           <button
             onClick={onToggleCollapse}
             className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
-            title="收起"
+            title={t('nodePanel.collapse')}
           >
             <PanelLeftClose size={16} />
           </button>
@@ -318,7 +322,7 @@ export const NodePanel: FC<NodePanelProps> = ({
             />
             <input
               type="text"
-              placeholder="搜索..."
+              placeholder={t('nodePanel.search')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 text-sm bg-gray-50 border border-gray-200 rounded-lg
@@ -333,7 +337,7 @@ export const NodePanel: FC<NodePanelProps> = ({
           {/* 通用节点 */}
           {commonNodes.length > 0 && (
             <NodeCategory
-              title="通用节点"
+              title={t('nodePanel.general')}
               nodes={commonNodes}
               searchTerm={searchTerm}
               onDragStart={handleDragStart}
@@ -343,7 +347,7 @@ export const NodePanel: FC<NodePanelProps> = ({
           {/* 全局节点 */}
           {businessNodesList.length > 0 && (
             <NodeCategory
-              title="全局节点"
+              title={t('nodePanel.global')}
               nodes={businessNodesList}
               searchTerm={searchTerm}
               onDragStart={handleDragStart}
@@ -353,7 +357,7 @@ export const NodePanel: FC<NodePanelProps> = ({
           {/* 局部节点 */}
           {localNodesList.length > 0 && (
             <NodeCategory
-              title="局部节点"
+              title={t('nodePanel.localSection')}
               nodes={localNodesList}
               searchTerm={searchTerm}
               onDragStart={handleDragStart}

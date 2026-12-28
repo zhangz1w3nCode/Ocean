@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Plus, Search, FolderOpen } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { WorkflowCard, CreateWorkflowModal, WorkflowDetailModal } from '../components/workflow'
@@ -14,6 +15,7 @@ import type { Workflow } from '../types'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
+  const { t } = useTranslation('workflows')
   const { workflows, addWorkflow, deleteWorkflow, isLoaded, loadWorkflows } = useWorkflowStore()
   const { startEditing } = useAppStore()
   const { addToast } = useToastStore()
@@ -78,7 +80,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const handleDeleteClick = (workflowId: string, workflowName: string) => {
     // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
     if (useReviewStore.getState().status.managed) {
-      addToast('审核托管中暂不支持删除', 'warning')
+      addToast(t('page.managedDeleteBlocked'), 'warning')
       return
     }
     setDeletingWorkflowId(workflowId)
@@ -91,9 +93,9 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     if (deletingWorkflowId) {
       const success = await deleteWorkflow(deletingWorkflowId)
       if (success) {
-        addToast('工作流删除成功', 'success')
+        addToast(t('page.deleteSuccess'), 'success')
       } else {
-        addToast('工作流删除失败，请重试', 'error')
+        addToast(t('page.deleteFailed'), 'error')
       }
     }
     setDeleteConfirmOpen(false)
@@ -161,7 +163,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
           >
             <Plus size={16} className="flex-shrink-0" />
             <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-              新建工作流
+              {t('page.create')}
             </span>
           </Button>
         </div>
@@ -208,10 +210,10 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message={`确定要删除工作流"${deletingWorkflowName}"吗？此操作不可恢复。`}
-        confirmText="删除"
-        cancelText="取消"
+        title={t('page.deleteTitle')}
+        message={t('page.deleteMessage', { name: deletingWorkflowName })}
+        confirmText={t('common:confirm.delete')}
+        cancelText={t('common:confirm.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />

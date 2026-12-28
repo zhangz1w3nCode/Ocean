@@ -1,4 +1,5 @@
 import type { FC, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject } from 'react-force-graph-2d'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -94,6 +95,7 @@ const colorWithAlpha = (hex: string, alpha: number): string => {
  * 唯一有意的视觉差异是节点保留资产类型色；大小、标签、连线和设置面板均按知识图谱规则绘制。
  */
 export const ReferenceGraphView: FC = () => {
+  const { t } = useTranslation('reference')
   const nodeDefinitions = useNodeStore((state) => state.nodeDefinitions)
   const resourceFiles = useResourceStore((state) => state.resourceFiles)
   const agentFiles = useAgentStore((state) => state.agentFiles)
@@ -173,7 +175,7 @@ export const ReferenceGraphView: FC = () => {
   )
 
   const centerLabel = useMemo(
-    () => (center ? `${getReferenceKindBadge(center.kind).label} · ${center.name}` : '全局'),
+    () => (center ? `${getReferenceKindBadge(center.kind).label} · ${center.name}` : t('graph.global')),
     [center],
   )
 
@@ -612,7 +614,7 @@ export const ReferenceGraphView: FC = () => {
         {loading ? (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-gradient-to-br from-gray-50/90 to-gray-100/90 text-sm text-gray-500">
             <Loader2 size={18} className="mr-2 animate-spin" />
-            正在读取引用图
+            {t('graph.loading')}
           </div>
         ) : error ? (
           <div className="absolute inset-0 flex items-center justify-center px-8">
@@ -625,9 +627,9 @@ export const ReferenceGraphView: FC = () => {
           <div className="h-full flex items-center justify-center">
             <div className="text-center">
               <Network size={48} className="text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500">暂无引用数据</p>
+              <p className="text-gray-500">{t('graph.emptyAll')}</p>
               <p className="text-sm text-gray-400 mt-1">
-                {center ? '该中心在已通过版本中没有引用关系' : '资产之间产生引用后会显示在这里'}
+                {center ? t('graph.centerNoRefs') : t('graph.willShow')}
               </p>
             </div>
           </div>
@@ -635,7 +637,7 @@ export const ReferenceGraphView: FC = () => {
           <div className="h-full flex items-center justify-center">
             <div className="text-center">
               <Network size={48} className="text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500">当前筛选下没有节点</p>
+              <p className="text-gray-500">{t('graph.noNodes')}</p>
             </div>
           </div>
         ) : (
@@ -708,25 +710,25 @@ export const ReferenceGraphView: FC = () => {
               />
               <span className="text-xs text-gray-500">{getReferenceKindBadge(hoveredNode.kind).label}</span>
               {hoveredNode.missing && (
-                <span className="ml-auto rounded bg-red-50 px-1.5 py-0.5 text-[10px] text-red-600">缺失目标</span>
+                <span className="ml-auto rounded bg-red-50 px-1.5 py-0.5 text-[10px] text-red-600">{t('graph.missingTarget')}</span>
               )}
             </div>
             <div className="mt-1 truncate text-sm font-medium text-gray-800">{hoveredNode.name}</div>
             <div className="mt-1 truncate text-[11px] text-gray-400">{hoveredNode.path}</div>
             <div className="mt-2 text-xs text-gray-500">
-              入向 {hoveredNodeDetails.incoming.length} · 出向 {hoveredNodeDetails.outgoing.length}
+              {t('graph.incomingOutgoing', { in: hoveredNodeDetails.incoming.length, out: hoveredNodeDetails.outgoing.length })}
             </div>
             {hoveredNodeDetails.outgoing.length > 0 && (
               <div className="mt-2 space-y-1 border-t border-gray-100 pt-2">
                 {hoveredNodeDetails.outgoing.slice(0, 4).map((edge, index) => (
                   <div key={`${edge.to}-${index}`} className="flex min-w-0 items-center gap-1.5 text-[11px]">
-                    <span className="shrink-0 text-gray-400">{edge.relation || '引用'}</span>
+                    <span className="shrink-0 text-gray-400">{edge.relation || t('graph.reference')}</span>
                     <span className="text-gray-300">→</span>
                     <span className="truncate text-gray-600">{hoveredNodeDetails.nameById.get(edge.to) || edge.to}</span>
                   </div>
                 ))}
                 {hoveredNodeDetails.outgoing.length > 4 && (
-                  <div className="text-[11px] text-gray-400">另有 {hoveredNodeDetails.outgoing.length - 4} 条引用</div>
+                  <div className="text-[11px] text-gray-400">{t('graph.moreRefs', { count: hoveredNodeDetails.outgoing.length - 4 })}</div>
                 )}
               </div>
             )}
@@ -738,8 +740,8 @@ export const ReferenceGraphView: FC = () => {
             className="pointer-events-none absolute z-20 rounded-xl border border-gray-200 bg-white/95 p-3 shadow-xl backdrop-blur-sm"
             style={{ left: tooltipLeft, top: tooltipTop, width: tooltipWidth }}
           >
-            <div className="text-xs text-gray-500">引用关系</div>
-            <div className="mt-1 text-sm font-medium text-gray-800">{hoveredLink.relation || '引用'}</div>
+            <div className="text-xs text-gray-500">{t('graph.relations')}</div>
+            <div className="mt-1 text-sm font-medium text-gray-800">{hoveredLink.relation || t('graph.reference')}</div>
             <div className="mt-2 flex items-center gap-1.5 text-xs text-gray-600">
               <span className="truncate">{(hoveredLink.source as ReferenceVisualNode).name}</span>
               <span className="shrink-0 text-gray-300">→</span>
@@ -767,8 +769,8 @@ export const ReferenceGraphView: FC = () => {
                   setHoveredLink(null)
                   setShowSearch((previous) => !previous)
                 }}
-                title="搜索中心资产"
-                aria-label="搜索中心资产"
+                title={t('graph.searchCenter')}
+                aria-label={t('graph.searchCenter')}
                 aria-expanded={showSearch}
                 className={`w-10 h-10 rounded-lg border border-gray-200 shadow-md flex items-center justify-center transition-colors ${
                   showSearch
@@ -794,16 +796,16 @@ export const ReferenceGraphView: FC = () => {
                         value={searchQuery}
                         onChange={(event) => setSearchQuery(event.target.value)}
                         onKeyDown={handleSearchKeyDown}
-                        placeholder="搜索资产名称"
-                        aria-label="搜索资产名称"
+                        placeholder={t('graph.searchName')}
+                        aria-label={t('graph.searchName')}
                         className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-700 outline-none transition-colors placeholder:text-gray-400 focus:border-blue-400"
                       />
                     </div>
                     <div ref={searchListRef} className="max-h-72 overflow-y-auto p-1">
                       {!hasSearchKeyword ? (
-                        <div className="px-2 py-6 text-center text-xs text-gray-400">输入资产名称搜索</div>
+                        <div className="px-2 py-6 text-center text-xs text-gray-400">{t('graph.typeToSearch')}</div>
                       ) : groupedCenterOptions.length === 0 ? (
-                        <div className="px-2 py-6 text-center text-xs text-gray-400">无匹配资产</div>
+                        <div className="px-2 py-6 text-center text-xs text-gray-400">{t('graph.noMatch')}</div>
                       ) : groupedCenterOptions.map((group) => {
                         const groupStart = filteredCenterOptions.indexOf(group.items[0])
                         return (
@@ -857,7 +859,7 @@ export const ReferenceGraphView: FC = () => {
             </div>
             <button
               onClick={refreshGraph}
-              title="刷新引用图"
+              title={t('graph.refresh')}
               className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
             >
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
@@ -869,7 +871,7 @@ export const ReferenceGraphView: FC = () => {
                 setShowSearch(false)
                 setShowSettings(true)
               }}
-              title="图谱设置"
+              title={t('graph.graphSettings')}
               className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md flex items-center justify-center text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
             >
               <Settings size={16} />
@@ -888,11 +890,11 @@ export const ReferenceGraphView: FC = () => {
             className="absolute top-4 right-4 w-64 bg-white shadow-lg border border-gray-200 z-30 overflow-hidden rounded-xl"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-              <span className="text-xs font-medium text-gray-500">图谱设置</span>
+              <span className="text-xs font-medium text-gray-500">{t('graph.graphSettings')}</span>
               <button
                 onClick={() => setShowSettings(false)}
                 className="p-1 rounded-lg hover:bg-gray-100 transition-colors"
-                title="关闭设置"
+                title={t('graph.closeSettings')}
               >
                 <X size={14} className="text-gray-400" />
               </button>
@@ -900,7 +902,7 @@ export const ReferenceGraphView: FC = () => {
 
             <div className="p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="shrink-0 text-xs text-gray-500">中心资产</span>
+                <span className="shrink-0 text-xs text-gray-500">{t('graph.center')}</span>
                 {center ? (
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="max-w-[9rem] truncate text-xs text-gray-600" title={centerLabel}>
@@ -909,19 +911,19 @@ export const ReferenceGraphView: FC = () => {
                     <button
                       onClick={clearCenter}
                       className="shrink-0 text-xs text-blue-500 transition-colors hover:text-blue-600"
-                      title="清除中心资产"
+                      title={t('graph.clearCenter')}
                     >
-                      清除
+                      {t('graph.clear')}
                     </button>
                   </span>
                 ) : (
-                  <span className="text-xs text-gray-400">全局</span>
+                  <span className="text-xs text-gray-400">{t('graph.global')}</span>
                 )}
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">深度</span>
+                  <span className="text-xs text-gray-500">{t('graph.depth')}</span>
                   <span className="text-sm font-medium text-blue-500">{depth}</span>
                 </div>
                 <input
@@ -940,21 +942,21 @@ export const ReferenceGraphView: FC = () => {
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">显示资产类型</span>
+                  <span className="text-xs text-gray-500">{t('graph.showTypes')}</span>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={selectAllKinds}
                       className="text-xs text-blue-500 transition-colors hover:text-blue-600"
-                      title="全选资产类型"
+                      title={t('graph.selectAll')}
                     >
-                      全选
+                      {t('graph.selectAll')}
                     </button>
                     <button
                       onClick={clearKinds}
                       className="text-xs text-blue-500 transition-colors hover:text-blue-600"
-                      title="清空资产类型"
+                      title={t('graph.clearAll')}
                     >
-                      清空
+                      {t('graph.clearAll')}
                     </button>
                   </div>
                 </div>
@@ -968,7 +970,7 @@ export const ReferenceGraphView: FC = () => {
                           onClick={() => toggleKind(kind)}
                           role="switch"
                           aria-checked={enabled}
-                          title={`显示${getReferenceKindBadge(kind).label}`}
+                          title={t('graph.showKind', { kind: getReferenceKindBadge(kind).label })}
                           className={`relative h-5 w-10 rounded-full transition-colors ${
                             enabled ? 'bg-blue-500' : 'bg-gray-200'
                           }`}
@@ -986,12 +988,12 @@ export const ReferenceGraphView: FC = () => {
               </div>
 
               <div className="flex h-7 items-center justify-between">
-                <span className="text-xs text-gray-500">显示缺失目标</span>
+                <span className="text-xs text-gray-500">{t('graph.showMissing')}</span>
                 <button
                   onClick={() => setShowMissing(!showMissing)}
                   role="switch"
                   aria-checked={showMissing}
-                  title="显示缺失目标"
+                  title={t('graph.showMissing')}
                   className={`relative h-5 w-10 rounded-full transition-colors ${
                     showMissing ? 'bg-blue-500' : 'bg-gray-200'
                   }`}
@@ -1005,12 +1007,12 @@ export const ReferenceGraphView: FC = () => {
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs text-gray-500">节点大小依据</span>
+                <span className="text-xs text-gray-500">{t('graph.sizeBy')}</span>
                 <Dropdown
                   value={config.nodeSizeBasis}
                   options={[
-                    { value: 'degree', label: '引用度数' },
-                    { value: 'fixed', label: '统一大小' },
+                    { value: 'degree', label: t('graph.byDegree') },
+                    { value: 'fixed', label: t('graph.fixedSize') },
                   ]}
                   onChange={(value) => updateConfig('nodeSizeBasis', value as NodeSizeBasis)}
                   className="w-full"
@@ -1019,7 +1021,7 @@ export const ReferenceGraphView: FC = () => {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">节点大小</span>
+                  <span className="text-xs text-gray-500">{t('graph.nodeSize')}</span>
                   <span className="text-sm font-medium text-blue-500">{config.nodeSize}</span>
                 </div>
                 <input
@@ -1034,12 +1036,12 @@ export const ReferenceGraphView: FC = () => {
               </div>
 
               <div className="flex h-7 items-center justify-between">
-                <span className="text-xs text-gray-500">展示关系标签</span>
+                <span className="text-xs text-gray-500">{t('graph.showRelationLabel')}</span>
                 <button
                   onClick={() => updateConfig('showRelationLabels', !config.showRelationLabels)}
                   role="switch"
                   aria-checked={config.showRelationLabels}
-                  title="展示关系标签"
+                  title={t('graph.showRelationLabel')}
                   className={`relative h-5 w-10 rounded-full transition-colors ${
                     config.showRelationLabels ? 'bg-blue-500' : 'bg-gray-200'
                   }`}
@@ -1056,7 +1058,7 @@ export const ReferenceGraphView: FC = () => {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">连线长度</span>
+                  <span className="text-xs text-gray-500">{t('graph.linkLength')}</span>
                   <span className="text-sm font-medium text-blue-500">{config.linkDistance}</span>
                 </div>
                 <input
@@ -1072,7 +1074,7 @@ export const ReferenceGraphView: FC = () => {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-500">节点标签大小</span>
+                  <span className="text-xs text-gray-500">{t('graph.labelSize')}</span>
                   <span className="text-sm font-medium text-blue-500">{config.labelSize}</span>
                 </div>
                 <input
@@ -1092,7 +1094,7 @@ export const ReferenceGraphView: FC = () => {
                   className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
                 >
                   <RotateCcw size={14} />
-                  重置为默认
+                  {t('graph.reset')}
                 </button>
               </div>
             </div>

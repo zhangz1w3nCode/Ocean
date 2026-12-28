@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -9,6 +10,7 @@ import { CLIAgentModal } from './CLIAgentModal'
 import type { CLIAgent } from '../../types'
 
 export const CLIAgentSettings: FC = () => {
+  const { t } = useTranslation('settings')
   const { cliAgents, addCLIAgent, updateCLIAgent, deleteCLIAgent, setDefaultCLIAgent, testCLIAgent } = useSettingsStore()
   const { addToast } = useToastStore()
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -27,33 +29,33 @@ export const CLIAgentSettings: FC = () => {
 
   const handleDelete = (id: string) => {
     deleteCLIAgent(id)
-    addToast('删除成功', 'success')
+    addToast(t('cliAgent.toast.deleted'), 'success')
   }
 
   const handleTest = async (id: string) => {
     const success = await testCLIAgent(id)
     if (success) {
-      addToast('可执行文件验证成功', 'success')
+      addToast(t('cliAgent.toast.verifySuccess'), 'success')
     } else {
-      addToast('可执行文件验证失败', 'error')
+      addToast(t('cliAgent.toast.verifyFailed'), 'error')
     }
   }
 
   const handleSetDefault = (id: string) => {
     setDefaultCLIAgent(id)
-    addToast('已设置为默认 Agent', 'success')
+    addToast(t('cliAgent.toast.defaultSet'), 'success')
   }
 
   const handleToggleEnabled = (id: string, enabled: boolean) => {
     updateCLIAgent(id, { isEnabled: enabled })
-    addToast(enabled ? '已启用' : '已禁用', 'success')
+    addToast(enabled ? t('cliAgent.toast.enabled') : t('cliAgent.toast.disabled'), 'success')
   }
 
   const handleSave = (agentData: Partial<CLIAgent>) => {
     if (editingAgent) {
       // 编辑模式
       updateCLIAgent(editingAgent.id, agentData)
-      addToast('更新成功', 'success')
+      addToast(t('cliAgent.toast.updated'), 'success')
     } else {
       // 创建模式
       const newAgent: CLIAgent = {
@@ -68,7 +70,7 @@ export const CLIAgentSettings: FC = () => {
         updatedAt: new Date().toISOString(),
       }
       addCLIAgent(newAgent)
-      addToast('创建成功', 'success')
+      addToast(t('cliAgent.toast.created'), 'success')
     }
     setIsModalOpen(false)
     setEditingAgent(null)
@@ -114,7 +116,7 @@ export const CLIAgentSettings: FC = () => {
             className="bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200 hover:border-gray-400 rounded-lg px-3 py-2 text-sm flex items-center gap-2"
           >
             <Plus size={16} />
-            添加 Agent
+            {t('cliAgent.add')}
           </Button>
         </div>
       </div>
@@ -123,8 +125,8 @@ export const CLIAgentSettings: FC = () => {
       <div className="flex-1 p-6 overflow-y-auto">
         {filteredAgents.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
-            <p className="text-base mb-2">暂无 CLI Agent 配置</p>
-            <p className="text-sm text-gray-400">点击右上角"添加 Agent"按钮创建配置</p>
+            <p className="text-base mb-2">{t('cliAgent.emptyTitle')}</p>
+            <p className="text-sm text-gray-400">{t('cliAgent.emptyHint')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

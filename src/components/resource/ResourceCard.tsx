@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FileText, History, Edit3, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import type { ResourceFile } from '../../types'
@@ -12,6 +13,7 @@ interface ResourceCardProps {
 }
 
 export const ResourceCard: FC<ResourceCardProps> = ({ resource, onClick, onEdit, onHistory, onDelete }) => {
+  const { t } = useTranslation('resources')
   // 提取资源内容的前 100 个字符作为预览
   const contentPreview = resource.content?.replace(/[#*`]/g, '').slice(0, 100) || ''
 
@@ -54,7 +56,7 @@ export const ResourceCard: FC<ResourceCardProps> = ({ resource, onClick, onEdit,
                   e.stopPropagation()
                   onHistory()
                 }}
-                title="历史版本"
+                title={t('card.history')}
                 className="p-1.5 rounded-md hover:bg-gray-100 text-macos-text-secondary opacity-0 group-hover:opacity-100 transition-opacity"
               >
                 <History size={14} />
@@ -77,7 +79,7 @@ export const ResourceCard: FC<ResourceCardProps> = ({ resource, onClick, onEdit,
       {/* 内容预览区 - 浅灰色背景 */}
       <div className="flex-1 mx-4 mb-4 mt-0 p-4 rounded-lg bg-gray-50">
         <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">
-          {contentPreview || resource.description || '暂无内容'}
+          {contentPreview || resource.description || t('card.noContent')}
         </p>
       </div>
     </Card>
