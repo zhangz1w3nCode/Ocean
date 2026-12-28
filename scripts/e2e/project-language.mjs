@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 项目级语言 E2E：真实 Electron + /tmp 临时项目/临时 userData。
 // 覆盖：A 切换 English 写入 general.json 且保留其它键；重启仍英文；切 B 中文；回 A 英文。
+// 另覆盖行为修正：进入项目选择页保持当前语言（en 下显示 Open Folder / Recent Projects 英文，选 B 后随 B 变中文）。
 import { spawn, execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -172,8 +173,17 @@ async function switchToProject(projectPath) {
   const switchText = before.lang === 'en-US' ? 'Switch Project' : '切换项目'
   record('切换项目按钮存在', await clickByText(switchText), { switchText })
   if (!await waitFor(`!document.querySelector('aside')`, 20000)) throw new Error('project selection page not shown')
-  if (!await waitFor(`document.documentElement.lang === 'zh-CN'`, 20000)) throw new Error('project selection language is not zh-CN')
-  record('项目选择页为 zh-CN', (await state()).lang === 'zh-CN', await state())
+  // 行为修正：进入项目选择页保持切换前的界面语言（不再被强制回 zh-CN）。
+  if (!await waitFor(`document.documentElement.lang === ${JSON.stringify(before.lang)}`, 20000)) {
+    throw new Error(`project selection language changed from ${before.lang} to ${(await state()).lang}`)
+  }
+  const selection = await state()
+  record('项目选择页保持切换前语言', selection.lang === before.lang, { before: before.lang, after: selection.lang })
+  if (before.lang === 'en-US') {
+    const pageText = await sess.eval(`document.body.innerText`)
+    record('项目选择页英文文案 Open Folder', pageText.includes('Open Folder'), { head: pageText.slice(0, 400) })
+    record('项目选择页英文文案 Recent Projects', pageText.includes('Recent Projects'), { head: pageText.slice(0, 400) })
+  }
   record('项目卡片可见', await clickProjectCard(projectPath), { projectPath })
   if (!await waitFor(`document.querySelector('aside')`, 30000)) throw new Error(`project ${projectPath} did not open`)
 }

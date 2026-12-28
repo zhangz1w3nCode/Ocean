@@ -1,0 +1,59 @@
+{
+  "dialog": {
+    "openProjectFolder": {
+      "title": "选择项目文件夹",
+      "buttonLabel": "选择"
+    },
+    "exportWorkflow": {
+      "title": "导出工作流",
+      "buttonLabel": "导出",
+      "filterName": "Ocean 工作流包"
+    },
+    "importWorkflow": {
+      "title": "导入工作流",
+      "buttonLabel": "导入",
+      "filterName": "Ocean 工作流包"
+    }
+  },
+  "prompts": {
+    "noProjectPath": "未设置项目路径",
+    "projectPathNotSet": "项目路径未设置",
+    "fileNotFound": "文件不存在",
+    "skillDirExists": "技能目录已存在",
+    "invalidAssetSource": "无效的资产来源: {{value}}",
+    "assetHostingUnavailableRefuseCreateDir": "资产托管仓库不可用，已拒绝新建目录: {{error}}",
+    "assetHostingCheckFailedRefuse": "资产托管状态检查失败，已拒绝{{action}}: {{error}}",
+    "unknownAssetType": "未知的资产类型 \"{{kind}}\"",
+    "assetNameRequired": "资产名称不能为空",
+    "invalidAssetName": "非法的资产名 \"{{name}}\"",
+    "unknownToolType": "未知的工具类型: {{type}}",
+    "cannotCreateTool": "无法创建工具: {{type}}",
+    "abortSignalSent": "已发送中止信号",
+    "noActiveAgentLoop": "没有正在执行的 Agent Loop",
+    "centerMustBeObject": "center 必须是 { kind, name } 对象",
+    "depthMustBePositiveInteger": "depth 必须是正整数",
+    "action": {
+      "delete": "删除",
+      "rename": "重命名"
+    }
+  },
+  "cli": {
+    "install": {
+      "binaryNotFound": "CLI 二进制未找到: {{path}}，请先运行 build:cli",
+      "binaryNotProvided": "(未提供)",
+      "noteSymlink": "已安装（软链指向 app 内的 CLI 二进制，随 app 更新生效）",
+      "noteCopy": "已安装（软链失败，已复制二进制；原因 {{reason}}）",
+      "allCandidatesFailed": "所有候选目录安装失败",
+      "skipNonRegular": "已存在非普通文件（{{kind}}），已跳过",
+      "skipNonOceanSameName": "已存在非 Ocean 的同名文件（{{kind}}），已跳过",
+      "skipMkdir": "无法创建目录 {{dir}}: {{error}}",
+      "skipRemove": "无法移除旧文件 {{target}}: {{error}}",
+      "skipWrite": "写入 {{target}} 失败: {{error}}",
+      "skipCleanup": "无法清理旧 Ocean 产物 {{target}}: {{error}}"
+    },
+    "probe": {
+      "missingVersion": "--version --json 输出缺少 version 字段",
+      "invalidJson": "--version --json 输出不是合法 JSON"
+    }
+  }
+}

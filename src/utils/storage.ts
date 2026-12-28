@@ -117,7 +117,7 @@ declare global {
       loadAppConfig: () => Promise<{ success: boolean; config: AppConfig; error?: string }>
       saveAppConfig: (config: AppConfig) => Promise<{ success: boolean; error?: string }>
       initProjectDir: (projectPath: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>
-      setProjectPath: (projectPath: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>
+      setProjectPath: (projectPath: string | null) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>
       // 知识图谱配置 API（存储在 .ocean 目录）
       loadKnowledgeGraphConfig: () => Promise<{ success: boolean; config: KnowledgeGraphConfig | null; error?: string }>
       saveKnowledgeGraphConfig: (config: KnowledgeGraphConfig) => Promise<{ success: boolean; error?: string }>
@@ -2792,7 +2792,7 @@ export const initProjectDir = async (projectPath: string): Promise<{ success: bo
 }
 
 // 设置项目路径（切换项目时使用）
-export const setProjectPath = async (projectPath: string): Promise<{ success: boolean; projectId?: string; projectName?: string }> => {
+export const setProjectPath = async (projectPath: string | null): Promise<{ success: boolean; projectId?: string; projectName?: string }> => {
   if (!isElectron()) {
     // 浏览器环境不支持
     console.warn('浏览器环境不支持设置项目路径')
