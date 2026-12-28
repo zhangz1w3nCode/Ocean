@@ -8,6 +8,20 @@ const cliInstall = require('./cli-install.cjs')
 const generalSettings = require('./server/generalSettings.cjs')
 const i18n = require('./i18n.cjs')
 const dialogOptions = require('./dialogOptions.cjs')
+// 错误文案本地化的唯一 choke point：所有 ipcMain.handle 的返回值/异常在这里统一过一遍
+// electron/i18n/errors/{zh,en}.json，界面侧（toast / inline / i18n 插值）不再分别接线。
+// 必须在任何 handler 注册之前安装：下面的 webServerHost.cjs 在 require 时就会注册 handler。
+// 语言延迟解析（handler 执行时才读当前项目），避免启动期项目未定就锁死语言。
+// 词典/安装失败只降级成「不翻译」，不允许把应用启动打挂。
+try {
+  require('./i18n/errors.cjs').installIpcErrorLocalization(ipcMain, {
+    getLanguage: () => mainLanguage(),
+    isDev: !app.isPackaged,
+  })
+} catch (error) {
+  console.warn('[i18n] 主进程错误文案映射未启用，错误文案将原样透出:', error)
+}
+
 // 网页端宿主：自己注册 web-server-* IPC handler；在网页端子进程内自动禁用
 require('./server/webServerHost.cjs')
 

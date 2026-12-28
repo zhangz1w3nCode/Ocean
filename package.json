@@ -15,7 +15,9 @@
     "preview": "vite preview",
     "web:build": "pnpm build",
     "web:serve": "node electron/server/index.cjs",
-    "web:dev": "node scripts/dev-web.mjs"
+    "web:dev": "node scripts/dev-web.mjs",
+    "i18n:main-errors": "node scripts/i18n/build-main-error-dictionaries.mjs",
+    "e2e:error-messages": "node scripts/e2e/error-messages.mjs"
   },
   "build": {
     "appId": "com.ocean.app",
