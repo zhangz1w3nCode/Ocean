@@ -128,7 +128,24 @@
     "description": "说明",
     "statusChange": "状态变更",
     "changedFields": "变更字段",
-    "context": "上下文"
+    "context": "上下文",
+    "fieldSeparator": "、",
+    "message": {
+      "taskCreated": "创建任务",
+      "taskUpdated": "更新字段：{{fields}}",
+      "statusChanged": "状态变更：{{from}} → {{to}}",
+      "contextCreated": "新增上下文：{{path}}",
+      "contextUpdated": "更新上下文：{{path}}"
+    },
+    "field": {
+      "content": "任务内容",
+      "handler": "处理人",
+      "relatedCodebases": "关联仓库",
+      "tags": "标签",
+      "relatedTasks": "关联任务",
+      "workflow": "绑定工作流",
+      "workflowInstance": "绑定实例"
+    }
   },
   "tagChips": {
     "emptyOption": "暂无可选项",

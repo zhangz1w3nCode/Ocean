@@ -3,7 +3,7 @@
     "library": "Task Library"
   },
   "status": {
-    "pending": "Waiting",
+    "pending": "Pending",
     "processing": "In progress",
     "completed": "Completed",
     "cancelled": "Cancelled"
@@ -128,7 +128,24 @@
     "description": "Description",
     "statusChange": "Status change",
     "changedFields": "Changed fields",
-    "context": "Context"
+    "context": "Context",
+    "fieldSeparator": ", ",
+    "message": {
+      "taskCreated": "Task created",
+      "taskUpdated": "Fields updated: {{fields}}",
+      "statusChanged": "Status changed: {{from}} → {{to}}",
+      "contextCreated": "Context added: {{path}}",
+      "contextUpdated": "Context updated: {{path}}"
+    },
+    "field": {
+      "content": "Task content",
+      "handler": "Assignee",
+      "relatedCodebases": "Codebases",
+      "tags": "Tags",
+      "relatedTasks": "Related tasks",
+      "workflow": "Workflow binding",
+      "workflowInstance": "Instance binding"
+    }
   },
   "tagChips": {
     "emptyOption": "No options",

@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
+import i18n from '../../i18n'
 import { Settings, CheckCircle2, AlertCircle, Loader2, Terminal, RefreshCw, FileText, Globe, Copy } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 import { LanguageSettingRow } from './LanguageSettingRow'
 import { useToastStore } from '../../stores/toastStore'
 import { useProjectStore } from '../../stores/projectStore'
-import { SKILL_CONTENT, SKILL_NAME } from '../../utils/oceanCliSkillContent'
+import { getOceanCliSkillContent, SKILL_NAME } from '../../utils/oceanCliSkillContent'
 import { canInstallCli, getCliCheckToast, getCliInstallToast, getCliPathHint, getCliStatusText, isCliUsable, type CliCheckResult, type CliTranslate } from '../../utils/cliStatus'
 
 export const GeneralSettings: FC = () => {
@@ -143,7 +144,8 @@ export const GeneralSettings: FC = () => {
   const installSkill = useCallback(async () => {
     setInstallingSkill(true)
     try {
-      const result = await window.electronAPI?.saveSkillFile(SKILL_NAME, SKILL_CONTENT)
+      // 内置 Skill 内容按当前项目语言写入：en 安装英文版，zh 保持原文。
+      const result = await window.electronAPI?.saveSkillFile(SKILL_NAME, getOceanCliSkillContent(i18n.resolvedLanguage ?? i18n.language))
       if (result?.success) {
         addToast(t('general.skill.installSuccess'), 'success')
         await checkSkill()

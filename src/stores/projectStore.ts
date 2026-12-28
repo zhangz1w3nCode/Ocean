@@ -146,6 +146,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         }),
         recentProjects: updatedRecentProjects,
         lastProjectPath: project.path,
+        // 项目语言同步记到 AppConfig：无项目冷启动时按上次语言渲染项目管理页。
+        lastLanguage: language,
         maxRecentProjects: 10,
       }
       await saveAppConfig(config)

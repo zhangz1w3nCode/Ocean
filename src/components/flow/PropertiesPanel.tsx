@@ -84,11 +84,13 @@ export const PropertiesPanel: FC = () => {
       const otherBranch: Branch = {
         id: now + '-other',
         name: '其他',
-        description: '均不符合上述分类的进入本分支',
+        // 兜底分支说明会写进边标签与 WORKFLOW.md（mermaid 分支名），必须跟随界面语言。
+        description: t('properties.otherDesc'),
       }
       const newBranch: Branch = {
         id: now,
-        name: '分支1',
+        // 默认名跟随当前项目语言（zh「分支1」/ en「Branch 1」）；用户改名后按用户值保存。
+        name: t('properties.branch', { n: 1 }),
       }
       updateNode(selectedNode.id, {
         branches: [newBranch, otherBranch]
@@ -98,7 +100,7 @@ export const PropertiesPanel: FC = () => {
       const normalBranches = currentBranches.filter(b => b.name !== '其他')
       const newBranch: Branch = {
         id: now,
-        name: `分支${normalBranches.length + 1}`,
+        name: t('properties.branch', { n: normalBranches.length + 1 }),
       }
       // 将新分支插入到"其他"分支之前（如果有"其他"分支）
       const otherIndex = currentBranches.findIndex(b => b.name === '其他')

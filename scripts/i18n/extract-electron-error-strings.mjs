@@ -90,6 +90,24 @@ function collectLiterals(rel, src) {
       i += 2
       continue
     }
+    // 正则字面量：必须整段跳过。否则 `/[#*`>]/g` 这类含反引号的正则会被误当成模板字符串起点，
+    // 把文件剩余部分吞掉（electron/core/codebases.ts 的全部中文错误文案曾因此漏抽）。
+    if (c === '/' && isRegexStart(src, i)) {
+      let j = i + 1
+      let inClass = false
+      while (j < src.length) {
+        const d = src[j]
+        if (d === '\\') { j += 2; continue }
+        if (d === '\n') break
+        if (d === '[') inClass = true
+        else if (d === ']') inClass = false
+        else if (d === '/' && !inClass) { j++; break }
+        j++
+      }
+      while (j < src.length && /[a-z]/i.test(src[j])) j++
+      i = j
+      continue
+    }
     if (c !== "'" && c !== '"' && c !== '`') { i++; continue }
     const quote = c
     const start = i
@@ -123,6 +141,20 @@ function collectLiterals(rel, src) {
     i = j
   }
   return found
+}
+
+// 判断 `/` 是正则字面量的起点：看前一个非空白字符，只有表达式位置才可能是正则。
+function isRegexStart(src, idx) {
+  let k = idx - 1
+  while (k >= 0 && /\s/.test(src[k])) k--
+  if (k < 0) return true
+  const prev = src[k]
+  if ('(,=:[!&|?{};+-*%~^'.includes(prev)) return true
+  // `return /.../`、`typeof /.../` 这类关键字后的正则
+  let word = ''
+  let w = k
+  while (w >= 0 && /[A-Za-z]/.test(src[w])) { word = src[w] + word; w-- }
+  return ['return', 'typeof', 'case', 'in', 'of', 'delete', 'void'].includes(word)
 }
 
 function skipWsBack(src, idx) {
@@ -176,6 +208,12 @@ export function classifyLiteral(src, lit) {
     const isProperty = p >= 0 && (src[p] === '{' || src[p] === ',')
     if (isProperty && ERROR_PROPS.has(ident)) return ident === 'error' ? 'ipc-error' : ident
   }
+  // `const cloneFailedMessage = \`...\``：赋给 message/error/reason 类变量的中文默认值同样是错误文案。
+  // 只认「变量名带错误语义 + 直接赋值」这一种，避免把普通提示/正文常量算进来。
+  const lineStart = src.lastIndexOf('\n', lit.start)
+  const segment = src.slice(lineStart + 1, lit.start)
+  const assigned = /(?:const|let|var)\s+(\w+)\s*=\s*$/.exec(segment)
+  if (assigned && /(error|message|reason|warning|failed)/i.test(assigned[1])) return 'ipc-error'
   return 'other'
 }
 

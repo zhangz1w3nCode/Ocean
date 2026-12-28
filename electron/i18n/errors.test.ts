@@ -74,7 +74,7 @@ describe('主进程错误字典完整性', () => {
   })
 
   it('拼进错误文案的中文片段都有翻译，且片段仍存在于源码中', () => {
-    const source = ['electron/core/asset-write.ts', 'electron/core/llm_review.ts', 'electron/source/desktop/task.ts']
+    const source = ['electron/core/asset-write.ts', 'electron/core/llm_review.ts', 'electron/core/workflow-package.ts', 'electron/source/desktop/task.ts']
       .map((file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'))
       .join('\n')
     for (const [zh, en] of Object.entries(fragments)) {

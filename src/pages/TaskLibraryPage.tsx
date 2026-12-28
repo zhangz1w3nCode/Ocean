@@ -9,9 +9,10 @@ import {
 import { Button, Dropdown, MarkdownRenderer } from '../components/ui'
 import { useTaskStore } from '../stores/taskStore'
 import { useToastStore } from '../stores/toastStore'
-import type { TaskSummary, TaskContextFile, TaskStatus } from '../types'
+import type { TaskSummary, TaskContextFile } from '../types'
 import { formatRelativeTime } from '../utils/format'
 import { buildContentSavePayload } from '../utils/taskPayload'
+import { TASK_STATUS_VALUES, taskStatusLabel } from '../utils/taskStatus'
 import { TaskFormModal, TaskContextModal, TaskContextFormModal, TaskContentModal, TaskTimelineModal, TaskTimelineVisual } from '../components/tasks'
 
 // 任务状态配色（列表/详情/标签页统一）
@@ -29,13 +30,10 @@ const statusDotColors: Record<string, string> = {
   '已取消': 'bg-red-400',
 }
 
-const TASK_STATUS_OPTIONS: TaskStatus[] = ['等待处理', '处理中', '已完成', '已取消']
-
 // ===== 列表视图 =====
 
 const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
   const { t } = useTranslation('tasks')
-  const statusLabel: Record<string, string> = { '等待处理': t('status.pending'), '处理中': t('status.processing'), '已完成': t('status.completed'), '已取消': t('status.cancelled') }
   const {
     tasks, isLoaded, loadTasks, selectTask,
     listSearchQuery: searchQuery, listFilterStatus: filterStatus, listSortOrder: sortOrder,
@@ -69,7 +67,7 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
             placeholder={t('page.allStatus')}
             options={[
               { value: '', label: t('page.allStatus') },
-              ...TASK_STATUS_OPTIONS.map(s => ({ value: s, label: s })),
+              ...TASK_STATUS_VALUES.map(s => ({ value: s, label: taskStatusLabel(t, s) })),
             ]}
           />
           <div className="relative">
@@ -163,7 +161,7 @@ const TaskList: FC<{ onCreateClick: () => void }> = ({ onCreateClick }) => {
                 </div>
                 <div className="flex-1 min-w-0 flex justify-center">
                   <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusColors[task.status] || statusColors['等待处理']}`}>
-                    {statusLabel[task.status] || task.status}
+                    {taskStatusLabel(t, task.status)}
                   </span>
                 </div>
                 <span className="flex-1 min-w-0 text-xs text-macos-text-tertiary text-center">
@@ -198,7 +196,6 @@ const DetailField: FC<{ icon: typeof Clock; label: string; children: React.React
 
 const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
   const { t } = useTranslation('tasks')
-  const statusLabel: Record<string, string> = { '等待处理': t('status.pending'), '处理中': t('status.processing'), '已完成': t('status.completed'), '已取消': t('status.cancelled') }
   const { selectedTask, detail, isLoadingDetail, showList, refreshDetail, updateTask, saveTaskContext } = useTaskStore()
   const { addToast } = useToastStore()
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -279,7 +276,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                 <div className="flex flex-col gap-2.5">
                   <DetailField icon={CircleDot} label={t('page.detailFields.status')}>
                     <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${statusColors[task!.status] || statusColors['等待处理']}`}>
-                      {statusLabel[task!.status] || task!.status}
+                      {taskStatusLabel(t, task!.status)}
                     </span>
                   </DetailField>
                   <DetailField icon={FileText} label={t('page.detailFields.name')}>

@@ -43,19 +43,8 @@ export const ApplyModal: FC<ApplyModalProps> = ({
   // 去点形式（workflows/x/WORKFLOW.md）只有 Ocean 自己的 resolveAssetRef 能解析。
   const workflowPath = `.ocean/workflows/${workflowName}/WORKFLOW.md`
 
-  // 生成默认技能内容
-  const generateDefaultSkillContent = () => `# 用户需求
-- $ARGUMENTS
-
-# 工作流
-- 位置：\`${workflowPath}\`
-
-# 强制要求
-- 强制按照\`工作流\`的内容执行
-
-# 禁止事项
-- 不按照强制按照\`工作流\`的内容执行 注意替换内容中的工作流位置
-`
+  // 生成默认技能内容：模板走 flow 命名空间，按当前项目语言生成（en 下不能出现中文）。
+  const generateDefaultSkillContent = () => t('apply.defaultSkillContent', { path: workflowPath })
 
   // 弹窗打开时重置状态
   useEffect(() => {

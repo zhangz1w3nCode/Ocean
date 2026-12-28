@@ -23,7 +23,9 @@
     "language": {
       "title": "Language",
       "ariaLabel": "Interface language",
-      "saveFailed": "Failed to save the language setting"
+      "saveFailed": "Failed to save the language setting",
+      "zhLabel": "Chinese (Simplified)",
+      "enLabel": "English"
     },
     "cli": {
       "title": "ocean-cli installation",

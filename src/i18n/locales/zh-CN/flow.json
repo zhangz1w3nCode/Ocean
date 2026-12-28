@@ -106,6 +106,7 @@
     "cancel": "取消",
     "creating": "创建中...",
     "create": "创建{{name}}",
+    "defaultSkillContent": "# 用户需求\n- $ARGUMENTS\n\n# 工作流\n- 位置：`{{path}}`\n\n# 强制要求\n- 强制按照`工作流`的内容执行\n\n# 禁止事项\n- 不按照强制按照`工作流`的内容执行 注意替换内容中的工作流位置\n",
     "namePlaceholder": "输入{{name}}名称...",
     "skillDescLabel": "技能描述 *",
     "skillDescPlaceholder": "描述该技能的用途...",

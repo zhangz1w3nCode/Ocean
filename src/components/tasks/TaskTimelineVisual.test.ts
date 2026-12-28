@@ -75,3 +75,52 @@ describe('TaskTimelineVisual 选中事件详情', () => {
     expect(container.textContent).not.toContain('timeline.eventType.')
   })
 })
+
+describe('TaskTimelineVisual 英文模式', () => {
+  it('事件说明与状态徽标都按当前语言渲染，不出现中文', async () => {
+    await initI18n('en-US')
+    await act(async () => {
+      root.render(
+        createElement(
+          I18nextProvider,
+          { i18n },
+          createElement(ReactFlowProvider, null, createElement(TaskTimelineVisual, {
+            trace: [
+              { ts: '2026-12-28T02:00:00.000Z', type: 'task-created' },
+              { ts: '2026-12-28T03:00:00.000Z', type: 'status-changed', from: '等待处理', to: '处理中' },
+            ],
+          })),
+        ),
+      )
+    })
+    await act(async () => {
+      container.querySelectorAll<HTMLElement>('.react-flow__node-timeline')[1]
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(container.textContent).toContain('Task created')
+    expect(container.textContent).toContain('Status changed: Pending → In progress')
+    expect(container.textContent).toContain('Pending')
+    expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+    await initI18n('zh-CN')
+  })
+
+  it('旧事件（只有中文 message）在 en 下也被翻译', async () => {
+    await initI18n('en-US')
+    await act(async () => {
+      root.render(
+        createElement(
+          I18nextProvider,
+          { i18n },
+          createElement(ReactFlowProvider, null, createElement(TaskTimelineVisual, {
+            trace: [
+              { ts: '2026-12-28T02:00:00.000Z', type: 'task-updated', message: '更新字段：处理人' },
+            ],
+          })),
+        ),
+      )
+    })
+    expect(container.textContent).toContain('Fields updated: Assignee')
+    expect(container.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+    await initI18n('zh-CN')
+  })
+})

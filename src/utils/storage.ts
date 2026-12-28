@@ -4,14 +4,18 @@ import type { AppConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig,
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
-import { DEFAULT_LANGUAGE, normalizeLanguage } from '../i18n'
+import { DEFAULT_LANGUAGE, isAppLanguage, normalizeLanguage } from '../i18n'
 import { assetRootToSide, composeAgentView, generateSubAgentMarkdown, type Side } from './subAgentView'
 import { generateKnowledgeIndex } from '../../electron/core/knowledge-index'
 import { DEFAULT_REVIEW_COMMIT_MESSAGE_PROMPT } from './reviewPrompt'
+import { getBuiltinPromptTemplate } from './defaultPromptTemplates'
 import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from './skillDraft'
 import { normalizeReviewSyncPlan, normalizeReviewSyncResult, emptyReviewSyncPlan, emptyReviewSyncResult } from './reviewSync'
 import type { CliCheckResult } from './cliStatus'
 import i18n from '../i18n'
+
+// 内置模板（Prompt 模板 / 生成内容）跟随当前界面语言；界面语言本身跟随当前项目。
+const builtinTemplateLanguage = (): AppLanguage => normalizeLanguage(i18n.resolvedLanguage ?? i18n.language)
 
 // 重新导出工作流生成器函数
 export { generateWorkflowMdContent }
@@ -2643,6 +2647,7 @@ const normalizeAppConfig = (value: unknown): AppConfig => {
     ...defaults,
     recentProjects: normalizeRecentProjects(value.recentProjects),
     lastProjectPath,
+    ...(isAppLanguage(value.lastLanguage) ? { lastLanguage: value.lastLanguage } : {}),
     maxRecentProjects: isFinitePositiveNumber(value.maxRecentProjects)
       ? value.maxRecentProjects
       : defaults.maxRecentProjects,
@@ -2692,17 +2697,50 @@ export const loadAppConfig = async (): Promise<AppConfig> => {
   }
 }
 
-// 读取项目级语言：<project>/.ocean/setting/general.json 的 language 字段。
-// 文件缺失、JSON 损坏、language 缺失/非法一律回落 zh-CN，不创建文件。
-export const loadProjectLanguage = async (projectPath?: string | null): Promise<AppLanguage> => {
-  if (!projectPath || !isElectron()) return DEFAULT_LANGUAGE
+/**
+ * 读取项目级语言，但没有记录时返回 null（而不是回落 zh-CN）。
+ * 冷启动要靠这个「无记录」信号决定是否使用 AppConfig.lastLanguage：
+ * 项目文件缺失/损坏与「项目明确选了 zh-CN」必须区分开。
+ */
+export const readProjectLanguageOrNull = async (projectPath?: string | null): Promise<AppLanguage | null> => {
+  if (!projectPath || !isElectron()) return null
   try {
     const result = await window.electronAPI!.loadGeneralSettings?.(projectPath)
-    if (!result?.success || !result.settings) return DEFAULT_LANGUAGE
-    return normalizeLanguage(result.settings.language)
+    if (!result?.success || !result.settings) return null
+    return isAppLanguage(result.settings.language) ? result.settings.language : null
   } catch (error) {
     console.error('加载项目语言失败:', error)
-    return DEFAULT_LANGUAGE
+    return null
+  }
+}
+
+// 读取项目级语言：<project>/.ocean/setting/general.json 的 language 字段。
+// 文件缺失、JSON 损坏、language 缺失/非法一律回落 zh-CN，不创建文件。
+export const loadProjectLanguage = async (projectPath?: string | null): Promise<AppLanguage> =>
+  (await readProjectLanguageOrNull(projectPath)) ?? DEFAULT_LANGUAGE
+
+/**
+ * 冷启动语言：先看上次项目自己的语言记录；没有记录（无项目 / 项目文件缺失 / 值非法）时用
+ * AppConfig.lastLanguage；两者都没有才是 zh-CN。项目语言永远优先于 AppConfig 记录。
+ */
+export const resolveStartupLanguage = async (config: AppConfig): Promise<AppLanguage> => {
+  const fromProject = await readProjectLanguageOrNull(config.lastProjectPath)
+  if (fromProject) return fromProject
+  return normalizeLanguage(config.lastLanguage)
+}
+
+/**
+ * 记住最近一次生效的界面语言（仅用于无项目冷启动）。
+ * 读-合并-写，避免用内存里的旧快照覆盖其它 AppConfig 字段；与当前值相同则不写盘。
+ */
+export const rememberLastLanguage = async (language: AppLanguage): Promise<void> => {
+  const normalized = normalizeLanguage(language)
+  try {
+    const config = await loadAppConfig()
+    if (config.lastLanguage === normalized) return
+    await saveAppConfig({ ...config, lastLanguage: normalized })
+  } catch (error) {
+    console.error('记录上次界面语言失败:', error)
   }
 }
 
@@ -3373,72 +3411,6 @@ export const getDefaultAgenticOptimizePromptTemplate = (): string => {
 
 // ===== 技能模块模板存储方法 =====
 
-// 默认的技能 LLM 创建提示词模板
-const DEFAULT_SKILL_PROMPT_TEMPLATE = `## 角色
-你是一个专业的技能设计助手。请根据用户提供的描述，生成高质量的技能内容。
-
-## 工作流程
-1. 深入理解用户的需求描述
-2. 详细设计和构思技能内容
-3. 直接输出技能详情
-
-## 技能说明
-技能是一个可复用的能力包，可能包含脚本、参考文档、示例等资源。技能内容应清晰描述技能用途、执行步骤、注意事项等。
-
-## 注意事项
-- 输出的技能内容必须详细、具体，不可泛泛而谈
-- 内容结构要清晰，使用 Markdown 格式
-- 包含具体的使用场景和执行步骤
-- 如涉及脚本执行，应说明脚本的调用方式
-
-## 输出要求
-请直接输出技能的详细内容（Markdown格式），不需要包含名称和描述字段。输出内容应包括：
-- 技能说明
-- 使用场景
-- 执行步骤
-- 注意事项
-- 相关资源（如有）
-
-用户描述：{{userDescription}}`
-
-// 默认的技能 Agentic 创建提示词模板
-const DEFAULT_SKILL_AGENTIC_CREATE_PROMPT_TEMPLATE = `## 角色
-你是一个专业的技能设计助手，请根据用户需求生成高质量的技能内容。
-
-## 任务
-根据用户描述，生成详细的技能内容。
-
-## 注意事项
-- 内容结构要清晰，使用 Markdown 格式
-- 提供具体的使用场景和执行步骤
-- 如涉及脚本执行，应说明脚本的调用方式
-
-## 输出要求
-直接输出技能的详细内容（Markdown格式），不需要包含名称和描述。
-
-用户描述：{{userDescription}}`
-
-// 默认的技能优化提示词模板
-const DEFAULT_SKILL_OPTIMIZE_PROMPT_TEMPLATE = `你是一个专业的AI技能优化助手。请根据用户提供的优化目标，对现有的技能内容进行优化改进。
-
-## 现有技能内容
-{{currentContent}}
-
-## 优化目标
-{{optimizeTarget}}
-
-## 输出要求
-请直接输出优化后的技能内容（Markdown格式），不需要包含名称和描述字段。
-
-## 优化原则
-1. 保持原有核心功能和价值
-2. 根据优化目标有针对性地改进
-3. 结构清晰，表述准确
-4. 如有必要，可补充使用场景或注意事项
-5. 如涉及脚本执行，说明脚本的调用方式
-
-请直接输出优化后的Markdown内容，不要包含代码块标记。`
-
 /**
  * 加载技能模板文件
  * @param templateType 模板类型: 'llm-create' | 'agentic-create' | 'llm-optimize'
@@ -3449,13 +3421,13 @@ export const loadSkillTemplateFile = async (templateType: 'llm-create' | 'agenti
   const getDefaultTemplate = (type: string): string => {
     switch (type) {
       case 'llm-create':
-        return DEFAULT_SKILL_PROMPT_TEMPLATE
+        return getDefaultSkillPromptTemplate()
       case 'agentic-create':
-        return DEFAULT_SKILL_AGENTIC_CREATE_PROMPT_TEMPLATE
+        return getDefaultSkillAgenticCreatePromptTemplate()
       case 'llm-optimize':
-        return DEFAULT_SKILL_OPTIMIZE_PROMPT_TEMPLATE
+        return getDefaultSkillOptimizePromptTemplate()
       default:
-        return DEFAULT_SKILL_PROMPT_TEMPLATE
+        return getDefaultSkillPromptTemplate()
     }
   }
 
@@ -3508,23 +3480,20 @@ export const saveSkillTemplateFile = async (templateType: 'llm-create' | 'agenti
 /**
  * 获取默认技能创建提示词模板
  */
-export const getDefaultSkillPromptTemplate = (): string => {
-  return DEFAULT_SKILL_PROMPT_TEMPLATE
-}
+export const getDefaultSkillPromptTemplate = (): string =>
+  getBuiltinPromptTemplate('skill-llm-create', builtinTemplateLanguage())
 
 /**
  * 获取默认技能 Agentic 创建提示词模板
  */
-export const getDefaultSkillAgenticCreatePromptTemplate = (): string => {
-  return DEFAULT_SKILL_AGENTIC_CREATE_PROMPT_TEMPLATE
-}
+export const getDefaultSkillAgenticCreatePromptTemplate = (): string =>
+  getBuiltinPromptTemplate('skill-agentic-create', builtinTemplateLanguage())
 
 /**
  * 获取默认技能优化提示词模板
  */
-export const getDefaultSkillOptimizePromptTemplate = (): string => {
-  return DEFAULT_SKILL_OPTIMIZE_PROMPT_TEMPLATE
-}
+export const getDefaultSkillOptimizePromptTemplate = (): string =>
+  getBuiltinPromptTemplate('skill-llm-optimize', builtinTemplateLanguage())
 
 // ===== LLM 配置文件存储方法 =====
 
@@ -4199,24 +4168,6 @@ export const deleteSkillResource = async (
 
 // ===== 知识模块模板存储方法 =====
 
-// 默认的知识 Agentic 创建提示词模板
-const DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE = `## 角色
-你是一个专业的知识库文档设计助手，请根据用户需求生成高质量的知识内容。
-
-## 任务
-根据用户描述，生成详细的知识文档内容。
-
-## 注意事项
-- 内容结构要清晰，使用 Markdown 格式
-- 知识文档应包含清晰的分类和标签
-- 提供具体的使用场景和相关参考资料
-- 可以使用 [[文件名.md|关系]] 格式建立与其他文档的关联
-
-## 输出要求
-直接输出知识的详细内容（Markdown格式），不需要包含名称和描述字段。
-
-用户描述：{{userDescription}}`
-
 /**
  * 加载知识模板文件
  * @param templateType 模板类型: 'agentic-create'
@@ -4227,9 +4178,9 @@ export const loadKnowledgeTemplateFile = async (templateType: 'agentic-create'):
   const getDefaultTemplate = (type: string): string => {
     switch (type) {
       case 'agentic-create':
-        return DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE
+        return getDefaultKnowledgeAgenticCreatePromptTemplate()
       default:
-        return DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE
+        return getDefaultKnowledgeAgenticCreatePromptTemplate()
     }
   }
 
@@ -4282,9 +4233,8 @@ export const saveKnowledgeTemplateFile = async (templateType: 'agentic-create', 
 /**
  * 获取默认知识 Agentic 创建提示词模板
  */
-export const getDefaultKnowledgeAgenticCreatePromptTemplate = (): string => {
-  return DEFAULT_KNOWLEDGE_AGENTIC_CREATE_PROMPT_TEMPLATE
-}
+export const getDefaultKnowledgeAgenticCreatePromptTemplate = (): string =>
+  getBuiltinPromptTemplate('knowledge-agentic-create', builtinTemplateLanguage())
 
 // ===== 资产加载来源（项目级 .ocean/asset-root.json） =====
 

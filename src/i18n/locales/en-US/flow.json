@@ -106,6 +106,7 @@
     "cancel": "Cancel",
     "creating": "Creating...",
     "create": "Create {{name}}",
+    "defaultSkillContent": "# User requirement\n- $ARGUMENTS\n\n# Workflow\n- Location: `{{path}}`\n\n# Mandatory\n- Follow the content of the `workflow` exactly\n\n# Prohibited\n- Do not ignore the `workflow` content; make sure the workflow location in the content is replaced\n",
     "namePlaceholder": "Enter {{name}} name...",
     "skillDescLabel": "Skill description *",
     "skillDescPlaceholder": "Describe what this skill is for...",

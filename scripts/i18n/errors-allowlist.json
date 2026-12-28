@@ -1,10 +1,4 @@
 {
   "$comment": "已确认不属于「界面错误文案」的中文字面量白名单。每一条必须写明理由；新增条目需要在 PR 描述里说明。",
-  "entries": [
-    { "file": "electron/core/task.ts", "text": "创建任务", "reason": "任务 trace（任务时间线）记录文案，属于业务内容而非错误提示" },
-    { "file": "electron/core/task.ts", "text": "新增上下文：{{p1}}/{{p2}}", "reason": "任务 trace 记录文案，属于业务内容而非错误提示" },
-    { "file": "electron/core/task.ts", "text": "更新字段：{{p1}}", "reason": "任务 trace 记录文案，属于业务内容而非错误提示" },
-    { "file": "electron/core/task.ts", "text": "状态变更：{{p1}} → {{p2}}", "reason": "任务 trace 记录文案，属于业务内容而非错误提示" },
-    { "file": "electron/core/task.ts", "text": "{{p1}}上下文：{{p2}}", "reason": "任务 trace 记录文案，属于业务内容而非错误提示" }
-  ]
+  "entries": []
 }

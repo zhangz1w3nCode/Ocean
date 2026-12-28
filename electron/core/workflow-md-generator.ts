@@ -24,7 +24,124 @@ export function ensureWorkflowId(workflow: any): string {
   return generated
 }
 
-export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): string {
+export type WorkflowMdLanguage = 'zh-CN' | 'en-US'
+
+interface WorkflowMdLabels {
+  start: string
+  end: string
+  process: string
+  decision: string
+  conditionPrefix: string
+  defaultBranch: string
+  mermaidNodes: string
+  mermaidConnections: string
+  description: string
+  inputs: string
+  outputs: string
+  flow: string
+  nodes: string
+  nodeTableHeader: string
+  nodeTableDivider: string
+  mandatoryTitle: string
+  mandatory: string[]
+  prohibitedTitle: string
+  prohibited: string[]
+  bestPracticesTitle: string
+  executionFlowTitle: string
+  executionFlow: string[]
+}
+
+const WORKFLOW_MD_LABELS: Record<WorkflowMdLanguage, WorkflowMdLabels> = {
+  'zh-CN': {
+    start: '开始',
+    end: '结束',
+    process: '处理',
+    decision: '判断',
+    conditionPrefix: '判断内容: ',
+    defaultBranch: '默认',
+    mermaidNodes: '节点定义',
+    mermaidConnections: '流程连接',
+    description: '描述',
+    inputs: '输入物料',
+    outputs: '输出产物',
+    flow: '流程',
+    nodes: '节点',
+    nodeTableHeader: '| 节点名称 | 执行内容 |',
+    nodeTableDivider: '|----------|----------|',
+    mandatoryTitle: '强制事项',
+    mandatory: [
+      '- 强制创建一个`TodoList`列表来跟踪整个`流程`',
+      '- 强制严格按照`流程`执行 禁止跳过任何`流程`中的阶段',
+      '- `执行内容`中如果有文件路径代表这是该节点需要执行的任务 必须强制读取和完成',
+      '- 强制遵循`渐进式加载节点文件详情原则` 先查看并且理解`流程`整体内容 等你执行到某个节点之后才去查看`节点`中对应的具体内容`执行内容`',
+      '- 强制节点重试：如果执行某个节点没有达到预期那么尝试重试2次再进行下一个节点',
+    ],
+    prohibitedTitle: '禁止事项',
+    prohibited: [
+      '- 禁止直接读取`执行内容`的文件',
+      '- 禁止编造/假设/伪造/杜撰/猜测/说谎一切信息',
+    ],
+    bestPracticesTitle: '最佳实践',
+    executionFlowTitle: '执行流程',
+    executionFlow: [
+      '- 1.查看WORKFLOW.md文件',
+      '- 2.理解`流程`整体内容 不查看节点具体文件',
+      '- 3.创建`TodoList`',
+      '- 4.按照`流程`中的节点执行',
+      '- 5.查看到`xxx`节点名称',
+      '- 6.通过`节点`中的节点名称映射到具体执行内容文件或者任务描述',
+      '- 7.读取并且节点的执行内容',
+      '- 8.如果执行成功更新`TodoList`任务状态 执行下一个节点 如果执行不成功执行重试',
+      '- 9.执行下一个节点 循环`读取节点`->`查看节点任务详情`->`执行节点`-`更新任务状态`执行到结束节点结束流程',
+    ],
+  },
+  'en-US': {
+    start: 'Start',
+    end: 'End',
+    process: 'Process',
+    decision: 'Decision',
+    conditionPrefix: 'Condition: ',
+    defaultBranch: 'Default',
+    mermaidNodes: 'node definitions',
+    mermaidConnections: 'flow connections',
+    description: 'Description',
+    inputs: 'Inputs',
+    outputs: 'Outputs',
+    flow: 'Flow',
+    nodes: 'Nodes',
+    nodeTableHeader: '| Node | Execution content |',
+    nodeTableDivider: '|------|-------------------|',
+    mandatoryTitle: 'Mandatory',
+    mandatory: [
+      '- Create a `TodoList` to track the entire `flow`',
+      '- Strictly follow the `flow`; never skip any stage in the `flow`',
+      '- If `execution content` contains a file path, it is the task this node must execute; read and complete it',
+      '- Follow the `progressive node-file loading principle`: first read and understand the whole `flow`; only after reaching a node, look at that node\'s `execution content`',
+      '- Node retry: if a node does not meet expectations, retry up to 2 times before moving to the next node',
+    ],
+    prohibitedTitle: 'Prohibited',
+    prohibited: [
+      '- Do not read the file referenced by `execution content` directly',
+      '- Do not fabricate, assume, forge, invent, guess, or lie about any information',
+    ],
+    bestPracticesTitle: 'Best practices',
+    executionFlowTitle: 'Execution flow',
+    executionFlow: [
+      '- 1. Read the WORKFLOW.md file',
+      '- 2. Understand the whole `flow`; do not open individual node files yet',
+      '- 3. Create a `TodoList`',
+      '- 4. Execute the nodes in the `flow`',
+      '- 5. When you reach a node named `xxx`',
+      '- 6. Map the node name via `nodes` to the concrete execution-content file or task description',
+      '- 7. Read the node\'s execution content',
+      '- 8. On success, update the `TodoList` task status and move to the next node; on failure, retry',
+      '- 9. Move to the next node and loop `read node` -> `view node task details` -> `execute node` -> `update task status` until the end node finishes the flow',
+    ],
+  },
+}
+
+export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[], language: WorkflowMdLanguage = 'zh-CN'): string {
+  const L = WORKFLOW_MD_LABELS[language === 'en-US' ? 'en-US' : 'zh-CN']
   const workflowId = ensureWorkflowId(workflow)
   const nodeMap = new Map<string, any>()
   const outgoingEdges = new Map<string, any[]>()
@@ -62,8 +179,8 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
 
   const getNodeDisplayText = (node: any): string => {
     if (!node) return ''
-    if (node.type === 'start') return '开始'
-    if (node.type === 'end') return '结束'
+    if (node.type === 'start') return L.start
+    if (node.type === 'end') return L.end
     if (node.type === 'business') {
       return node.data?.nodeDefName || node.data?.label || node.id
     }
@@ -71,14 +188,14 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
       return node.data?.localNodeName || node.data?.label || node.id
     }
     if (node.type === 'process') {
-      return node.data?.label || node.data?.content?.slice(0, 20) || '处理'
+      return node.data?.label || node.data?.content?.slice(0, 20) || L.process
     }
     if (node.type === 'decision') {
-      const label = node.data?.label || '判断'
+      const label = node.data?.label || L.decision
       const condition = node.data?.condition
       if (condition) {
         const truncatedCondition = condition.length > 30 ? condition.slice(0, 30) + '...' : condition
-        return `${label}<br/>判断内容: ${truncatedCondition}`
+        return `${label}<br/>${L.conditionPrefix}${truncatedCondition}`
       }
       return label
     }
@@ -121,7 +238,7 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
       if (node.type === 'decision' && node.data?.branches) {
         const branchMap = new Map<string, string>()
         node.data.branches.forEach((branch: any) => {
-          branchMap.set(branch.id, branch.name || '默认')
+          branchMap.set(branch.id, branch.name || L.defaultBranch)
         })
         decisionBranches.set(node.id, branchMap)
       }
@@ -152,10 +269,10 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
       }
     })
 
-    mermaidLines.push('    %% 节点定义')
+    mermaidLines.push(`    %% ${L.mermaidNodes}`)
     nodeDefinitions.forEach(line => mermaidLines.push(line))
     mermaidLines.push('')
-    mermaidLines.push('    %% 流程连接')
+    mermaidLines.push(`    %% ${L.mermaidConnections}`)
     connectionLines.forEach(line => mermaidLines.push(line))
     mermaidLines.push('```')
 
@@ -197,13 +314,13 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
   lines.push('')
 
   if (workflow.description) {
-    lines.push('## 描述')
+    lines.push(`## ${L.description}`)
     lines.push(`- ${workflow.description}`)
     lines.push('')
   }
 
   if (workflow.inputs && workflow.inputs.length > 0) {
-    lines.push('## 输入物料')
+    lines.push(`## ${L.inputs}`)
     workflow.inputs.forEach((input: string) => {
       lines.push(`- ${input}`)
     })
@@ -211,14 +328,14 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
   }
 
   if (workflow.outputs && workflow.outputs.length > 0) {
-    lines.push('## 输出产物')
+    lines.push(`## ${L.outputs}`)
     workflow.outputs.forEach((output: string) => {
       lines.push(`- ${output}`)
     })
     lines.push('')
   }
 
-  lines.push('## 流程')
+  lines.push(`## ${L.flow}`)
   lines.push('')
   lines.push(generateMermaidFlowchart())
   lines.push('')
@@ -228,10 +345,10 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
   )
 
   if (executableNodes.length > 0) {
-    lines.push('## 节点')
+    lines.push(`## ${L.nodes}`)
     lines.push('')
-    lines.push('| 节点名称 | 执行内容 |')
-    lines.push('|----------|----------|')
+    lines.push(L.nodeTableHeader)
+    lines.push(L.nodeTableDivider)
 
     executableNodes.forEach((node: any) => {
       const name = getNodeName(node)
@@ -241,28 +358,15 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[]): s
     lines.push('')
   }
 
-  lines.push('## 强制事项')
-  lines.push('- 强制创建一个`TodoList`列表来跟踪整个`流程`')
-  lines.push('- 强制严格按照`流程`执行 禁止跳过任何`流程`中的阶段')
-  lines.push('- `执行内容`中如果有文件路径代表这是该节点需要执行的任务 必须强制读取和完成')
-  lines.push('- 强制遵循`渐进式加载节点文件详情原则` 先查看并且理解`流程`整体内容 等你执行到某个节点之后才去查看`节点`中对应的具体内容`执行内容`')
-  lines.push('- 强制节点重试：如果执行某个节点没有达到预期那么尝试重试2次再进行下一个节点')
+  lines.push(`## ${L.mandatoryTitle}`)
+  L.mandatory.forEach((line) => lines.push(line))
 
-  lines.push('## 禁止事项')
-  lines.push('- 禁止直接读取`执行内容`的文件')
-  lines.push('- 禁止编造/假设/伪造/杜撰/猜测/说谎一切信息')
+  lines.push(`## ${L.prohibitedTitle}`)
+  L.prohibited.forEach((line) => lines.push(line))
 
-  lines.push('## 最佳实践')
-  lines.push('### 执行流程')
-  lines.push('- 1.查看WORKFLOW.md文件')
-  lines.push('- 2.理解`流程`整体内容 不查看节点具体文件')
-  lines.push('- 3.创建`TodoList`')
-  lines.push('- 4.按照`流程`中的节点执行')
-  lines.push('- 5.查看到`xxx`节点名称')
-  lines.push('- 6.通过`节点`中的节点名称映射到具体执行内容文件或者任务描述')
-  lines.push('- 7.读取并且节点的执行内容')
-  lines.push('- 8.如果执行成功更新`TodoList`任务状态 执行下一个节点 如果执行不成功执行重试')
-  lines.push('- 9.执行下一个节点 循环`读取节点`->`查看节点任务详情`->`执行节点`-`更新任务状态`执行到结束节点结束流程')
+  lines.push(`## ${L.bestPracticesTitle}`)
+  lines.push(`### ${L.executionFlowTitle}`)
+  L.executionFlow.forEach((line) => lines.push(line))
 
   if (workflow.customFields && workflow.customFields.length > 0) {
     workflow.customFields.forEach((field: any) => {
