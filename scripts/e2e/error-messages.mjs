@@ -12,6 +12,8 @@
 //
 // 端口避开已占用段（519x / 539x / 9xxx）。
 // 前置：pnpm build && pnpm build:electron（脚本会检查 dist 存在）
+// E2E 封闭性：CLI 安装失败路径通过 OCEAN_TEST_CLI_SANDBOX=1 显式注入（不依赖 electron/dist/cli/ocean
+// 是否存在，也不读写宿主真实 HOME / PATH / /usr/local/bin），因此「有 CLI / 无 CLI」两种环境结果一致。
 import { spawn, execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,6 +27,7 @@ const APP_URL = `http://127.0.0.1:${VITE_PORT}`
 const PROJ_EN = path.join(BASE, 'project-en')
 const PROJ_ZH = path.join(BASE, 'project-zh')
 const USER = path.join(BASE, 'userdata')
+const HOME_DIR = path.join(BASE, 'home')
 const OUT = path.join(BASE, 'result.json')
 const SHOTS = path.join(WT, 'scripts', 'e2e', 'screenshots', 'error-messages')
 
@@ -149,7 +152,14 @@ async function launchApp() {
     cwd: WT,
     detached: true,
     stdio: ['ignore', electronLog, electronLog],
-    env: { ...process.env, VITE_DEV_SERVER_URL: APP_URL },
+    env: {
+      ...process.env,
+      VITE_DEV_SERVER_URL: APP_URL,
+      // 封闭性：无论宿主是否已 build:cli / 是否装过 ocean CLI，都稳定走「CLI 缺失」失败路径。
+      // （launch.cjs 仅在非打包态识别该开关：注入不存在的 binaryPath + 关闭 shell/PATH 探测）
+      OCEAN_TEST_CLI_SANDBOX: '1',
+      HOME: HOME_DIR,
+    },
   })
   const page = await discover()
   if (!page) throw new Error('no CDP page')
@@ -268,6 +278,7 @@ try {
     fs.writeFileSync(path.join(dir, '.ocean', 'setting', 'general.json'), JSON.stringify({ language: lang }, null, 2))
   }
   fs.mkdirSync(USER, { recursive: true })
+  fs.mkdirSync(HOME_DIR, { recursive: true })
   if (portBusy(VITE_PORT) || portBusy(CDP_PORT)) throw new Error('ports busy')
   for (const rel of ['dist/index.html', 'electron/dist/core/workflow.js', 'electron/dist/source/desktop/task.js']) {
     if (!fs.existsSync(path.join(WT, rel))) throw new Error(`missing build artifact: ${rel}（先跑 pnpm build && pnpm build:electron）`)

@@ -14,6 +14,7 @@ const errors = req('./errors.cjs') as {
   localizeMessage: (message: string, language: string, options?: { onMissing?: (m: string) => void }) => string
   localizeResult: (result: unknown, language: string, options?: Record<string, unknown>) => unknown
   localizeThrown: (error: unknown, language: string, options?: Record<string, unknown>) => unknown
+  localizePushEvent: (event: unknown, language: string, options?: Record<string, unknown>) => unknown
   matchMessage: (message: string) => string | null
   __resetCompiledCache: () => void
 }
@@ -110,6 +111,107 @@ describe('主进程错误字典完整性', () => {
       if (translated !== fillTemplate(enMessages[key], SAMPLE_VALUES)) failures.push(`${key} :: ${message} -> ${translated}`)
     }
     expect(failures).toEqual([])
+  })
+})
+
+// P2-3 后续回归：最后一个参数为空/纯空白、且最后一个占位符前的分隔符以空白结尾时，
+// 旧线性扫描会先把整串尾部空白裁掉，从而破坏分隔符，导致不命中（真实场景：API 500 + 空 body）。
+describe('匹配器：尾部空参/空白分隔符回归（P2-3）', () => {
+  const PLACEHOLDER_RE = /\{\{(p\d+)\}\}/g
+  const isWhitespace = (c: string): boolean => /\s/.test(c)
+
+  it('真实样例：API 请求失败 + 空 body 在 en 项目翻成英文', () => {
+    const real = 'API 请求失败: 500 Internal Server Error\n'
+    const expected = 'API request failed: 500 Internal Server Error\n'
+    expect(errors.localizeMessage(real, 'en-US')).toBe(expected)
+    expect(localizeMainErrorMessage(real, 'en-US')).toBe(expected)
+  })
+
+  // 命中面：模板以占位符结尾，且最后一个占位符前的分隔符以空白结尾。
+  // 这类模板在“最后参数为空/纯空白”时最容易触发回归；逐条覆盖，防止将来再次退化。
+  const trailingSeparatorTemplates = Object.entries(zhMessages).filter(([, template]) => {
+    const matches = [...template.matchAll(PLACEHOLDER_RE)]
+    if (matches.length === 0) return false
+    const last = matches[matches.length - 1]
+    if (last.index + last[0].length !== template.length) return false
+    const prevEnd = matches.length > 1
+      ? matches[matches.length - 2].index + matches[matches.length - 2][0].length
+      : 0
+    const separator = template.slice(prevEnd, last.index)
+    return separator.length > 0 && isWhitespace(separator[separator.length - 1])
+  })
+
+  const collectTrailingParamFailures = (lastValue: string, stripLast: boolean): string[] => {
+    const failures: string[] = []
+    for (const [key, template] of trailingSeparatorTemplates) {
+      const count = [...template.matchAll(PLACEHOLDER_RE)].length
+      let filled = 0
+      const message = template.replace(PLACEHOLDER_RE, () => (++filled === count ? lastValue : 'X'))
+      // 期望值：最后一个参数按“去掉尾部空白后的取值”代入，并收敛连续空格（与 interpolate 一致）
+      let expectedIdx = 0
+      const expectedRaw = enMessages[key].replace(
+        PLACEHOLDER_RE,
+        () => (++expectedIdx === count ? (stripLast ? '' : lastValue) : 'X'),
+      )
+      const expected = expectedRaw.replace(/ {2,}/g, ' ')
+      const gotCjs = errors.localizeMessage(message, 'en-US')
+      const gotTs = localizeMainErrorMessage(message, 'en-US')
+      if (gotCjs !== expected) failures.push(`CJS ${key} :: ${JSON.stringify(gotCjs)} != ${JSON.stringify(expected)}`)
+      if (gotTs !== expected) failures.push(`TS ${key} :: ${JSON.stringify(gotTs)} != ${JSON.stringify(expected)}`)
+    }
+    return failures
+  }
+
+  it('空字符串参数：所有尾分隔符模板全部命中', () => {
+    expect(trailingSeparatorTemplates.length).toBeGreaterThan(0)
+    expect(collectTrailingParamFailures('', true)).toEqual([])
+  })
+
+  it('纯空白参数（空格/制表/换行/Unicode 空白）：全部命中并去掉尾随空白', () => {
+    for (const ws of ['   ', '\t\n', '\u3000']) {
+      expect(collectTrailingParamFailures(ws, true), JSON.stringify(ws)).toEqual([])
+    }
+  })
+
+  it('分隔符尾随空白：代表模板逐字节还原', () => {
+    expect(errors.localizeMessage('工作流校验未通过: abc\n草稿已保留: ', 'en-US'))
+      .toBe('Workflow validation failed: abc\nThe draft has been kept: ')
+    expect(errors.localizeMessage('工作流不存在: abc（没有可派生的已通过版本），请先执行 ocean workflow create ', 'en-US'))
+      .toBe('Workflow does not exist: abc (no approved version to derive from); run ocean workflow create first')
+  })
+
+  it('参数缺失：缺少尾段时不误配、不抛错、不凭空补出英文尾段', () => {
+    const missing = '工作流校验未通过: abc'
+    expect(() => errors.localizeMessage(missing, 'en-US')).not.toThrow()
+    expect(errors.localizeMessage(missing, 'en-US')).not.toMatch(/draft has been kept/i)
+    // 两个参数同时为空（中间参数缺失 + 末参数为空）仍应是合法命中
+    expect(errors.localizeMessage('工作流校验未通过: \n草稿已保留: ', 'en-US'))
+      .toBe('Workflow validation failed: \nThe draft has been kept: ')
+  })
+
+  it('超长参数（>16KB）：直接返回原文，不抛错、不吞消息', () => {
+    const huge = 'x'.repeat(17 * 1024)
+    const message = `API 请求失败: 500 Internal Server Error\n${huge}`
+    expect(message.length).toBeGreaterThan(16 * 1024)
+    expect(errors.localizeMessage(message, 'en-US')).toBe(message)
+    // 渲染层 DEV 下会对超长中文打完整 onMissing 告警（P3 已知），这里只校验返回值并静音日志
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(localizeMainErrorMessage(message, 'en-US')).toBe(message)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('#151 基线 250 条 + #152 新增模板在非空示例参数下全部命中', () => {
+    let hits = 0
+    for (const [key, zh] of Object.entries(zhMessages)) {
+      if (errors.localizeMessage(fillTemplate(zh, SAMPLE_VALUES), 'en-US') === fillTemplate(enMessages[key], SAMPLE_VALUES)) hits++
+    }
+    const total = Object.keys(zhMessages).length
+    // #151 定稿基线为 250 条；#152 在其上新增了任务/工作流等错误文案，合并后应 >= 250 且逐条命中。
+    expect(total).toBeGreaterThanOrEqual(250)
+    expect(hits).toBe(total)
   })
 })
 
@@ -281,9 +383,102 @@ describe('launch.cjs 接线顺序', () => {
     expect(launchSrc).toContain('getLanguage: () => mainLanguage()')
   })
 
-  it('打包清单包含错误文案字典（否则 dmg 里会退化成不翻译）', () => {
+  // P1 打包回归：build.files 曾漏掉 electron/i18n/**/*.cjs，asar 里缺 errors.cjs，
+  // launch.cjs 的 try/catch 静默降级 → 打包版 100 个 handler 全部不翻译。
+  // 这里用 electron-builder 真实的 FileMatcher 断言 loader 与 JSON 都进 asar。
+  const buildFilter = (patterns: string[]) => {
+    const fileMatcherPath = req.resolve('app-builder-lib/out/fileMatcher', {
+      paths: [path.dirname(req.resolve('electron-builder'))],
+    })
+    const { FileMatcher } = req(fileMatcherPath) as {
+      FileMatcher: new (from: string, to: string, expand: (p: string) => string, patterns: string[]) => {
+        createFilter: () => (file: string, stat: unknown) => boolean
+      }
+    }
+    const filter = new FileMatcher(REPO_ROOT, REPO_ROOT, (p) => p, patterns).createFilter()
+    const stat = { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }
+    return (rel: string) => filter(path.join(REPO_ROOT, rel), stat)
+  }
+
+  it('打包文件匹配器（FileMatcher）：loader 与字典 JSON 都进 asar', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
-    expect(pkg.build.files).toContain('electron/i18n/**/*.json')
+    const included = buildFilter(pkg.build.files)
+    expect(included('electron/i18n/errors.cjs'), 'errors.cjs 必须在 build.files 内').toBe(true)
+    expect(included('electron/i18n/errors/zh.json')).toBe(true)
+    expect(included('electron/i18n/errors/en.json')).toBe(true)
+    expect(included('electron/i18n/errors/fragments.json')).toBe(true)
+    expect(included('electron/i18n.cjs')).toBe(true)
+  })
+
+  it('FileMatcher 能识别原始 P1 遗漏：去掉 *.cjs 规则时 loader 被排除', () => {
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
+    const withoutCjs = pkg.build.files.filter((f: string) => f !== 'electron/i18n/**/*.cjs')
+    expect(buildFilter(withoutCjs)('electron/i18n/errors.cjs')).toBe(false)
+  })
+})
+
+describe('P2-3：多占位符匹配改为线性、无回溯', () => {
+  const adversarial = (n: number) =>
+    '资产 ' + 'a/'.repeat(n) + ' 在 ' + 'b 在 '.repeat(n) + ' 与 ' + 'c 与 '.repeat(n) + 'ZZZ'
+
+  it('2.4KB 对抗输入 < 20ms 且原样返回（不再 2.5s 回溯）', () => {
+    const input = adversarial(240)
+    expect(input.length).toBeGreaterThanOrEqual(2400)
+    let best = Infinity
+    let out = ''
+    for (let i = 0; i < 5; i++) {
+      const t = process.hrtime.bigint()
+      out = errors.localizeMessage(input, 'en-US')
+      best = Math.min(best, Number(process.hrtime.bigint() - t) / 1e6)
+    }
+    expect(out).toBe(input)
+    expect(best).toBeLessThan(20)
+  })
+
+  it('4 占位符真实模板仍正确命中并还原参数（线性匹配不误伤）', () => {
+    const message = '资产 a/b 在 v1 与 v2 两个版本里都不存在（可用 ocean review list --status approved 查看已通过资产）'
+    // 模板：资产 {{p1}}/{{p2}} 在 {{p3}} 与 {{p4}} 两个版本里都不存在（...）
+    const translated = errors.localizeMessage(message, 'en-US')
+    expect(translated).toContain('a')
+    expect(translated).toContain('v1')
+    expect(translated).toContain('v2')
+    expect(translated).not.toMatch(/[\u3400-\u9fff]/)
+  })
+
+  it('超过长度上限的输入直接返回原文（有上界，不放大耗时）', () => {
+    const huge = '文件不存在: ' + 'x'.repeat(20 * 1024)
+    expect(errors.localizeMessage(huge, 'en-US')).toBe(huge)
+  })
+})
+
+describe('P2-2：推送事件（绕过 ipcMain.handle 的 webContents.send）本地化', () => {
+  it('en：error / result 走同一字典，其余字段与结构保留，且不改原对象', () => {
+    const event = { type: 'error', data: { error: '执行超时', turn: 3 } }
+    const out = errors.localizePushEvent(event, 'en-US') as any
+    expect(out).not.toBe(event)
+    expect(out.data.error).toBe('Execution timed out')
+    expect(out.data.turn).toBe(3)
+    expect(event.data.error).toBe('执行超时')
+  })
+
+  it('en：agent_end 的失败 result 翻译', () => {
+    const out = errors.localizePushEvent({ type: 'agent_end', data: { success: false, result: '用户中止' } }, 'en-US') as any
+    expect(out.data.result).toBe('Aborted by user')
+  })
+
+  it('en：未命中的自由文本原样保留（模型输出不会被误翻）', () => {
+    const out = errors.localizePushEvent({ type: 'agent_end', data: { result: '这是模型的自定义回答' } }, 'en-US') as any
+    expect(out.data.result).toBe('这是模型的自定义回答')
+  })
+
+  it('zh：原样返回同一对象（中文项目零改动）', () => {
+    const event = { type: 'error', data: { error: '执行超时' } }
+    expect(errors.localizePushEvent(event, 'zh-CN')).toBe(event)
+  })
+
+  it('无 data / 非对象输入安全返回', () => {
+    expect(errors.localizePushEvent(null, 'en-US')).toBeNull()
+    expect(errors.localizePushEvent({ type: 'x' }, 'en-US')).toEqual({ type: 'x' })
   })
 })
 
