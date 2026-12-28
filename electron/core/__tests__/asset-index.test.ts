@@ -160,11 +160,16 @@ describe('buildAssetIndex', () => {
       expect(tables).toContain('asset_edges')
 
       const row = db
-        .prepare('SELECT id, kind, path, name, summary FROM assets WHERE name = ?')
+        .prepare('SELECT id, kind, path, name, summary, body, meta, mtime_iso FROM assets WHERE name = ?')
         .get('alpha') as any
       expect(row.kind).toBe('nodes')
       expect(row.path).toBe('nodes/alpha.md')
       expect(row.summary).toBe('节点甲，负责编排入口')
+      // schema v2：正文与解析后的 metadata 落库，查询侧不再读文件
+      expect(row.body).toContain('正文包含人工智能与索引子串搜索')
+      // 节点沿用旧 loader 的逐行 frontmatter 解析：reference 块里的 name: beta 会覆盖顶层 name（存量行为）
+      expect(JSON.parse(row.meta).metadata).toHaveProperty('reference')
+      expect(row.mtime_iso).toMatch(/^\d{4}-\d{2}-\d{2}T/)
 
       // trigram MATCH 命中中文正文（3 字以上）
       const hit = db

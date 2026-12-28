@@ -203,6 +203,21 @@ declare global {
       referenceOut: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceNode[]; error?: string }>
       referenceGraph: (options?: { center?: { kind: AssetKind; name: string }; depth?: number }) => Promise<{ success: boolean; data?: ReferenceGraphData; error?: string }>
       referenceImpact: (kind: AssetKind, name: string) => Promise<{ success: boolean; data?: ReferenceImpactData; error?: string }>
+      // 六类列表/搜索的索引取数（网页端为 unavailable，页面回落 loader）
+      assetsListByKind?: (kind: 'agents' | 'nodes' | 'resources' | 'skills' | 'knowledges' | 'workflows') => Promise<{
+        success: boolean
+        source?: 'index' | 'unavailable'
+        reason?: string
+        items?: any[]
+        error?: string
+      }>
+      assetsSearch?: (kind: 'agents' | 'nodes' | 'resources' | 'skills' | 'knowledges' | 'workflows', query: string) => Promise<{
+        success: boolean
+        source?: 'index' | 'unavailable'
+        reason?: string
+        items?: any[]
+        error?: string
+      }>
     }
   }
 }

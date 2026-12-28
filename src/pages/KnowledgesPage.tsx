@@ -11,12 +11,12 @@ import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
 import { useState, useEffect, useMemo } from 'react'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
-import { filterKnowledgeFiles } from '../utils/knowledgeFilters'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
+import { useAssetSearch } from '../hooks/useAssetSearch'
 
 export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { t } = useTranslation('knowledge')
-  const { knowledgeFiles, isLoaded, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
+  const { knowledgeFiles, isLoaded, dataSource, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
     useKnowledgeStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -54,11 +54,22 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     return generateIndexContent(nonIndexFiles)
   }, [knowledgeFiles])
 
-  // 过滤知识文件（排除 INDEX.md，支持标签搜索）
-  const filteredKnowledges = useMemo(
-    () => filterKnowledgeFiles(knowledgeFiles, searchQuery),
-    [knowledgeFiles, searchQuery],
-  )
+  // 过滤知识文件（排除 INDEX.md，支持标签/category 搜索）
+  // 索引开 → IPC（防抖 175ms，主进程对 knowledge 把 summary/category/tags 纳入搜索）；
+  // 索引关 → 原 filterKnowledgeFiles 同步语义。
+  const { results: filteredKnowledges } = useAssetSearch<KnowledgeFile>({
+    kind: 'knowledges',
+    items: knowledgeFiles,
+    query: searchQuery,
+    dataSource,
+    localFilter: (knowledge) =>
+      knowledge.name.toLowerCase() !== 'index' &&
+      (knowledge.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        knowledge.summary?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        knowledge.content?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        knowledge.category?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        knowledge.tags?.some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()))),
+  })
 
   // 按分类分组
   const groupedKnowledges = useMemo(() => {
@@ -264,6 +275,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
               <input
                 type="text"
                 placeholder=""
+                data-testid="asset-search" data-asset-page="knowledges"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 pr-4 py-2 w-48 text-sm bg-white border border-gray-200 rounded-lg
@@ -301,7 +313,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
                       <span className="text-xs text-gray-400">({knowledges.length})</span>
                     </div>
                   )}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="knowledges">
                     {knowledges.map((knowledge) => (
                       <KnowledgeCard
                         key={knowledge.id}

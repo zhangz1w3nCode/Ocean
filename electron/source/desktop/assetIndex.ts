@@ -99,8 +99,8 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
     } catch {
       corrupt = true
     }
+    // schema 版本不符：整库重建（v1 没有 body 列，不能当作可用索引；也不是损坏）
     if (fileState && fileState.schemaVersion !== ASSET_INDEX_SCHEMA_VERSION) {
-      corrupt = true
       fileState = null
     }
     if (building) {

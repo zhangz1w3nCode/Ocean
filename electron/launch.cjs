@@ -3378,3 +3378,69 @@ ipcMain.handle('index-rebuild', () => {
   if (!currentProjectPath) return { success: false, error: 'no-project', status: null }
   return withAssetIndex((manager) => manager.rebuild())
 })
+
+// ===== 六类列表/搜索的索引取数 IPC =====
+// 成功且索引可用：source='index'；关闭/构建中/schema 不符：source='unavailable'，
+// 渲染层收到 unavailable 时回落到既有 loader（页面视觉不变）。
+const ASSET_INDEX_LIST_KINDS = new Set(['agents', 'nodes', 'resources', 'skills', 'knowledges', 'workflows'])
+
+const readAgentSide = (root) => {
+  try {
+    const configPath = path.join(root, '.ocean', 'asset-root.json')
+    if (!fs.existsSync(configPath)) return 'claude'
+    const value = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
+    const assetRoot = value && value.assetRoot
+    return assetRoot === 'pi' || assetRoot === 'codex' ? assetRoot : 'claude'
+  } catch {
+    return 'claude'
+  }
+}
+
+const withIndexQuery = (kind, run) => {
+  if (!currentProjectPath) {
+    return { success: false, source: 'unavailable', reason: 'no-project', items: [], error: 'no-project' }
+  }
+  if (!ASSET_INDEX_LIST_KINDS.has(kind)) {
+    return { success: false, source: 'unavailable', reason: 'invalid-kind', items: [], error: 'invalid-kind' }
+  }
+  let enabled = false
+  try {
+    const setting = generalSettings.readGeneralSettings(currentProjectPath)
+    enabled = !!(setting && setting.assetIndex && setting.assetIndex.enabled === true)
+  } catch {
+    enabled = false
+  }
+  if (!enabled) {
+    return { success: true, source: 'unavailable', reason: 'disabled', items: [] }
+  }
+  try {
+    // getStatus 在「开启但索引缺失 / schema 版本不符」时会触发整库重建；
+    // 构建中直接回落 loader，不阻塞页面。
+    const status = getAssetIndexManager().getStatus()
+    if (!status || status.state !== 'ready') {
+      return { success: true, source: 'unavailable', reason: status ? status.state : 'unavailable', items: [] }
+    }
+    const { listAssetsByKind, searchAssets } = require('./dist/core/asset-index-query.js')
+    const dbPath = require('./dist/core/asset-index.js').resolveAssetIndexDbPath(
+      app.getPath('userData'),
+      currentProjectPath,
+    )
+    const items = run({ listAssetsByKind, searchAssets, dbPath, agentSide: readAgentSide(currentProjectPath) })
+    return { success: true, source: 'index', items }
+  } catch (error) {
+    console.error('索引取数失败:', error)
+    return { success: false, source: 'unavailable', reason: 'error', items: [], error: String(error) }
+  }
+}
+
+ipcMain.handle('assets-list-by-kind', (_event, kind) =>
+  withIndexQuery(kind, ({ listAssetsByKind, dbPath, agentSide }) =>
+    listAssetsByKind(dbPath, kind, { agentSide }),
+  ),
+)
+
+ipcMain.handle('assets-search', (_event, kind, query) =>
+  withIndexQuery(kind, ({ searchAssets, dbPath, agentSide }) =>
+    searchAssets(dbPath, kind, String(query ?? ''), { agentSide }),
+  ),
+)

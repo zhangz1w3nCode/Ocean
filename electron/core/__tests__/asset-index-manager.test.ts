@@ -9,7 +9,7 @@ import {
   type AssetIndexBuildResult,
   type AssetIndexManagerDeps,
 } from '../../source/desktop/assetIndex'
-import type { AssetIndexFileState } from '../asset-index'
+import { ASSET_INDEX_SCHEMA_VERSION, type AssetIndexFileState } from '../asset-index'
 
 const requireCjs = createRequire(import.meta.url)
 const generalSettings = requireCjs('../../server/generalSettings.cjs') as {
@@ -52,7 +52,7 @@ const makeHarness = (opts: { withFile?: boolean } = {}): Harness => {
   const settings: Record<string, unknown> = {}
   const fileState = {
     value: opts.withFile
-      ? { assetCount: 4, edgeCount: 1, builtAtMs: Date.parse('2026-12-29T01:00:00.000Z'), sizeBytes: 4096, schemaVersion: 1 }
+      ? { assetCount: 4, edgeCount: 1, builtAtMs: Date.parse('2026-12-29T01:00:00.000Z'), sizeBytes: 4096, schemaVersion: ASSET_INDEX_SCHEMA_VERSION }
       : null,
   }
   const pending: Harness['pending'] = []
@@ -94,7 +94,7 @@ describe('assetIndexManager 状态机', () => {
     expect(manager.getStatus()).toMatchObject({ state: 'building', processed: 3, total: 5 })
 
     h.pending[0].resolve(buildResult())
-    h.fileState.value = { assetCount: 5, edgeCount: 2, builtAtMs: Date.parse('2026-12-29T02:00:00.000Z'), sizeBytes: 2048, schemaVersion: 1 }
+    h.fileState.value = { assetCount: 5, edgeCount: 2, builtAtMs: Date.parse('2026-12-29T02:00:00.000Z'), sizeBytes: 2048, schemaVersion: ASSET_INDEX_SCHEMA_VERSION }
     await flush()
 
     expect(manager.getStatus()).toMatchObject({
@@ -155,6 +155,18 @@ describe('assetIndexManager 状态机', () => {
 
     const status = manager.getStatus()
     expect(status.state).toBe('building')
+    expect(h.pending).toHaveLength(1)
+  })
+
+  it('schema 版本不符：按整库重建处理，而不是 failed/corrupt', () => {
+    const h = makeHarness({ withFile: true })
+    h.settings.assetIndex = { enabled: true }
+    h.fileState.value = { ...h.fileState.value!, schemaVersion: ASSET_INDEX_SCHEMA_VERSION - 1 }
+    const manager = createAssetIndexManager(h.deps)
+
+    const status = manager.getStatus()
+    expect(status.state).toBe('building')
+    expect(status.errorCode).toBeNull()
     expect(h.pending).toHaveLength(1)
   })
 

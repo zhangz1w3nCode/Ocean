@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
+import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { SkillFile, CreateSkillInput, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import type { SkillDraftInput } from '../utils/skillDraft'
@@ -15,6 +16,8 @@ interface SkillState {
   isLoaded: boolean
   /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
   loadedAt: number
+  /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
+  dataSource: AssetDataSource
   setSkillFiles: (skills: SkillFile[]) => void
   deleteSkillFile: (id: string) => Promise<boolean>
   loadSkillFiles: (options?: LoadOptions) => Promise<void>
@@ -31,6 +34,7 @@ export const useSkillStore = create<SkillState>((set, get) => ({
   skillFiles: [],
   isLoaded: false,
   loadedAt: 0,
+  dataSource: 'loader',
 
   setSkillFiles: (skillFiles) => {
     set({ skillFiles })
@@ -47,21 +51,15 @@ export const useSkillStore = create<SkillState>((set, get) => ({
   },
 
   loadSkillFiles: (options) => loadSkillFilesSingleFlight(async ({ isCurrent }) => {
-    // 从本地加载
-    const loadedSkills = await loadSkillFilesFromLocal()
+    // 开关开且索引可用时走索引；否则回落既有逐文件 loader
+    const loaded = await loadAssetsWithIndex<SkillFile>('skills', loadSkillFilesFromLocal)
     if (!isCurrent()) return
-
-    if (loadedSkills && loadedSkills.length > 0) {
-      set({ skillFiles: loadedSkills, isLoaded: true, loadedAt: Date.now() })
-    } else {
-      // 没有本地数据，使用空数组
-      set({ skillFiles: [], isLoaded: true, loadedAt: Date.now() })
-    }
+    set({ skillFiles: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
   }, options),
 
   invalidate: () => {
     loadSkillFilesSingleFlight.invalidate()
-    set({ skillFiles: [], isLoaded: false, loadedAt: 0 })
+    set({ skillFiles: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
   },
 
   createSkill: async (input) => {

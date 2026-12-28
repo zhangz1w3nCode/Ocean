@@ -13,10 +13,11 @@ import { useReviewStore } from '../stores/reviewStore'
 import { useState, useEffect } from 'react'
 import type { Workflow } from '../types'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
+import { useAssetSearch } from '../hooks/useAssetSearch'
 
 export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { t } = useTranslation('workflows')
-  const { workflows, addWorkflow, deleteWorkflow, isLoaded, loadWorkflows } = useWorkflowStore()
+  const { workflows, addWorkflow, deleteWorkflow, isLoaded, dataSource, loadWorkflows } = useWorkflowStore()
   const { startEditing } = useAppStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -61,12 +62,16 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     try { localStorage.setItem(LEGACY_NOTICE_KEY, '1') } catch {}
   }
 
-  // 过滤工作流
-  const filteredWorkflows = workflows.filter(
-    (wf) =>
+  // 过滤工作流：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
+  const { results: filteredWorkflows } = useAssetSearch<Workflow>({
+    kind: 'workflows',
+    items: workflows,
+    query: searchQuery,
+    dataSource,
+    localFilter: (wf) =>
       wf.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      wf.description?.toLowerCase().includes(searchQuery.toLowerCase())
-  )
+      !!wf.description?.toLowerCase().includes(searchQuery.toLowerCase()),
+  })
 
   // 新建工作流：不写盘、不入队，直接进入画布的编辑会话（编辑器是唯一写入口）
   const handleCreateWorkflow = (name: string, description: string) => {
@@ -146,6 +151,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
             <input
               type="text"
               placeholder=""
+              data-testid="asset-search" data-asset-page="workflows"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 pr-4 py-2 w-56 text-sm bg-white border border-gray-200 rounded-lg
@@ -176,7 +182,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
         )}
         {filteredWorkflows.length > 0 ? (
           <div className="max-w-6xl mx-auto">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-testid="asset-list" data-asset-page="workflows">
               {filteredWorkflows.map((workflow) => (
                 <WorkflowCard
                   key={workflow.id}

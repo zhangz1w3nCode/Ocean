@@ -3,8 +3,9 @@ import * as path from 'node:path'
 import * as crypto from 'node:crypto'
 import { createRequire } from 'node:module'
 import { parse as parseYaml } from 'yaml'
-import { scanAssets } from './asset-scan'
+import { scanAssets, walkAssetFiles } from './asset-scan'
 import { buildReferenceGraph } from './reference-graph'
+import { buildIndexedAssetView } from './asset-index-parse'
 
 /**
  * 资产索引（设置 → 索引）的 core 实现。
@@ -13,14 +14,16 @@ import { buildReferenceGraph } from './reference-graph'
  * 索引是缓存而不是源数据：不进 .ocean、不进 Git；关闭开关不删文件、不构建。
  *
  * 表结构（三张业务表 + 一条 PRAGMA 版本号，不额外建 meta 表）：
- * - assets：kind/path/name/summary/mtime/size/hash 的元数据投影；
+ * - assets：kind/path/name/summary/body/meta/search_text/mtime/size/hash 的投影；
+ *   v2 起 body 存 frontmatter 之后的正文（卡片/详情直接用），meta 存解析后的
+ *   frontmatter 与 kind 专属数据（workflow flow.json / skill 资源列表）；
  * - asset_fts：trigram + contentless-delete 全文索引，正文不重复落盘；
  * - asset_edges：引用图边，from/to 用 <kind>/<name> 稳定标识。
  *
  * 构建：临时库写满后 rename 覆盖正式库；失败只删临时库，旧库原样保留。
  */
 
-export const ASSET_INDEX_SCHEMA_VERSION = 1
+export const ASSET_INDEX_SCHEMA_VERSION = 2
 export const ASSET_INDEX_SETTING_KEY = 'assetIndex'
 export const ASSET_INDEX_PROGRESS_INTERVAL = 200
 
@@ -138,7 +141,11 @@ CREATE TABLE assets (
   path TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  meta TEXT NOT NULL DEFAULT '{}',
+  search_text TEXT NOT NULL DEFAULT '',
   mtime_ms INTEGER NOT NULL DEFAULT 0,
+  mtime_iso TEXT NOT NULL DEFAULT '',
   size_bytes INTEGER NOT NULL DEFAULT 0,
   content_hash TEXT NOT NULL
 );
@@ -206,13 +213,44 @@ function sha256(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex')
 }
 
-function statOf(root: string, relPath: string): { mtimeMs: number; sizeBytes: number } {
+function statOf(root: string, relPath: string): { mtimeMs: number; mtimeIso: string; sizeBytes: number } {
   try {
     const stat = fs.statSync(path.join(root, '.ocean', relPath))
-    return { mtimeMs: Math.round(stat.mtimeMs), sizeBytes: stat.size }
+    return {
+      mtimeMs: Math.round(stat.mtimeMs),
+      // 与 loader 的 stats.mtime.toISOString() 完全一致（不能被 mtime_ms 的四舍五入污染）
+      mtimeIso: stat.mtime.toISOString(),
+      sizeBytes: stat.size,
+    }
   } catch {
-    return { mtimeMs: 0, sizeBytes: 0 }
+    return { mtimeMs: 0, mtimeIso: new Date(0).toISOString(), sizeBytes: 0 }
   }
+}
+
+/**
+ * 技能资源列表：一次 walk 已覆盖全部技能目录文件，构建时按路径归类，
+ * 查询侧不再读目录。与 listSkillResourceFiles 的 files 字段同口径（文件名排序）。
+ */
+function collectSkillResourceMap(root: string): Map<string, Record<string, string[]>> {
+  const map = new Map<string, Record<string, string[]>>()
+  const files = walkAssetFiles(root)
+  const types = ['scripts', 'references', 'examples'] as const
+  for (const file of files) {
+    const match = /^skills\/([^/]+)\/(scripts|references|examples)\/([^/]+)$/.exec(file.relPath)
+    if (!match) continue
+    const [, skillName, resourceType, fileName] = match
+    if (file.symlink) continue
+    let entry = map.get(skillName)
+    if (!entry) {
+      entry = { scripts: [], references: [], examples: [] }
+      map.set(skillName, entry)
+    }
+    entry[resourceType].push(fileName)
+  }
+  for (const entry of map.values()) {
+    for (const type of types) entry[type].sort()
+  }
+  return map
 }
 
 /**
@@ -237,11 +275,13 @@ export function buildAssetIndex(options: AssetIndexBuildOptions): AssetIndexBuil
     db.exec(SCHEMA_SQL)
 
     const insertAsset = db.prepare(
-      'INSERT INTO assets (kind, path, name, summary, mtime_ms, size_bytes, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO assets (kind, path, name, summary, body, meta, search_text, mtime_ms, mtime_iso, size_bytes, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     const insertFts = db.prepare(
       'INSERT INTO asset_fts (rowid, name, summary, body, kind) VALUES (?, ?, ?, ?, ?)',
     )
+
+    const skillResources = collectSkillResourceMap(options.root)
 
     options.onProgress?.({ processed: 0, total })
     db.exec('BEGIN')
@@ -249,17 +289,27 @@ export function buildAssetIndex(options: AssetIndexBuildOptions): AssetIndexBuil
     for (const asset of scan.assets) {
       const stat = statOf(options.root, asset.path)
       const summary = extractAssetSummary(asset.content)
-      const body = asset.flowJson ? `${asset.content}\n${asset.flowJson}` : asset.content
+      const view = buildIndexedAssetView(asset, {
+        skillResources: asset.kind === 'skills' ? skillResources.get(asset.name) : undefined,
+      })
+      const meta = JSON.stringify({
+        metadata: view.metadata,
+        ...(view.extra ?? {}),
+      })
       const info = insertAsset.run(
         asset.kind,
         asset.path,
         asset.name,
         summary,
+        view.body,
+        meta,
+        view.searchText,
         stat.mtimeMs,
+        stat.mtimeIso,
         stat.sizeBytes,
-        sha256(body),
+        sha256(asset.flowJson ? `${asset.content}\n${asset.flowJson}` : asset.content),
       )
-      insertFts.run(info.lastInsertRowid, asset.name, summary, body, asset.kind)
+      insertFts.run(info.lastInsertRowid, asset.name, view.searchText, view.ftsBody, asset.kind)
       processed += 1
       if (processed % interval === 0) {
         options.onProgress?.({ processed, total })

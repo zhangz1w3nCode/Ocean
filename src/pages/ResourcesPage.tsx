@@ -10,10 +10,11 @@ import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
+import { useAssetSearch } from '../hooks/useAssetSearch'
 
 export const ResourcesPage: FC = () => {
   const { t } = useTranslation('resources')
-  const { resourceFiles, isLoaded, addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles } =
+  const { resourceFiles, isLoaded, dataSource, addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles } =
     useResourceStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -136,13 +137,16 @@ export const ResourcesPage: FC = () => {
     setDeletingResourceId(null)
   }
 
-  // 过滤资源文件
-  const filteredResources = resourceFiles.filter((resource) => {
-    const matchesSearch =
+  // 过滤资源文件：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
+  const { results: filteredResources } = useAssetSearch<ResourceFile>({
+    kind: 'resources',
+    items: resourceFiles,
+    query: searchQuery,
+    dataSource,
+    localFilter: (resource) =>
       resource.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      resource.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      resource.content?.toLowerCase().includes(searchQuery.toLowerCase())
-    return matchesSearch
+      !!resource.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      !!resource.content?.toLowerCase().includes(searchQuery.toLowerCase()),
   })
 
   return (
@@ -161,6 +165,7 @@ export const ResourcesPage: FC = () => {
               <input
                 type="text"
                 placeholder=""
+                data-testid="asset-search" data-asset-page="resources"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 pr-4 py-2 w-48 text-sm bg-white border border-gray-200 rounded-lg
@@ -188,7 +193,7 @@ export const ResourcesPage: FC = () => {
         <div className="flex-1 p-6 overflow-y-auto">
           {filteredResources.length > 0 ? (
             <div className="max-w-6xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="resources">
                 {filteredResources.map((resource) => (
                   <ResourceCard
                     key={resource.id}
