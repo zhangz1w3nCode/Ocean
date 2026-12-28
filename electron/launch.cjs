@@ -1398,6 +1398,57 @@ ipcMain.handle('save-knowledge-graph-config', (_, config) => {
   }
 })
 
+// 加载资产图谱配置
+ipcMain.handle('load-asset-graph-config', () => {
+  try {
+    if (!currentProjectPath) {
+      return {
+        success: false,
+        error: '未设置项目路径',
+        config: null
+      }
+    }
+
+    const configPath = path.join(currentProjectPath, '.ocean', 'asset-graph-config.json')
+
+    if (!fs.existsSync(configPath)) {
+      // 返回 null 表示使用默认配置
+      return { success: true, config: null }
+    }
+
+    const content = fs.readFileSync(configPath, 'utf-8')
+    const config = JSON.parse(content)
+
+    return { success: true, config }
+  } catch (error) {
+    console.error('加载资产图谱配置失败:', error)
+    return { success: false, error: String(error), config: null }
+  }
+})
+
+// 保存资产图谱配置
+ipcMain.handle('save-asset-graph-config', (_, config) => {
+  try {
+    if (!currentProjectPath) {
+      return { success: false, error: '未设置项目路径' }
+    }
+
+    // 确保 .ocean 目录存在
+    const oceanDir = path.join(currentProjectPath, '.ocean')
+    if (!fs.existsSync(oceanDir)) {
+      fs.mkdirSync(oceanDir, { recursive: true })
+    }
+
+    const configPath = path.join(oceanDir, 'asset-graph-config.json')
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8')
+
+    return { success: true }
+  } catch (error) {
+    console.error('保存资产图谱配置失败:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
 const ASSET_ROOT_VALUES = new Set(['claude', 'pi', 'codex'])
 const normalizeAssetRoot = (value) => (ASSET_ROOT_VALUES.has(value) ? value : 'claude')
 

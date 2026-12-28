@@ -4,7 +4,7 @@ import { Network, Settings } from 'lucide-react'
 import { useAppStore, type AssetsSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: AssetsSubPage; label: string; icon: typeof Network }[] = [
-  { id: 'reference-graph', label: '引用图', icon: Network },
+  { id: 'reference-graph', label: '资产图谱', icon: Network },
   { id: 'settings', label: '设置', icon: Settings },
 ]
 
