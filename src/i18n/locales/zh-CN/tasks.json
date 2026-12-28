@@ -108,6 +108,7 @@
     "keepEditing": "继续编辑"
   },
   "context": {
+    "initialName": "初始上下文",
     "close": "关闭",
     "edit": "编辑",
     "empty": "上下文内容为空"

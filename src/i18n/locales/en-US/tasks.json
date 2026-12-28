@@ -108,6 +108,7 @@
     "keepEditing": "Keep editing"
   },
   "context": {
+    "initialName": "Initial context",
     "close": "Close",
     "edit": "Edit",
     "empty": "Context is empty"

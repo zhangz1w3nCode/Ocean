@@ -85,3 +85,38 @@ describe('任务时间线事件说明（结构化存储 + 旧数据兼容）', (
     expect(formatTaskTraceMessage(evt({ type: 'custom-event', message: '自定义事件' }), t)).toBe('自定义事件')
   })
 })
+
+// A4 回归：初始上下文在存储层固定为中文哨兵 '初始上下文'（文件名 + trace 字段），
+// 展示层必须按当前语言渲染；旧数据（只有中文 message）也不能在 en 下出中文。
+describe('初始上下文哨兵按当前语言渲染（A4）', () => {
+  it('en：新建与旧事件里的 初始上下文 都渲染为 Initial context', async () => {
+    await initI18n('en-US')
+    const t = fixedT('en-US')
+    expect(formatTaskTraceMessage(evt({ type: 'context-created', folder: 'research', name: '初始上下文' }), t))
+      .toBe('Context added: research/Initial context')
+    expect(formatTaskTraceMessage(evt({ type: 'context-updated', folder: 'research', name: '初始上下文' }), t))
+      .toBe('Context updated: research/Initial context')
+    expect(formatTaskTraceMessage(evt({ type: 'context-created', message: '新增上下文：research/初始上下文' }), t))
+      .toBe('Context added: research/Initial context')
+    expect(formatTaskTraceMessage(evt({ type: 'context-updated', message: '更新上下文：初始上下文' }), t))
+      .toBe('Context updated: Initial context')
+    for (const text of [
+      formatTaskTraceMessage(evt({ type: 'context-created', folder: 'research', name: '初始上下文' }), t),
+      formatTaskTraceMessage(evt({ type: 'context-created', message: '新增上下文：research/初始上下文' }), t),
+    ]) expect(text).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('zh：初始上下文 保持中文原文', async () => {
+    await initI18n('zh-CN')
+    const t = fixedT('zh-CN')
+    expect(formatTaskTraceMessage(evt({ type: 'context-created', folder: 'research', name: '初始上下文' }), t))
+      .toBe('新增上下文：research/初始上下文')
+  })
+
+  it('用户自建的主题名不被改写', async () => {
+    await initI18n('en-US')
+    const t = fixedT('en-US')
+    expect(formatTaskTraceMessage(evt({ type: 'context-created', folder: 'research', name: '背景资料' }), t))
+      .toBe('Context added: research/背景资料')
+  })
+})

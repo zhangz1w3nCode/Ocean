@@ -13,6 +13,7 @@ import { SKILL_RESOURCE_TYPES, buildSkillAssetFiles, type SkillDraftInput } from
 import { normalizeReviewSyncPlan, normalizeReviewSyncResult, emptyReviewSyncPlan, emptyReviewSyncResult } from './reviewSync'
 import type { CliCheckResult } from './cliStatus'
 import i18n from '../i18n'
+import { applyAppConfigMemoryPatch, captureLanguageEpoch, isLanguageEpochCurrent } from './languageIntent'
 
 // 内置模板（Prompt 模板 / 生成内容）跟随当前界面语言；界面语言本身跟随当前项目。
 const builtinTemplateLanguage = (): AppLanguage => normalizeLanguage(i18n.resolvedLanguage ?? i18n.language)
@@ -2729,19 +2730,42 @@ export const resolveStartupLanguage = async (config: AppConfig): Promise<AppLang
   return normalizeLanguage(config.lastLanguage)
 }
 
+// lastLanguage 的读-合并-写串行队列：并发/快速切换时按发起顺序落盘，配合语言代号让后发意图优先。
+let lastLanguageWriteChain: Promise<void> = Promise.resolve()
+
 /**
  * 记住最近一次生效的界面语言（仅用于无项目冷启动）。
- * 读-合并-写，避免用内存里的旧快照覆盖其它 AppConfig 字段；与当前值相同则不写盘。
+ * - 串行读-合并-写，避免并发写互相覆盖；
+ * - 仅语言实际变化时写盘；
+ * - 发起时捕获语言代号，写盘前若语言又变了则放弃旧值（切项目/快速切换竞态，防止旧值覆盖新值）；
+ * - 写盘成功后同步 project store 的内存 appConfig，避免后续侧边栏/导航用旧快照覆盖 lastLanguage。
  */
-export const rememberLastLanguage = async (language: AppLanguage): Promise<void> => {
+export const rememberLastLanguage = (language: AppLanguage): Promise<void> => {
   const normalized = normalizeLanguage(language)
-  try {
-    const config = await loadAppConfig()
-    if (config.lastLanguage === normalized) return
-    await saveAppConfig({ ...config, lastLanguage: normalized })
-  } catch (error) {
-    console.error('记录上次界面语言失败:', error)
+  const epoch = captureLanguageEpoch()
+  const run = async () => {
+    // 排队期间已发生更新的语言变化：本次写入过期，交给最新一次写入。
+    if (!isLanguageEpochCurrent(epoch)) return
+    try {
+      const config = await loadAppConfig()
+      if (config.lastLanguage === normalized) {
+        // 磁盘已是目标值：不重复写盘，但仍要把内存快照补齐。
+        if (isLanguageEpochCurrent(epoch)) applyAppConfigMemoryPatch({ lastLanguage: normalized })
+        return
+      }
+      // 读盘期间又发生了语言变化：放弃旧值，避免覆盖新值。
+      if (!isLanguageEpochCurrent(epoch)) return
+      const saved = await saveAppConfig({ ...config, lastLanguage: normalized })
+      if (saved && isLanguageEpochCurrent(epoch)) {
+        applyAppConfigMemoryPatch({ lastLanguage: normalized })
+      }
+    } catch (error) {
+      console.error('记录上次界面语言失败:', error)
+    }
   }
+  const task = lastLanguageWriteChain.then(run, run)
+  lastLanguageWriteChain = task.catch(() => undefined)
+  return task
 }
 
 // 只提交 { language }；主进程 handler 负责 read-merge-write，保留 general.json 其它键。

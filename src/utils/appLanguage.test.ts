@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppConfig } from '../types'
 import { loadAppConfig, rememberLastLanguage, resolveStartupLanguage } from './storage'
+import { noteLanguageChanged } from './languageIntent'
 
 // 冷启动语言裁决：项目语言 > AppConfig.lastLanguage > zh-CN。
 // 关键点是把「项目没有语言记录」与「项目明确选了 zh-CN」区分开。
@@ -108,5 +109,44 @@ describe('loadAppConfig：旧配置没有 lastLanguage', () => {
     const config = await loadAppConfig()
     expect(config.lastLanguage).toBeUndefined()
     expect(config.lastProjectPath).toBeNull()
+  })
+})
+
+// P2 回归：lastLanguage 并发写必须串行且后发优先，且不能让旧写入覆盖新值。
+describe('rememberLastLanguage：并发/快速切换竞态', () => {
+  it('快速切换 en → zh：只落盘最后一次（旧写入被下一次语言变化作废）', async () => {
+    const first = rememberLastLanguage('en-US')
+    // 模拟第二次 changeAppLanguage（LanguageSettingRow）推进语言代号。
+    noteLanguageChanged()
+    const second = rememberLastLanguage('zh-CN')
+    await Promise.all([first, second])
+
+    expect(savedConfigs.map((config) => config.lastLanguage)).toEqual(['zh-CN'])
+  })
+
+  it('读盘期间切到更新的语言：旧语言放弃写入，不覆盖新值', async () => {
+    let resolveLoad: ((value: unknown) => void) | null = null
+    const slowLoad = new Promise((resolve) => { resolveLoad = resolve })
+    ;(window as unknown as { electronAPI: { loadAppConfig: unknown } }).electronAPI.loadAppConfig =
+      vi.fn(() => slowLoad)
+
+    const writing = rememberLastLanguage('en-US')
+    // 让写盘任务进入 loadAppConfig 的 await。
+    await Promise.resolve()
+    // 模拟切项目：changeAppLanguage 推进代号。
+    noteLanguageChanged()
+    resolveLoad!({ success: true, config: baseConfig() })
+    await writing
+
+    expect(savedConfigs).toHaveLength(0)
+  })
+
+  it('排队期间没有新的语言变化时，按发起顺序串行落盘', async () => {
+    const first = rememberLastLanguage('en-US')
+    const second = rememberLastLanguage('zh-CN')
+    await Promise.all([first, second])
+
+    // 第二次读到第一次写过的 en，再写 zh：最终值正确，且没有互相覆盖成旧值。
+    expect(savedConfigs.map((config) => config.lastLanguage)).toEqual(['en-US', 'zh-CN'])
   })
 })

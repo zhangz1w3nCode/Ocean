@@ -80,10 +80,15 @@ function collectLiterals(rel, src) {
   const found = []
   let i = 0
   let line = 1
+  // 上一个「非空白、非注释」源码字符的下标。判断 `/` 是否为表达式位置时只看它，
+  // 避免被紧邻的行注释正文（如 `// 以 YAML 指示符开头`）干扰。
+  let lastSignificant = -1
   while (i < src.length) {
     const c = src[i]
     if (c === '\n') { line++; i++; continue }
+    // 行注释：整段跳过，但不推进 lastSignificant（注释不是表达式的一部分）。
     if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue }
+    // 块注释：同上。
     if (c === '/' && src[i + 1] === '*') {
       i += 2
       while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) { if (src[i] === '\n') line++; i++ }
@@ -92,7 +97,7 @@ function collectLiterals(rel, src) {
     }
     // 正则字面量：必须整段跳过。否则 `/[#*`>]/g` 这类含反引号的正则会被误当成模板字符串起点，
     // 把文件剩余部分吞掉（electron/core/codebases.ts 的全部中文错误文案曾因此漏抽）。
-    if (c === '/' && isRegexStart(src, i)) {
+    if (c === '/' && isRegexStart(src, lastSignificant)) {
       let j = i + 1
       let inClass = false
       while (j < src.length) {
@@ -106,9 +111,11 @@ function collectLiterals(rel, src) {
       }
       while (j < src.length && /[a-z]/i.test(src[j])) j++
       i = j
+      lastSignificant = i - 1
       continue
     }
-    if (c !== "'" && c !== '"' && c !== '`') { i++; continue }
+    if (/\s/.test(c)) { i++; continue }
+    if (c !== "'" && c !== '"' && c !== '`') { lastSignificant = i; i++; continue }
     const quote = c
     const start = i
     const startLine = line
@@ -139,20 +146,22 @@ function collectLiterals(rel, src) {
     }
     if (CJK.test(raw)) found.push({ rel, line: startLine, start, end: j, raw })
     i = j
+    lastSignificant = i - 1
   }
   return found
 }
 
-// 判断 `/` 是正则字面量的起点：看前一个非空白字符，只有表达式位置才可能是正则。
-function isRegexStart(src, idx) {
-  let k = idx - 1
-  while (k >= 0 && /\s/.test(src[k])) k--
-  if (k < 0) return true
-  const prev = src[k]
+// 判断 `/` 是正则字面量的起点：看「上一个非空白、非注释字符」，只有表达式位置才可能是正则。
+// lastSignificant 由扫描器维护，不会落入注释正文，因此 `= // 注释\n /regex/` 也能识别。
+function isRegexStart(src, lastSignificant) {
+  if (lastSignificant == null || lastSignificant < 0) return true
+  const prev = src[lastSignificant]
+  // `=>` 箭头函数体可以直接是正则；TS 泛型/位运算的 `>` 后则可能是除号，必须区分。
+  if (prev === '>') return lastSignificant > 0 && src[lastSignificant - 1] === '='
   if ('(,=:[!&|?{};+-*%~^'.includes(prev)) return true
   // `return /.../`、`typeof /.../` 这类关键字后的正则
   let word = ''
-  let w = k
+  let w = lastSignificant
   while (w >= 0 && /[A-Za-z]/.test(src[w])) { word = src[w] + word; w-- }
   return ['return', 'typeof', 'case', 'in', 'of', 'delete', 'void'].includes(word)
 }

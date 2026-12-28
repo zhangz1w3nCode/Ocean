@@ -101,3 +101,41 @@ describe('WORKFLOW.md 生成器：双端一致 + 双语', () => {
     }
   })
 })
+
+// 回归：决策节点的兜底分支在数据里固定用中文哨兵 '其他'（GUI/CLI 共同约定），
+// 生成 WORKFLOW.md 时必须按语言渲染成「其他 / Other」，不能让 en 文档残留中文。
+describe('WORKFLOW.md 兜底分支：内部哨兵按语言渲染', () => {
+  const fallbackNodes: any[] = [
+    { id: 's', type: 'start', data: { label: 'Start' } },
+    { id: 'd', type: 'decision', data: { label: 'Quality gate', condition: 'All tests pass', branches: [
+      { id: 'b1', name: 'Pass' },
+      { id: 'bo', name: '其他' },
+    ] } },
+    { id: 'e', type: 'end', data: { label: 'End' } },
+  ]
+  const fallbackEdges: any[] = [
+    { id: 'e1', source: 's', target: 'd' },
+    { id: 'e2', source: 'd', target: 'e', branchId: 'b1' },
+    { id: 'e3', source: 'd', target: 'e', branchId: 'bo' },
+  ]
+  const fallbackWorkflow = { id: 'wf-fallback', name: 'branch-demo', description: 'Branch demo' }
+
+  it('en-US 输出 Other，不残留中文哨兵', () => {
+    const md = generateWorkflowMd(structuredClone(fallbackWorkflow), fallbackNodes, fallbackEdges, 'en-US')
+    expect(md).toContain('-->|Other|')
+    expect(md).not.toContain('其他')
+    expect(md).not.toMatch(CJK)
+  })
+
+  it('zh-CN 仍输出 其他（保持改造前行为）', () => {
+    const md = generateWorkflowMd(structuredClone(fallbackWorkflow), fallbackNodes, fallbackEdges, 'zh-CN')
+    expect(md).toContain('-->|其他|')
+  })
+
+  it('渲染层入口与主进程/CLI 入口逐字节一致', () => {
+    for (const language of ['zh-CN', 'en-US'] as const) {
+      expect(generateWorkflowMdContent(structuredClone(fallbackWorkflow), fallbackNodes, fallbackEdges, language))
+        .toBe(generateWorkflowMd(structuredClone(fallbackWorkflow), fallbackNodes, fallbackEdges, language))
+    }
+  })
+})

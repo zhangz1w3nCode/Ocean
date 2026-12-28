@@ -13,6 +13,7 @@ import type { TaskSummary, TaskContextFile } from '../types'
 import { formatRelativeTime } from '../utils/format'
 import { buildContentSavePayload } from '../utils/taskPayload'
 import { TASK_STATUS_VALUES, taskStatusLabel } from '../utils/taskStatus'
+import { taskContextDisplayName, taskContextDisplayPath } from '../utils/taskContextName'
 import { TaskFormModal, TaskContextModal, TaskContextFormModal, TaskContentModal, TaskTimelineModal, TaskTimelineVisual } from '../components/tasks'
 
 // 任务状态配色（列表/详情/标签页统一）
@@ -410,7 +411,7 @@ const TaskDetail: FC<{ onEditClick: () => void }> = ({ onEditClick }) => {
                         onClick={() => setViewingContext(ctx)}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-sm font-medium text-macos-text truncate" title={`${ctx.folder}/${ctx.name}`}>{ctx.name}</span>
+                          <span className="text-sm font-medium text-macos-text truncate" title={taskContextDisplayPath(ctx.folder, ctx.name, t)}>{taskContextDisplayName(ctx.name, t)}</span>
                           <StickyNote size={14} className="text-macos-text-tertiary flex-shrink-0" strokeWidth={1.5} />
                         </div>
                         <p className="text-xs text-macos-text-tertiary truncate" title={ctx.content.split('\n')[0] || ''}>

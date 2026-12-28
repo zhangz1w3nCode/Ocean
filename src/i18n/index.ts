@@ -1,6 +1,7 @@
 import i18n, { type Resource } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import type { AppLanguage } from '../types'
+import { noteLanguageChanged } from '../utils/languageIntent'
 import zhCNCommon from './locales/zh-CN/common.json'
 import zhCNSettings from './locales/zh-CN/settings.json'
 import zhCNUi from './locales/zh-CN/ui.json'
@@ -143,6 +144,8 @@ export const initI18n = async (language: AppLanguage): Promise<void> => {
     await i18n.changeLanguage(lng)
   }
   syncDocumentLanguage(lng)
+  // 记录一次语言变化意图，使此前发起、尚未落盘的 lastLanguage 旧写入作废。
+  noteLanguageChanged()
 }
 
 /** 切换渲染层语言并同步 <html lang>；持久化由调用方负责写回当前项目 general.json。 */
@@ -150,6 +153,8 @@ export const changeAppLanguage = async (language: AppLanguage): Promise<void> =>
   const lng = normalizeLanguage(language)
   await i18n.changeLanguage(lng)
   syncDocumentLanguage(lng)
+  // 切语言/切项目都会经过这里：推进代号，避免旧的异步写盘覆盖新值。
+  noteLanguageChanged()
 }
 
 export default i18n

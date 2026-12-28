@@ -23,6 +23,7 @@ import '@xyflow/react/dist/style.css'
 import { formatRelativeTime } from '../../utils/format'
 import { taskStatusLabel } from '../../utils/taskStatus'
 import { formatTaskTraceMessage, taskTraceFieldLabel } from '../../utils/taskTrace'
+import { taskContextDisplayName } from '../../utils/taskContextName'
 import type { TaskTraceEvent } from '../../types'
 
 // 时间线事件类型标签与徽标配色（列表/可视化图/弹窗共用）
@@ -420,7 +421,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
                     <StickyNote size={14} className="text-macos-text-tertiary flex-shrink-0 mt-0.5" strokeWidth={1.5} />
                     <div className="min-w-0">
                       <p className="text-xs text-macos-text-tertiary mb-0.5">{t('timeline.context')}</p>
-                      <p className="text-sm text-macos-text break-words">{selectedEvent.name}</p>
+                      <p className="text-sm text-macos-text break-words">{taskContextDisplayName(selectedEvent.name, t)}</p>
                     </div>
                   </div>
                 )}

@@ -33,6 +33,7 @@ interface WorkflowMdLabels {
   decision: string
   conditionPrefix: string
   defaultBranch: string
+  otherBranch: string
   mermaidNodes: string
   mermaidConnections: string
   description: string
@@ -59,6 +60,7 @@ const WORKFLOW_MD_LABELS: Record<WorkflowMdLanguage, WorkflowMdLabels> = {
     decision: '判断',
     conditionPrefix: '判断内容: ',
     defaultBranch: '默认',
+    otherBranch: '其他',
     mermaidNodes: '节点定义',
     mermaidConnections: '流程连接',
     description: '描述',
@@ -102,6 +104,7 @@ const WORKFLOW_MD_LABELS: Record<WorkflowMdLanguage, WorkflowMdLabels> = {
     decision: 'Decision',
     conditionPrefix: 'Condition: ',
     defaultBranch: 'Default',
+    otherBranch: 'Other',
     mermaidNodes: 'node definitions',
     mermaidConnections: 'flow connections',
     description: 'Description',
@@ -238,7 +241,10 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[], la
       if (node.type === 'decision' && node.data?.branches) {
         const branchMap = new Map<string, string>()
         node.data.branches.forEach((branch: any) => {
-          branchMap.set(branch.id, branch.name || L.defaultBranch)
+          // 兜底分支在数据里固定用中文哨兵 '其他'（与 GUI/CLI 的 branch.name 一致）；
+          // 生成文档时按当前语言渲染，内部值不变，避免靠显示名做身份判断。
+          const name = typeof branch.name === 'string' ? branch.name : ''
+          branchMap.set(branch.id, name === '其他' ? L.otherBranch : (name || L.defaultBranch))
         })
         decisionBranches.set(node.id, branchMap)
       }

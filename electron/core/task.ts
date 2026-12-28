@@ -394,6 +394,8 @@ export async function createTask(root: string, payload: TaskWritePayload): Promi
 
     // 创建时填写的任务上下文 → 初始上下文文件（文件夹已在上方与绑定一并校验）
     if (contextContent && contextFolder) {
+      // 内部哨兵名固定为中文「初始上下文」（落盘文件名 + trace 字段）；渲染层按当前界面语言
+      // 显示（src/utils/taskContextName.ts），因此旧数据在 en 下同样不会显示中文。
       const contextName = '初始上下文'
       fs.mkdirSync(path.join(taskContextDir(root, name), contextFolder), { recursive: true })
       fs.writeFileSync(path.join(taskContextDir(root, name), contextFolder, `${contextName}.md`), contextContent + '\n', 'utf-8')

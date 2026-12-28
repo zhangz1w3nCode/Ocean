@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { TaskTraceEvent } from '../types'
 import { taskStatusLabel } from './taskStatus'
+import { localizeTaskContextPath, taskContextDisplayName, taskContextDisplayPath } from './taskContextName'
 
 // 时间线文案都在 tasks 命名空间；与 useTranslation('tasks') 返回的 t 精确兼容。
 type Translate = TFunction<'tasks'>
@@ -51,9 +52,10 @@ export const taskTraceFieldLabel = (t: Translate, field: unknown): string => {
   return i18nKey ? t(i18nKey) : key
 }
 
-const contextPath = (evt: TaskTraceEvent): string => {
-  if (evt.folder && evt.name) return `${evt.folder}/${evt.name}`
-  return evt.name || evt.folder || ''
+const contextPath = (evt: TaskTraceEvent, t: Translate): string => {
+  if (evt.folder && evt.name) return taskContextDisplayPath(evt.folder, evt.name, t)
+  if (evt.name) return taskContextDisplayName(evt.name, t)
+  return evt.folder || ''
 }
 
 const joinFields = (t: Translate, fields: string[]): string =>
@@ -82,7 +84,7 @@ export const formatTaskTraceMessage = (evt: TaskTraceEvent, t: Translate): strin
       break
     case 'context-created':
     case 'context-updated': {
-      const path = contextPath(evt)
+      const path = contextPath(evt, t)
       if (path) {
         return t(evt.type === 'context-created' ? 'timeline.message.contextCreated' : 'timeline.message.contextUpdated', { path })
       }
@@ -108,7 +110,9 @@ export const formatTaskTraceMessage = (evt: TaskTraceEvent, t: Translate): strin
   }
   const context = LEGACY_CONTEXT.exec(legacy)
   if (context) {
-    return t(context[1] === '新增' ? 'timeline.message.contextCreated' : 'timeline.message.contextUpdated', { path: context[2] })
+    return t(context[1] === '新增' ? 'timeline.message.contextCreated' : 'timeline.message.contextUpdated', {
+      path: localizeTaskContextPath(context[2].trim(), t),
+    })
   }
   return legacy || evt.type
 }

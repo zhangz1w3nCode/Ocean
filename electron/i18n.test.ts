@@ -9,7 +9,7 @@ const requireCjs = createRequire(import.meta.url)
 type Dict = Record<string, unknown>
 type ResolveOpts = {
   explicitLang?: unknown
-  appConfig?: { lastProjectPath?: string } | null
+  appConfig?: { lastProjectPath?: string; lastLanguage?: unknown } | null
   readGeneralSettings?: (projectPath: string) => Dict
 }
 
@@ -26,6 +26,10 @@ const i18n = requireCjs('./i18n.cjs') as {
 const generalSettings = requireCjs('./server/generalSettings.cjs') as {
   getGeneralSettingsPath: (projectPath: string) => string
   readGeneralSettings: (projectPath: string) => Dict
+}
+
+const dialogOptions = requireCjs('./dialogOptions.cjs') as {
+  buildOpenFolderDialogOptions: (lang: string) => Record<string, unknown>
 }
 
 const flattenLeafPaths = (node: unknown, prefix = ''): string[] => {
@@ -142,6 +146,33 @@ describe('resolveLanguage', () => {
       appConfig: { lastProjectPath: '/p' },
       readGeneralSettings: () => { throw new Error('boom') },
     })).toBe('zh-CN')
+  })
+
+  it('无项目时回落 appConfig.lastLanguage（与渲染层冷启动一致）', () => {
+    expect(i18n.resolveLanguage({ appConfig: { lastLanguage: 'en-US' } })).toBe('en-US')
+    expect(i18n.resolveLanguage({ appConfig: { lastLanguage: 'fr' } })).toBe('zh-CN')
+  })
+
+  it('项目没有 language 记录时用 appConfig.lastLanguage', () => {
+    expect(i18n.resolveLanguage({
+      appConfig: { lastProjectPath: '/p', lastLanguage: 'en-US' },
+      readGeneralSettings: () => ({}),
+    })).toBe('en-US')
+  })
+
+  it('项目 language 优先于 appConfig.lastLanguage', () => {
+    expect(i18n.resolveLanguage({
+      appConfig: { lastProjectPath: '/p', lastLanguage: 'zh-CN' },
+      readGeneralSettings: () => ({ language: 'en-US' }),
+    })).toBe('en-US')
+  })
+
+  it('无项目冷启动：lastLanguage=en-US 时原生对话框参数为英文', () => {
+    const lang = i18n.resolveLanguage({ appConfig: { lastLanguage: 'en-US' } })
+    expect(dialogOptions.buildOpenFolderDialogOptions(lang)).toMatchObject({
+      title: 'Select Project Folder',
+      buttonLabel: 'Select',
+    })
   })
 
   it('真实 general.json 损坏时回落 zh-CN，合法语言时读取成功', () => {
