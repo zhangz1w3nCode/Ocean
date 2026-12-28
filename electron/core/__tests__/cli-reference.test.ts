@@ -354,6 +354,19 @@ describe.skipIf(!CLI_EXISTS)('ocean reference init（子进程）', () => {
     expect(report2.counts).toMatchObject({ queued: 0, pendingExists: 2 })
     expect(JSON.parse(run(root, ['review', 'list', '--status', 'pending', '--json']).stdout)).toHaveLength(2)
   })
+
+  it('有 failed 时文本标题为 OK (N failed)，不谎报全部成功', () => {
+    const root = project()
+    initReviewGit(root)
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    // 正文畸形 -> 单项 failed
+    write(root, 'nodes/bad.md', '---\nname: bad\n---\n\n[[`nodes/t.md`\n')
+    const r = run(root, ['reference', 'init'])
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('Reference Init  OK (1 failed)')
+    // 不能只打印一个笼统的 OK（旧实现会这样，误导为全部成功）
+    expect(r.stdout).not.toMatch(/Reference Init {2}OK\n/)
+  })
 })
 
 describe.skipIf(!CLI_EXISTS)('ocean reference 帮助', () => {

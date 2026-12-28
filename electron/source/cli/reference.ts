@@ -510,7 +510,9 @@ function section(title: string, headers: string[], rows: string[][], empty = '�
 
 function printInitText(report: ReferenceInitReport): void {
   const { counts } = report
-  rawOut(`Reference Init  ${report.success ? 'OK' : 'FAILED'}`)
+  // 有单项 failed 时不再笼统报 OK：标题如实写出失败条数，避免被误读成「全部成功」。
+  const status = report.success ? (counts.failed > 0 ? `OK (${counts.failed} failed)` : 'OK') : 'FAILED'
+  rawOut(`Reference Init  ${status}`)
   rawOut(
     `资产总数: ${report.total}  up-to-date: ${counts.upToDate}  queued: ${counts.queued}` +
       `  pending-exists: ${counts.pendingExists}  failed: ${counts.failed}`,
@@ -527,7 +529,11 @@ function printInitText(report: ReferenceInitReport): void {
     ['类型', '名称', '时间戳'],
     pick('queued').map((item) => [item.kind, item.name, item.timestamp ?? '-']),
   )
-  section('pending-exists（已有待审，跳过）', ['类型', '名称'], pick('pending-exists').map((item) => [item.kind, item.name]))
+  section(
+    'pending-exists（已有待审，跳过）',
+    ['类型', '名称', '提醒'],
+    pick('pending-exists').map((item) => [item.kind, item.name, item.warning ?? '-']),
+  )
   section(
     'failed（解析/读取失败）',
     ['类型', '名称', '原因'],
@@ -784,9 +790,12 @@ export function referenceHelp(): string {
   此时单独传 --depth 是用法错误（exit 2）。
 
 init（存量补齐）:
-  ocean reference init [--json] 扫描六类资产，按正文重算 reference；与线上主 md 已声明一致的跳过，
-  不一致或缺失的写入待审快照并入队（与一次正常保存等价），已有 pending 的资产跳过；仅托管项目可用，
-  未托管请先 ocean review init；连续执行幂等（第二次不新增队列条目）。
+  ocean reference init [--json] 扫描六类资产，按正文重算 reference。已托管到分支 HEAD 的资产以 HEAD
+  内容为底稿、仅 HEAD 不存在的新资产用磁盘内容；重写后的主文档（剥离 reviewStatus 等审核字段）与线上
+  完全一致才跳过，否则写入待审快照并入队（与一次正常保存只加/更新 reference 等价）。已有 pending 的
+  资产跳过且不覆盖；正文畸形、reference 字段非法、歧义/未知裸名、非法路径、名称首尾空白、主文档
+  非文本或 symlink 均按单项 failed（pending 时改为 pending-exists + 提醒）。仅托管项目可用，未托管请先
+  ocean review init；连续执行幂等（第二次不新增队列条目）。
 
 create/update 的 --reference:
   --reference <kind>:<name>[:<label>]（可重复）

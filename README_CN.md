@@ -235,7 +235,7 @@ ocean reference init --json                  # 存量资产补 reference 并入�
 
 五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；带 label 时会覆盖该目标落库的 `relation`（正文 `|旧` 变成 `relation: 新`；正文无 label 时补上 CLI 的 label）。CLI 不改写正文。`doctor` 对 error 级问题 exit 1，包括悬空目标（指向不存在的资产）；同名歧义裸名、畸形 `[[`、旧前缀与 ignored 链接按 warning 处理。
 
-`ocean reference init [--json]` 用于给存量资产一次性补齐引用。它全量扫描六类资产，按正文用与「一次正常保存」完全相同的规则重算每个资产的 `reference`，再与线上主 md 已声明的 reference 比较：一致则跳过；缺失或不一致则写入一条待审快照并入队（与一次正常保存等价，注入 `reviewStatus: pending`），之后照常走 `ocean review` 审核。已有 pending 条目的资产跳过且不覆盖，解析/读取失败只把该资产记为 `failed`，不阻断其它资产。命令仅在托管项目（`.ocean/.git`）可用，未托管时 exit 2 并提示先运行 `ocean review init`。命令幂等：连续执行第二次不会新增队列条目。
+`ocean reference init [--json]` 用于给存量资产一次性补齐引用。对已托管到审核分支 HEAD 的资产，快照以 **HEAD 内容为底稿**（仅 HEAD 尚未包含的全新资产才用工作区磁盘内容），按正文用与「一次正常保存」相同的规则重算 `reference`，再把**重写后的主文档**（剥离 `reviewStatus` 等审核字段）与线上比较：完全一致才跳过；只要不一致就写入一条待审快照并入队——包括 type+name 集合相同但 `relation`/格式漂移的情况（这正是正常保存会为 reference 变更入队的内容；`source` 对已托管资产为 `update`、新资产为 `create`）。已有 pending 条目时跳过且不覆盖；若该资产当前正文存在解析问题，会把诊断作为 `warning` 一并列出。正文畸形、`reference` 字段重复/非法、裸名歧义或未知、非法链接路径、名称首尾含空白、主文档非文本或 symlink，都按单项 `failed` 处理且不阻断其它资产（非文本/symlink 主文档仍计入 `total`）。命令仅在托管项目（`.ocean/.git`）可用，未托管时 exit 2 并提示先运行 `ocean review init`。命令幂等：连续执行第二次不会新增队列条目。
 
 ## 网页端（个人本机使用）
 

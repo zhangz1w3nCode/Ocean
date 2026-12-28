@@ -23,7 +23,8 @@ import {
 } from '../../source/cli/reference'
 
 import { referenceInit } from '../reference-init'
-import { initReviewGit } from '../review-git'
+import { approveEntry } from '../review-actions'
+import { identityArgs, initReviewGit, runGit } from '../review-git'
 import { listQueue, readEntry } from '../review-queue'
 
 const roots: string[] = []
@@ -580,4 +581,183 @@ describe('reference init（存量补 reference 入审核队列）', () => {
     ).toEqual(['nodes/n1', 'nodes/n2', 'nodes/n3'])
     expect(listQueue(root, 'pending')).toHaveLength(queueAfterFirst.length)
   })
+
+  // 提交当前 .ocean 工作区到 HEAD（模拟「已托管入库」的存量资产）。
+  const commitAll = (root: string, message: string): void => {
+    expect(runGit(root, ['add', '-A']).status).toBe(0)
+    expect(runGit(root, [...identityArgs(), 'commit', '-m', message]).status).toBe(0)
+  }
+
+  it('P1：dirty worktree 删除已跟踪文件时以 HEAD 为底稿，approve 后文件仍在', () => {
+    const root = setupManaged()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n\n目标\n')
+    // 技能正文引用 target，但缺 reference（存量需补齐）；scripts/a.sh 是已跟踪的次要文件。
+    write(root, 'skills/s/SKILL.md', '---\nname: s\n---\n\n[[`nodes/target.md`]]\n')
+    write(root, 'skills/s/scripts/a.sh', 'echo hi\n')
+    commitAll(root, 'baseline: skill with script')
+
+    // 仅从工作区删除已跟踪文件：HEAD 仍存在（dirty 未提交删除）。
+    const scriptAbs = path.join(root, '.ocean', 'skills', 's', 'scripts', 'a.sh')
+    fs.rmSync(scriptAbs)
+    expect(fs.existsSync(scriptAbs)).toBe(false)
+
+    const report = referenceInit(root)
+    const skill = report.results.find((item) => item.kind === 'skills' && item.name === 's')!
+    expect(skill.action).toBe('queued')
+    const entry = listQueue(root, 'pending').find((candidate) => candidate.kind === 'skills' && candidate.name === 's')!
+    // 快照必须来自 HEAD，包含被 dirty 删掉的 scripts/a.sh
+    expect(entry.files.map((file) => file.relPath)).toContain('scripts/a.sh')
+
+    const approved = approveEntry(root, 'skills', 's', skill.timestamp!)
+    expect(approved.success).toBe(true)
+    expect(approved.deletedFiles ?? []).not.toContain('scripts/a.sh')
+    // 关键断言：approve 之后 script 仍在（旧实现会把它误删）
+    expect(fs.existsSync(scriptAbs)).toBe(true)
+  })
+
+  it('P2-1：正文 relation 与线上声明不同（集合相同）也要入队', () => {
+    const root = setupManaged()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n\n目标\n')
+    write(
+      root,
+      'nodes/a.md',
+      '---\nname: a\nreference: [{ type: nodes, name: target, relation: old }]\n---\n\n[[`nodes/target.md`|new]]\n',
+    )
+    commitAll(root, 'baseline: relation drift')
+
+    const report = referenceInit(root)
+    const a = report.results.find((item) => item.kind === 'nodes' && item.name === 'a')!
+    // type+name 集合相同（集合语义会误判 up-to-date），relation 漂移必须入队
+    expect(a.action).toBe('queued')
+    const entry = listQueue(root, 'pending').find((candidate) => candidate.name === 'a')!
+    const primary = entry.files.find((file) => file.relPath === entry.primaryRelPath)!
+    expect(primary.content).toContain('relation: new')
+  })
+
+  it('P2-2：已有 pending 时正文畸形也把诊断写进 warning（不覆盖已有待审）', () => {
+    const root = setupManaged()
+    write(root, 'nodes/x.md', '---\nname: x\n---\n\nx\n')
+    write(root, 'nodes/p.md', '---\nname: p\n---\n\n[[`nodes/x.md`]]\n')
+    expect(referenceInit(root).counts.queued).toBe(1)
+    const ts = listQueue(root, 'pending')[0].timestamp
+    const before = readEntry(root, 'nodes', 'p', ts)!
+
+    // 首次入队后再把正文改坏；已有 pending 不得被覆盖，但诊断要出现在 warning
+    write(root, 'nodes/p.md', '---\nname: p\n---\n\n[[`nodes/up.md`\n')
+    const second = referenceInit(root)
+    const p = second.results.find((item) => item.kind === 'nodes' && item.name === 'p')!
+    expect(p.action).toBe('pending-exists')
+    expect(p.warning).toMatch(/无法解析的 WikiLink/)
+
+    const after = readEntry(root, 'nodes', 'p', ts)!
+    expect(after.files.find((file) => file.relPath === after.primaryRelPath)!.content).toBe(
+      before.files.find((file) => file.relPath === before.primaryRelPath)!.content,
+    )
+  })
+
+  it('P2-3：歧义裸名按 failed，不入队删除既有 reference 的快照', () => {
+    const root = setupManaged()
+    write(root, 'skills/same/SKILL.md', '---\nname: same\n---\n\nsame skill\n')
+    write(root, 'workflows/same/WORKFLOW.md', '---\nname: same\n---\n\nsame wf\n')
+    // 既有 reference 指向 skills/same；正文却是歧义裸名 [[same]]
+    write(
+      root,
+      'nodes/a.md',
+      '---\nname: a\nreference: [{ type: skills, name: same }]\n---\n\n[[same]]\n',
+    )
+    const report = referenceInit(root)
+    const a = report.results.find((item) => item.kind === 'nodes' && item.name === 'a')!
+    expect(a.action).toBe('failed')
+    expect(a.reason).toMatch(/歧义/)
+    expect(listQueue(root, 'pending').some((entry) => entry.kind === 'nodes' && entry.name === 'a')).toBe(false)
+  })
+
+  it('P2-3：未知裸名与非法路径同样按 failed，不静默入队', () => {
+    const root = setupManaged()
+    write(root, 'nodes/unknown.md', '---\nname: unknown\n---\n\n[[no-such-bare]]\n')
+    write(root, 'nodes/badpath.md', '---\nname: badpath\n---\n\n[[`/abs/evil.md`]]\n')
+    const report = referenceInit(root)
+    const unknown = report.results.find((item) => item.name === 'unknown')!
+    const badpath = report.results.find((item) => item.name === 'badpath')!
+    expect(unknown.action).toBe('failed')
+    expect(unknown.reason).toMatch(/未知裸名/)
+    expect(badpath.action).toBe('failed')
+    expect(badpath.reason).toMatch(/非法/)
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+
+  it('P2-4：非文本 / symlink 主文档按 failed，total 覆盖不丢失', () => {
+    const root = setupManaged()
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    // 非法 UTF-8（GBK 字节 0xB0 0xA1）：非文本主文档
+    const gbk = path.join(root, '.ocean', 'nodes', 'gbk.md')
+    fs.writeFileSync(gbk, Buffer.from([0xb0, 0xa1, 0x0a]))
+    // symlink 主文档
+    const link = path.join(root, '.ocean', 'nodes', 'link.md')
+    fs.symlinkSync(path.join(root, '.ocean', 'nodes', 't.md'), link)
+
+    const report = referenceInit(root)
+    // t 参与处理；gbk / link 单列 failed，total = 处理数 + failed 数
+    expect(report.total).toBe(3)
+    expect(report.counts.failed).toBe(2)
+    expect(report.results.find((item) => item.name === 'gbk')!.action).toBe('failed')
+    expect(report.results.find((item) => item.name === 'link')!.action).toBe('failed')
+  })
+
+  it('P2-5：首尾空白名按 failed，不二次入队、不生成重复目录', () => {
+    const root = setupManaged()
+    write(root, 'nodes/t.md', '---\nname: t\n---\n\nt\n')
+    // 文件名带尾随空格（真实磁盘名 'a '，归一化后为 'a'）
+    write(root, 'nodes/a .md', '---\nname: a\n---\n\n[[`nodes/t.md`]]\n')
+
+    const first = referenceInit(root)
+    const a1 = first.results.find((item) => item.name === 'a')!
+    expect(a1.action).toBe('failed')
+    expect(a1.reason).toMatch(/空白/)
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+
+    // 二次执行：仍是 failed，绝不 queued/pending-exists，也不会多出队列目录
+    const second = referenceInit(root)
+    expect(second.results.find((item) => item.name === 'a')!.action).toBe('failed')
+    expect(listQueue(root, 'pending')).toHaveLength(0)
+  })
+
+  it('P2-6：source 按 HEAD 是否存在推断（新资产 create，已托管 update）', () => {
+    const root = setupManaged()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n\nt\n')
+    // 已托管：声明错误、正文引用 target；提交进 HEAD
+    write(root, 'nodes/tracked.md', '---\nname: tracked\nreference: [{ type: nodes, name: wrong }]\n---\n\n[[`nodes/target.md`]]\n')
+    commitAll(root, 'baseline: tracked with bad reference')
+    // 新资产：未提交（HEAD 不存在）
+    write(root, 'nodes/fresh.md', '---\nname: fresh\n---\n\n[[`nodes/target.md`]]\n')
+
+    const report = referenceInit(root)
+    const tracked = report.results.find((item) => item.name === 'tracked')!
+    const fresh = report.results.find((item) => item.name === 'fresh')!
+    expect(tracked.action).toBe('queued')
+    expect(fresh.action).toBe('queued')
+    expect(listQueue(root, 'pending').find((entry) => entry.name === 'tracked')!.source).toBe('update')
+    expect(listQueue(root, 'pending').find((entry) => entry.name === 'fresh')!.source).toBe('create')
+  })
+
+  it('P2-6：dirty 已跟踪资产的未提交正文改动不参与（以 HEAD 为准，不因新增链接而误入队）', () => {
+    const root = setupManaged()
+    write(root, 'nodes/target.md', '---\nname: target\n---\n\nt\n')
+    write(root, 'nodes/other.md', '---\nname: other\n---\n\no\n')
+    // 已托管且线上已一致：正文引用 target，声明也是 target
+    write(root, 'nodes/a.md', '---\nname: a\nreference: [{ type: nodes, name: target }]\n---\n\n[[`nodes/target.md`]]\n')
+    commitAll(root, 'baseline')
+    // 只在工作区把 a 改成多引用一个未提交的 other：旧实现用磁盘正文会判不一致而误入队；
+    // 新实现以 HEAD 为底稿，重写后与线上完全一致 → up-to-date（dirty 改动不入队）。
+    write(
+      root,
+      'nodes/a.md',
+      '---\nname: a\nreference: [{ type: nodes, name: target }]\n---\n\n[[`nodes/target.md`]] [[`nodes/other.md`]]\n',
+    )
+    const report = referenceInit(root)
+    expect(report.results.find((item) => item.kind === 'nodes' && item.name === 'a')!.action).toBe('up-to-date')
+    expect(listQueue(root, 'pending').some((entry) => entry.name === 'a')).toBe(false)
+  })
+
 })
+

@@ -119,8 +119,9 @@ export function walkAssetFiles(root: string): AssetDiskFile[] {
  *
  * 单项读取失败只记入 issues，不阻断其它资产；符号链接不读取（避免越出 .ocean）。
  */
-export function scanAssets(root: string): AssetScan {
-  const files = walkAssetFiles(root)
+export function scanAssets(root: string, prewalkedFiles?: readonly AssetDiskFile[]): AssetScan {
+  // 调用方已 walk 过时直接复用，避免对大目录重复遍历（P2-6）。
+  const files: readonly AssetDiskFile[] = prewalkedFiles ?? walkAssetFiles(root)
   const assets: ScannedAsset[] = []
   const ignored: AssetScanIgnored[] = []
   const issues: AssetScanIssue[] = []
