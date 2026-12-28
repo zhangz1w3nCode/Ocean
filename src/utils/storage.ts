@@ -2802,6 +2802,36 @@ export const DEFAULT_ASSET_GRAPH_CONFIG: AssetGraphConfig = {
   chargeStrength: -50,
 }
 
+/**
+ * 把磁盘/localStorage 里的资产图谱配置归一化到完整结构。
+ * 缺字段、类型不合法或非有限数字时逐项回落到 DEFAULT_ASSET_GRAPH_CONFIG；
+ * 这样旧版本配置或手工改坏的 JSON 不会让设置面板读到 undefined 后崩溃。
+ */
+export const normalizeAssetGraphConfig = (raw: unknown): AssetGraphConfig => {
+  const input = raw && typeof raw === 'object'
+    ? raw as Partial<Record<keyof AssetGraphConfig, unknown>>
+    : {}
+  const numberOr = (key: keyof AssetGraphConfig, fallback: number): number => {
+    const value = input[key]
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+  }
+  const booleanOr = (key: keyof AssetGraphConfig, fallback: boolean): boolean => {
+    const value = input[key]
+    return typeof value === 'boolean' ? value : fallback
+  }
+  return {
+    nodeSize: numberOr('nodeSize', DEFAULT_ASSET_GRAPH_CONFIG.nodeSize),
+    linkDistance: numberOr('linkDistance', DEFAULT_ASSET_GRAPH_CONFIG.linkDistance),
+    linkWidth: numberOr('linkWidth', DEFAULT_ASSET_GRAPH_CONFIG.linkWidth),
+    labelSize: numberOr('labelSize', DEFAULT_ASSET_GRAPH_CONFIG.labelSize),
+    relationLabelSize: numberOr('relationLabelSize', DEFAULT_ASSET_GRAPH_CONFIG.relationLabelSize),
+    showRelationLabel: booleanOr('showRelationLabel', DEFAULT_ASSET_GRAPH_CONFIG.showRelationLabel),
+    centerForce: numberOr('centerForce', DEFAULT_ASSET_GRAPH_CONFIG.centerForce),
+    linkStrength: numberOr('linkStrength', DEFAULT_ASSET_GRAPH_CONFIG.linkStrength),
+    chargeStrength: numberOr('chargeStrength', DEFAULT_ASSET_GRAPH_CONFIG.chargeStrength),
+  }
+}
+
 // 加载资产图谱配置
 export const loadAssetGraphConfig = async (): Promise<AssetGraphConfig> => {
   if (!isElectron()) {
@@ -2809,7 +2839,7 @@ export const loadAssetGraphConfig = async (): Promise<AssetGraphConfig> => {
     try {
       const data = localStorage.getItem(ASSET_GRAPH_CONFIG_KEY)
       if (!data) return DEFAULT_ASSET_GRAPH_CONFIG
-      return JSON.parse(data)
+      return normalizeAssetGraphConfig(JSON.parse(data))
     } catch (error) {
       console.error('从 localStorage 加载资产图谱配置失败:', error)
       return DEFAULT_ASSET_GRAPH_CONFIG
@@ -2820,7 +2850,7 @@ export const loadAssetGraphConfig = async (): Promise<AssetGraphConfig> => {
   try {
     const result = await window.electronAPI!.loadAssetGraphConfig()
     if (result.success && result.config) {
-      return result.config
+      return normalizeAssetGraphConfig(result.config)
     }
     return DEFAULT_ASSET_GRAPH_CONFIG
   } catch (error) {
