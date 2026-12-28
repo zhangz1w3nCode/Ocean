@@ -6,10 +6,10 @@ const {
   changeAppLanguageMock,
   saveAppConfigMock,
 } = vi.hoisted(() => ({
-  setProjectPathMock: vi.fn(async (projectPath: string) => ({
+  setProjectPathMock: vi.fn(async (projectPath: string | null) => ({
     success: true,
-    projectId: projectPath.endsWith('/a') ? 'id-a' : 'id-b',
-    projectName: projectPath.endsWith('/a') ? 'A' : 'B',
+    projectId: projectPath?.endsWith('/a') ? 'id-a' : projectPath ? 'id-b' : undefined,
+    projectName: projectPath?.endsWith('/a') ? 'A' : projectPath ? 'B' : undefined,
   })),
   loadProjectLanguageMock: vi.fn(async (projectPath: string) => (
     projectPath.endsWith('/a') ? 'en-US' as const : 'zh-CN' as const
@@ -97,6 +97,7 @@ describe('项目切换语言', () => {
     useProjectStore.getState().setCurrentProject(null)
     await Promise.resolve()
     expect(changeAppLanguageMock).toHaveBeenCalledWith('zh-CN')
+    expect(setProjectPathMock).toHaveBeenLastCalledWith(null)
     expect(useProjectStore.getState().isProjectLoaded).toBe(false)
   })
 })

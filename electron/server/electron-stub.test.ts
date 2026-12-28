@@ -48,4 +48,18 @@ describe('electron 桩模块', () => {
     expect(typeof r.canceled).toBe('boolean')
     expect(Array.isArray(r.filePaths)).toBe(true)
   })
+
+  it('网页端目录 prompt 使用 launch.cjs 传入的本地化 title', () => {
+    expect(stub.buildChooseFolderPrompt({ title: 'Select Project Folder' }))
+      .toBe('POSIX path of (choose folder with prompt "Select Project Folder")')
+    expect(stub.buildChooseFolderPrompt({ title: '选择项目文件夹' }))
+      .toBe('POSIX path of (choose folder with prompt "选择项目文件夹")')
+  })
+
+  it('网页端目录 prompt 对 AppleScript 特殊字符转义，并在 title 缺失时保持旧兜底', () => {
+    expect(stub.buildChooseFolderPrompt({ title: 'Ocean "Project"\\Folder' }))
+      .toBe('POSIX path of (choose folder with prompt "Ocean \\"Project\\"\\\\Folder")')
+    expect(stub.buildChooseFolderPrompt({}))
+      .toBe('POSIX path of (choose folder with prompt "选择 Ocean 项目文件夹")')
+  })
 })

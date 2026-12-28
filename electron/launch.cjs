@@ -20,21 +20,12 @@ const getAppConfigPath = () => {
   return path.join(userDir, 'flow-editor-config.json')
 }
 
-// 读取 app 配置（失败/损坏返回 null），用于定位 lastProjectPath
-const readAppConfigSafe = () => {
-  try {
-    const configPath = getAppConfigPath()
-    if (!fs.existsSync(configPath)) return null
-    return JSON.parse(fs.readFileSync(configPath, 'utf-8'))
-  } catch {
-    return null
-  }
-}
-
-// 主进程当前语言：显式参数 > 当前项目 .ocean/setting/general.json > 缺省 zh-CN
+// 主进程当前语言：显式参数 > 当前实际项目 .ocean/setting/general.json > 缺省 zh-CN。
+// 项目选择页会通过 set-project-path(null) 清空 currentProjectPath；此时不能沿用
+// flow-editor-config.json 的 lastProjectPath，否则页面已重置中文但原生对话框仍是旧项目语言。
 const mainLanguage = (explicitLang) => i18n.resolveLanguage({
   explicitLang,
-  appConfig: readAppConfigSafe(),
+  appConfig: currentProjectPath ? { lastProjectPath: currentProjectPath } : null,
   readGeneralSettings: generalSettings.readGeneralSettings,
 })
 
@@ -54,14 +45,15 @@ const getProjectRoot = () => {
 
 // 设置项目路径
 const setProjectPath = (projectPath) => {
-  currentProjectPath = projectPath
+  currentProjectPath = typeof projectPath === 'string' && projectPath ? projectPath : null
+  if (!currentProjectPath) return
   // 网页端按目标项目的通用设置自动启停/跟随
-  try { require('./server/webServerHost.cjs').syncProject(projectPath) } catch {}
+  try { require('./server/webServerHost.cjs').syncProject(currentProjectPath) } catch {}
   // 同步更新 CLI 默认 root 配置，wrapper 脚本会读取
   try {
     const cliRootDir = path.join(os.homedir(), '.ocean')
     fs.mkdirSync(cliRootDir, { recursive: true })
-    fs.writeFileSync(path.join(cliRootDir, 'cli-root'), projectPath)
+    fs.writeFileSync(path.join(cliRootDir, 'cli-root'), currentProjectPath)
   } catch {
     // 忽略写入失败
   }
@@ -1352,7 +1344,11 @@ ipcMain.handle('init-project-dir', (_, projectPath) => {
 // 设置项目路径（用于切换项目）
 ipcMain.handle('set-project-path', (_, projectPath) => {
   try {
+    if (projectPath !== null && (typeof projectPath !== 'string' || !projectPath)) {
+      return { success: false, error: i18n.tMain('prompts.noProjectPath', mainLanguage()) }
+    }
     setProjectPath(projectPath)
+    if (!projectPath) return { success: true }
     return {
       success: true,
       projectId: generateProjectId(projectPath),
@@ -1589,6 +1585,7 @@ ipcMain.handle('check-cli-installed', async () => {
     // 传入本 app 的 CLI 产物：用于把「与我们已知产物同源」的同名文件判成 Ocean 所有，
     // 同时让别人的同名可执行文件不再被当成我们的 CLI。
     binaryPath: getAppCliBinaryPath(),
+    lang: mainLanguage(),
   })
 })
 
@@ -1601,6 +1598,7 @@ ipcMain.handle('install-cli', async () => {
     homeDir: os.homedir(),
     binaryPath: getAppCliBinaryPath(),
     currentProjectPath,
+    lang: mainLanguage(),
   })
 })
 

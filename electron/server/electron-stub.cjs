@@ -49,15 +49,29 @@ class BrowserWindow {
   isDestroyed() { return false }
 }
 
+// AppleScript 字符串转义，避免本地化标题里的引号/反斜杠破坏脚本。
+const escapeAppleScriptString = (value) => String(value)
+  .replace(/\\/g, '\\\\')
+  .replace(/"/g, '\\"')
+
+// 网页端没有 Electron 原生对话框，用本地化 title 生成 osascript prompt；title 缺失时保持
+// 旧中文兜底，兼容非 launch.cjs 的旧调用方。
+function buildChooseFolderPrompt(options) {
+  const title = options && typeof options.title === 'string' && options.title.trim()
+    ? options.title
+    : '选择 Ocean 项目文件夹'
+  return `POSIX path of (choose folder with prompt "${escapeAppleScriptString(title)}")`
+}
+
 // macOS 上用 osascript 弹原生目录选择框，替代 Electron 的 dialog.showOpenDialog。
 // OCEAN_NO_DIALOG=1 时直接取消（测试/无 GUI 环境用，避免自动化测试弹出真实对话框）。
 // 取消/无 GUI 环境时按 Electron 语义返回 { canceled: true, filePaths: [] }。
-function chooseFolder() {
+function chooseFolder(options) {
   if (process.env.OCEAN_NO_DIALOG) return Promise.resolve({ canceled: true, filePaths: [] })
   return new Promise((resolve) => {
     execFile(
       'osascript',
-      ['-e', 'POSIX path of (choose folder with prompt "选择 Ocean 项目文件夹")'],
+      ['-e', buildChooseFolderPrompt(options)],
       (err, stdout) => {
         if (err) return resolve({ canceled: true, filePaths: [] })
         const p = String(stdout || '').trim().replace(/\/+$/, '')
@@ -68,6 +82,19 @@ function chooseFolder() {
   })
 }
 
-const dialog = { showOpenDialog: async () => chooseFolder() }
+const dialog = {
+  // 同时兼容 showOpenDialog(options) 与 showOpenDialog(browserWindow, options) 两种 Electron 签名。
+  showOpenDialog: async (windowOrOptions, maybeOptions) => chooseFolder(maybeOptions ?? windowOrOptions),
+}
 
-module.exports = { app, BrowserWindow, ipcMain, dialog, handlers, pushEmitter, ready, userDataDir }
+module.exports = {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  handlers,
+  pushEmitter,
+  ready,
+  userDataDir,
+  buildChooseFolderPrompt,
+}

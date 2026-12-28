@@ -232,6 +232,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   setCurrentProject: (project: Project | null) => {
     // 项目选择页没有项目，按规格固定 zh-CN；具体项目的语言在 selectProject 中按 general.json 应用。
     if (!project) {
+      // 同步清空主进程的当前项目，避免项目选择页的原生对话框继续套用上一个项目的语言。
+      void setProjectPath(null).then((result) => {
+        if (!result.success) console.error('清空主进程项目路径失败')
+      }).catch((error) => {
+        console.error('清空主进程项目路径失败:', error)
+      })
       void changeAppLanguage(DEFAULT_LANGUAGE).catch((error) => {
         console.error('重置界面语言失败:', error)
       })
