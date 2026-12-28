@@ -73,3 +73,92 @@
 2. `vite --port 5561 --strictPort --host 127.0.0.1`；Electron 用 `VITE_DEV_SERVER_URL=http://127.0.0.1:5561`。
    （`localhost` 在 macOS 上可能先解析到 `::1` 导致 `ERR_CONNECTION_REFUSED`，用 `127.0.0.1`。）
 3. Electron 必须把窗口置前（`osascript` 激活进程），否则页面切换动画不前进，落到卡片页不可达。
+
+---
+
+# 补测：新增 4 条端到端用例（2026-12-29，PR #153 验收）
+
+执行日期：2026-12-29。worktree：PR #153 head `7fcc1de`（`feat/asset-reference-init-card`，stacked on #146）。
+独立端口 Vite **5581** / CDP **10081**；临时 `HOME=/tmp/ref-card-153-e2e/home`、每场景独立 userData
+`/tmp/ref-card-153-e2e/udata-*`；fixture 在 `/tmp/ref-card-153-e2e/c1|c2|c3`，用 `ocean review init` 建托管。
+
+### 复现要点（本次环境补充）
+
+- 窗口必须 `osascript` 置前；此外 DevTools 会以独立窗口抢焦点，导致主 renderer `visibilityState=hidden`，
+  framer-motion 的 `AnimatePresence mode="wait"` 卡在退场、二级页不挂载。E2E 里先 `GET /json/close/<devtools-id>`
+  关掉 DevTools，并注入 `requestAnimationFrame -> setTimeout` 垫片后再操作，页面切换才稳定前进。
+- reference-init IPC 很快（≈百毫秒），正常点击即可等到「运行中 → 已完成/失败」。
+
+## 用例 1：连续两次运行（幂等）
+
+- fixture `c1`：4 个已通过资产（alpha/beta/delta/gamma） + 两个磁盘新增、未提交的 zeta1/zeta2（均引用 beta）。
+- 第一次「初始化引用」完成：徽标「已完成」，四指标 **已一致 4 / 新增待审 2 / 已在队列 0 / 失败 0**。
+- 克隆第一次完成后的同状态副本 `c1-golden`，再点第二次「初始化引用」：
+  - 徽标仍「已完成」；四指标 **4 / 0 / 2 / 0**，即 `新增待审=0`、`已在队列(2)=第一次入队数(2)`。
+  - 同一状态副本执行 `ocean reference init --json`（`--root c1-golden`）：`upToDate 4, queued 0, pendingExists 2, failed 0`，
+    与卡片第二次结果逐项一致。
+- 落盘：`.ocean/setting/general.json` 的 `reference.index.counts` 两次分别为 `{4,2,0,0}`、`{4,0,2,0}`，`lastRunAt` 更新。
+- 截图：`screenshots/reference-init-card/case1-empty-zh.png`、`case1-run1-done-zh.png`、`case1-run2-done-zh.png`。
+
+## 用例 2：失败后原地重试到成功
+
+- fixture `c2`：4 个已通过资产 + 磁盘新增 `nodes/broken.md`，正文含未闭合 `[[`。
+- 第一次「初始化引用」：徽标「失败」，四指标 **4 / 0 / 0 / 1**，错误摘要
+  ``无法解析的 WikiLink：[[`nodes/beta.md`。``（`general.json.reference.index.counts={4,0,0,1}`）。
+- 修正正文为 `[[`nodes/beta.md`]]`，用 CLI `ocean reference init`（入队）→ `ocean review approve nodes broken <ts>`
+  提交到托管 HEAD；`ocean review status --json` 显示 `pendingReviews 0, syncState synced`（托管一致）。
+- 原地再点「初始化引用」：徽标变「已完成」，失败摘要消失，四指标 **5 / 0 / 0 / 0**；
+  同项目 `ocean reference init --json` 对账同为 `5 / 0 / 0 / 0`。
+- 截图：`screenshots/reference-init-card/case2-failed-zh.png`、`case2-retry-done-zh.png`。
+
+## 用例 3：整机重启持久化
+
+- fixture `c3`：同 `c1` 底座（4 已通过 + zeta1/zeta2 新增）。首次「初始化引用」完成：徽标「已完成」，
+  上次运行 `2026-12-29 00:23`，四指标 **4 / 2 / 0 / 0**。
+- 按端口精确结束本次 Electron（`lsof -tiTCP:10081` → kill），用**同一 userData + 同一 HOME + 同一 fixture**
+  重新启动；再次进「资产 · 设置」（不跑任何运行）。
+- 重启后：徽标「已完成」、上次运行时间相同、四指标 **4 / 2 / 0 / 0**，与重启前逐项一致；
+  `.ocean/setting/general.json` 的 `reference.index`（`lastRunAt=2026-12-28T16:23:28.940Z`, counts 4/2/0/0）未变。
+- 截图：`screenshots/reference-init-card/case3-before-restart-zh.png`、`case3-after-restart-zh.png`（两图逐字节一致）。
+
+## 用例 4：运行时切语言
+
+先给出**真实结论**（不是假设）：
+
+- 本分支（#146 基座）**没有**应用内「设置 → 通用 → 语言」控件。`src/components/settings/GeneralSettings.tsx`
+  只有 ocean-cli 安装 / skill / 网页端访问；`src/components/settings/OtherSettings.tsx` 明写「后续将支持外观、语言、快捷键」。
+  `main`（32ca307）同样没有语言控件；`react-i18next` 的 `LanguageSettingRow`（方案 A 分段控件）只存在于 i18n 分支，
+  #153 基座不含该基建。证据截图：`screenshots/reference-init-card/case4-settings-general-no-language-control.png`。
+- 卡片本身只读 `<项目>/.ocean/setting/general.json` 的 `language`，在**挂载时**决定文案，不订阅实时变更。
+
+在当前分支上，用卡片真实消费的设置项 `language` 验证语言切换（不重启应用）：
+
+- 卡片挂载（中文，已完成 4/2/0/0）；通过应用自身 `save-general-settings` IPC 写入 `language:"en-US"`（保留 `reference.index`）。
+  - 不重载：卡片仍为中文（`hasCjk=true`）——证实无实时订阅、需要重载/重挂载。
+  - 整页重载（**同一 Electron 进程 pid 4774，不重启应用**）后再进「资产 · 设置」：卡片全英文——
+    标题 `Reference index`、副标题英文、徽标 `Complete`、四指标 `Up to date / New for review / Already queued / Failed`、
+    按钮 `Initialize references` / `Open review queue`、底部提示英文；卡片 `innerText` **无任何 CJK（hasCjk=false）**。
+- 写回 `language:"zh-CN"` 并再次重载（同 pid 4774）：卡片恢复全中文（`引用索引`/`已完成`/`已一致` 等，`hasCjk=true`），四指标不变。
+- 截图：`screenshots/reference-init-card/case4-en-remount.png`（英文零 CJK）、`case4-zh-back.png`（切回中文）。
+
+状态：卡片级语言切换 **通过**（EN 零 CJK、切回中文、全程同一进程不重启，需重载/重挂载才生效）；
+字面要求的「应用内 设置 → 通用 → 语言」入口在本分支 **不存在**（属未合入的 i18n 功能），记为真实差异项。
+
+## 单测与构建（本次）
+
+- `pnpm exec vitest run`：**106 文件 / 1110 用例全绿**。
+  - 注：首轮曾在「Electron + Vite 同时在跑」时出现 2 个环境性失败：`cli-install.test.ts` 的 2.5s 计时用例
+    （实测 2690ms，属负载抖动）、`review-noop-save.test.ts` 依赖仓库内被 gitignore 的
+    `.ocean/skills/ocean-cli/SKILL.md`（新 worktree 缺该本地文件）。停掉 e2e 进程并补齐该 gitignore 夹具后，
+    全量重跑 106/1110 全绿；两处均非代码回归。
+- `pnpm exec tsc --noEmit`（渲染端）退出码 0；`pnpm exec tsc -p electron/tsconfig.json --noEmit`（Electron）退出码 0。
+- `pnpm build`（tsc + vite build）退出码 0（仅有既有 chunk 体积提示）。
+
+## 新增用例结论汇总
+
+| 用例 | 结果 | 关键证据 |
+| --- | --- | --- |
+| 1 连续两次运行 | 通过 | 4/2/0/0 → 4/0/2/0；`pendingExists=2=run1.queued`；同状态副本 CLI 一致 |
+| 2 失败后重试成功 | 通过 | 4/0/0/1（失败摘要）→ 修后 5/0/0/0；`review approve` 后 pendingReviews 0 |
+| 3 整机重启持久化 | 通过 | 杀进程重启（同 userData/HOME），徽标/时间/四指标逐项一致 |
+| 4 运行时切语言 | 卡片级通过，UI 入口缺失 | EN `innerText` 零 CJK、同 pid 重载生效；本分支无 设置→通用→语言 控件 |
