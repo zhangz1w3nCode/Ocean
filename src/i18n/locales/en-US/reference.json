@@ -10,6 +10,8 @@
     "incomingOutgoing": "{{in}} incoming · {{out}} outgoing",
     "reference": "Reference",
     "moreRefs": "{{count}} more references",
+    "moreRefs_one": "{{count}} more reference",
+    "moreRefs_other": "{{count}} more references",
     "relations": "References",
     "searchCenter": "Search center asset",
     "searchName": "Search asset name",

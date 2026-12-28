@@ -32,6 +32,8 @@
       "disabled": "Agentic off",
       "running": "Running...",
       "done": "Done · {{count}} steps",
+      "done_one": "Done · {{count}} step",
+      "done_other": "Done · {{count}} steps",
       "ready": "Ready"
     }
   }

@@ -29,6 +29,8 @@
   },
   "legacy": {
     "prefix": "Found {{count}} legacy single-file workflows (.ocean/workflows/*.md)",
+    "prefix_one": "Found {{count}} legacy single-file workflow (.ocean/workflows/*.md)",
+    "prefix_other": "Found {{count}} legacy single-file workflows (.ocean/workflows/*.md)",
     "files": "{{files}} are no longer shown in the list. Run this in a terminal to",
     "suffix": "migrate them to the folder structure (original md content is preserved).",
     "closeAria": "Dismiss"
@@ -62,6 +64,8 @@
     "importSummary": "Import workflow \"{{name}}\" ({{global}} global nodes, {{local}} local nodes)",
     "overwriteWarning": "A workflow with the same name already exists in the target project; its design file will be overwritten",
     "conflictNodes": "{{count}} global nodes with the same name will also be overwritten, affecting other workflows that reference them",
+    "conflictNodes_one": "{{count}} global node with the same name will also be overwritten, affecting other workflows that reference it",
+    "conflictNodes_other": "{{count}} global nodes with the same name will also be overwritten, affecting other workflows that reference them",
     "toast": {
       "nameRequired": "Enter a workflow name",
       "nameExists": "A workflow with this name already exists",
@@ -88,6 +92,8 @@
     "saveSuccess": "Saved",
     "saveFailed": "Failed to save. Please try again.",
     "skippedBinary": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}",
+    "skippedBinary_one": "{{count}} binary file was excluded from the review snapshot (originals unchanged): {{files}}",
+    "skippedBinary_other": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}",
     "exitConfirm": {
       "title": "Discard changes?",
       "message": "You have unsaved changes. Leave anyway?",

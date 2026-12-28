@@ -8,7 +8,9 @@ import i18n from '../i18n'
 
 // 「无内容变更不入队」的统一措辞：与 CLI 完全同一句（electron/bin/ocean.ts 的 printWriteResult）。
 // 托管态下剥离审核字段后与线上一致时，队列与线上都不动，UI 不能再报「已进入审核队列」。
-export const UNCHANGED_ASSET_MESSAGE = i18n.t('review:feedback.unchanged')
+// 必须在调用时求值：模块在 main.tsx 的静态 import 阶段被求值，早于 initI18n()，
+// 顶层常量会把空串永久固化下来。
+export const getUnchangedAssetMessage = (): string => i18n.t('review:feedback.unchanged')
 
 export const notifyQueuedAsset = (kind: AssetKind, name: string): void => {
   useToastStore.getState().addToast(i18n.t('review:feedback.queued', { kind: reviewKindLabel(kind), name }), 'info')
@@ -20,7 +22,7 @@ export const notifyQueuedAsset = (kind: AssetKind, name: string): void => {
  * 托管态下「与线上无差异，未入队」：没有产生待审，不要刷新审核列表，也不加资产名（与 CLI 同一句）。
  */
 export const notifyUnchangedAsset = (): void => {
-  useToastStore.getState().addToast(UNCHANGED_ASSET_MESSAGE, 'info')
+  useToastStore.getState().addToast(getUnchangedAssetMessage(), 'info')
 }
 
 /**

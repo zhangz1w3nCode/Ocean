@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { FileText, BookOpen, Wrench, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { ResourceFile, ResourceFileType } from '../../types'
+import { getDateLocale } from '../../utils/format'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
 
 interface ResourceDetailModalProps {
@@ -37,7 +38,7 @@ export const ResourceDetailModal: FC<ResourceDetailModalProps> = ({
   // 格式化日期
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'long',
       day: 'numeric',

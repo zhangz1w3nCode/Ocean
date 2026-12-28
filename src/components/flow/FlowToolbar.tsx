@@ -148,7 +148,7 @@ export const FlowToolbar: FC<FlowToolbarProps> = ({ onBack, onSave, onExport, ex
         <div className="h-6 w-px bg-gray-200" />
 
         <div>
-          <h1 className="text-sm font-semibold text-gray-800">{workflowName}</h1>
+          <h1 className="text-sm font-semibold text-gray-800">{workflowName || t('editor.unnamedWorkflow')}</h1>
           <p className="text-xs text-gray-500">{t('toolbar.editing')}</p>
         </div>
       </div>

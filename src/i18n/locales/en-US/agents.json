@@ -64,6 +64,8 @@
   "loop": {
     "defaultTitle": "Agent run log",
     "stepsCount": "{{count}} steps",
+    "stepsCount_one": "{{count}} step",
+    "stepsCount_other": "{{count}} steps",
     "waiting": "Waiting for the agent...",
     "running": "Running...",
     "thinking": "Thinking:",

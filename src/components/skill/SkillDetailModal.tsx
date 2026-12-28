@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Wand2, MessageSquare, FileText, FileCode, FolderOpen } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import { loadSkillResources } from '../../utils/storage'
+import { getDateLocale } from '../../utils/format'
 import { SkillResourceDetailModal } from './SkillResourceDetailModal'
 import type { SkillFile, SkillResource } from '../../types'
 import { AssetReferencesPanel } from '../reference/AssetReferencesPanel'
@@ -69,7 +70,7 @@ export const SkillDetailModal: FC<SkillDetailModalProps> = ({
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('zh-CN', {
+    return date.toLocaleDateString(getDateLocale(), {
       year: 'numeric',
       month: 'short',
       day: 'numeric',

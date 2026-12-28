@@ -361,7 +361,7 @@ export const TaskTimelineVisual: FC<TaskTimelineVisualProps> = ({ trace, status,
               <div className="flex items-center gap-2 min-w-0">
                 <div className={`w-2 h-2 rounded-full flex-shrink-0 ${traceDotColors[selectedEvent.type] || 'bg-gray-400'}`} />
                 <span className={`text-xs px-2 py-0.5 rounded-md font-medium flex-shrink-0 ${traceTypeColors[selectedEvent.type] || 'bg-gray-100 text-gray-500'}`}>
-                  {traceTypeLabels[selectedEvent.type] || selectedEvent.type}
+                  {traceTypeLabels[selectedEvent.type] ? t(traceTypeLabels[selectedEvent.type]) : selectedEvent.type}
                 </span>
               </div>
               <button

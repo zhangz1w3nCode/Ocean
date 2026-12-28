@@ -124,6 +124,8 @@
     "contentPlaceholder": "Enter the skill content. Markdown is supported...\n\nExample:\n# Skill overview\nThis is a code-analysis skill...\n\nTip: type @ and % to reference other assets ",
     "emptyContent": "No content yet. Switch to edit mode to add some.",
     "skippedDraft": "{{count}} binary files were not added to the draft (originals unchanged): {{files}}",
+    "skippedDraft_one": "{{count}} binary file was not added to the draft (originals unchanged): {{files}}",
+    "skippedDraft_other": "{{count}} binary files were not added to the draft (originals unchanged): {{files}}",
     "emptyFiles": "No files",
     "addFileHint": "Click the button below to add a file",
     "addFile": "Add file",
@@ -182,7 +184,9 @@
       "addedToDraft": "Added to draft. It takes effect after you save the skill.",
       "removedFromDraft": "Removed from draft. It takes effect after you save the skill.",
       "optimizeApplied": "Optimization applied",
-      "skippedBinary": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}"
+      "skippedBinary": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}",
+      "skippedBinary_one": "{{count}} binary file was excluded from the review snapshot (originals unchanged): {{files}}",
+      "skippedBinary_other": "{{count}} binary files were excluded from the review snapshot (originals unchanged): {{files}}"
     },
     "userRequirement": "User request"
   }

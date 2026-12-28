@@ -86,7 +86,9 @@ const initialState = {
   selectedEdgeId: null,
   selectedNodeIds: [] as string[],
   selectedEdgeIds: [] as string[],
-  workflowName: i18n.t('flow:editor.unnamedWorkflow'),
+  // 初始名只是占位：模块顶层早于 initI18n() 求值，这里存空串，
+  // 由渲染层（FlowToolbar）在语言就绪后回落到 t('editor.unnamedWorkflow')。
+  workflowName: '',
   workflowId: null,
   connectingNodeId: null as string | null,
   hoveredNodeId: null as string | null,

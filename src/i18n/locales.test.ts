@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import i18n, { initI18n } from './index'
 import zhCNCommon from './locales/zh-CN/common.json'
 import zhCNSettings from './locales/zh-CN/settings.json'
 import zhCNUi from './locales/zh-CN/ui.json'
@@ -50,8 +51,36 @@ const leafPaths = (node: Json, prefix = ''): { path: string; value: Json }[] => 
 
 const pathsOf = (node: Json) => leafPaths(node).map((leaf) => leaf.path)
 
+// i18next 复数形态：en 用 `_one` / `_other` 后缀，zh 只有单一形式（缺后缀时回落基础 key）。
+// 对齐检查时把 en 的复数后缀归一化回基础 key，并单独校验后缀成对出现。
+const PLURAL_SUFFIX = /_(one|other)$/
+const stripPluralSuffix = (path: string) => path.replace(PLURAL_SUFFIX, '')
+
+const tokensOf = (value: string) =>
+  [...value.matchAll(/\{\{\s*([^},]+?)\s*\}\}/g)].map((match) => match[1]).sort()
+
+const expectPluralPairs = (en: Json) => {
+  const paths = pathsOf(en)
+  const values = new Map(leafPaths(en).map((leaf) => [leaf.path, String(leaf.value)]))
+  const ones = paths.filter((path) => path.endsWith('_one')).map(stripPluralSuffix)
+  const others = paths.filter((path) => path.endsWith('_other')).map(stripPluralSuffix)
+  expect(others.sort()).toEqual(ones.sort())
+  for (const base of ones) {
+    expect(paths, base).toContain(`${base}_one`)
+    expect(paths, base).toContain(`${base}_other`)
+    // 单复数两份文案必须保留同样的插值 token（漏掉 {{files}} 之类会直接少字）
+    expect(tokensOf(values.get(`${base}_one`)!), base).toEqual(tokensOf(values.get(`${base}_other`)!))
+    if (values.has(base)) {
+      expect(tokensOf(values.get(`${base}_one`)!), base).toEqual(tokensOf(values.get(base)!))
+    }
+  }
+}
+
 const expectParity = (zh: Json, en: Json) => {
-  expect(pathsOf(en).sort()).toEqual(pathsOf(zh).sort())
+  expect([...new Set(pathsOf(en).map(stripPluralSuffix))].sort()).toEqual(pathsOf(zh).sort())
+  // 中文保持单一形式：不允许出现 _one/_other 后缀
+  expect(pathsOf(zh).filter((path) => PLURAL_SUFFIX.test(path))).toEqual([])
+  expectPluralPairs(en)
   for (const leaf of leafPaths(en)) {
     if (Array.isArray(leaf.value)) {
       expect(leaf.value.length, leaf.path).toBeGreaterThan(0)
@@ -90,4 +119,103 @@ describe('i18n 资源 zh-CN / en-US 对齐', () => {
       expectParity(zh, en)
     })
   }
+})
+
+// P2-3：33 个 count 调用里，凡英文文案含随数量屈折的名词/动词的键都补了 _one/_other。
+// 其余 count 调用是「标签 + 数字」「数字 + 形容词」或缩写（如 1 min / Total 1 / 1 uncommitted），
+// 英文语法不随 count 变化，保留基础 key。
+const PLURAL_CASES: Array<{
+  key: string
+  options: Record<string, unknown>
+  one: string
+  other: string
+}> = [
+  {
+    key: 'skills:modal.toast.skippedBinary',
+    options: { files: 'a.bin' },
+    one: '1 binary file was excluded from the review snapshot (originals unchanged): a.bin',
+    other: '2 binary files were excluded from the review snapshot (originals unchanged): a.bin',
+  },
+  {
+    key: 'skills:modal.skippedDraft',
+    options: { files: 'a.bin' },
+    one: '1 binary file was not added to the draft (originals unchanged): a.bin',
+    other: '2 binary files were not added to the draft (originals unchanged): a.bin',
+  },
+  { key: 'agents:loop.stepsCount', options: {}, one: '1 step', other: '2 steps' },
+  { key: 'review:card.fileCount', options: {}, one: '1 file', other: '2 files' },
+  {
+    key: 'review:detail.multiFiles',
+    options: { name: 'a.md' },
+    one: 'a.md and 1 file',
+    other: 'a.md and 2 files',
+  },
+  {
+    key: 'review:detail.notInSnapshot',
+    options: {},
+    one: '1 file is outside the snapshot and is kept on approval (not deleted):',
+    other: '2 files are outside the snapshot and are kept on approval (not deleted):',
+  },
+  { key: 'review:detail.fileCount', options: {}, one: '1 file', other: '2 files' },
+  {
+    key: 'workflows:editor.skippedBinary',
+    options: { files: 'a.bin' },
+    one: '1 binary file was excluded from the review snapshot (originals unchanged): a.bin',
+    other: '2 binary files were excluded from the review snapshot (originals unchanged): a.bin',
+  },
+  {
+    key: 'workflows:create.conflictNodes',
+    options: {},
+    one: '1 global node with the same name will also be overwritten, affecting other workflows that reference it',
+    other: '2 global nodes with the same name will also be overwritten, affecting other workflows that reference them',
+  },
+  {
+    key: 'workflows:legacy.prefix',
+    options: {},
+    one: 'Found 1 legacy single-file workflow (.ocean/workflows/*.md)',
+    other: 'Found 2 legacy single-file workflows (.ocean/workflows/*.md)',
+  },
+  { key: 'reference:graph.moreRefs', options: {}, one: '1 more reference', other: '2 more references' },
+  { key: 'agentic:executor.status.done', options: {}, one: 'Done · 1 step', other: 'Done · 2 steps' },
+  {
+    key: 'review:manage.pendingCommits',
+    options: {},
+    one: "1 uncommitted change (saving and queuing are unaffected; approval commits only that asset's changes)",
+    other: "2 uncommitted changes (saving and queuing are unaffected; approval commits only that asset's changes)",
+  },
+]
+
+const pluralState = { language: 'zh-CN' as 'zh-CN' | 'en-US' }
+afterEach(async () => {
+  if (pluralState.language !== 'zh-CN') {
+    await initI18n('zh-CN')
+    pluralState.language = 'zh-CN'
+  }
+})
+
+describe('i18n 英文复数（P2-3）', () => {
+  it('英文 count=1 用单数、count=2 用复数', async () => {
+    await initI18n('en-US')
+    pluralState.language = 'en-US'
+    for (const item of PLURAL_CASES) {
+      expect(i18n.t(item.key, { ...item.options, count: 1 }), item.key).toBe(item.one)
+      expect(i18n.t(item.key, { ...item.options, count: 2 }), item.key).toBe(item.other)
+    }
+  })
+
+  it('中文保持单一形式：同一批键在 count=1 仍解析为基础 key 文案', async () => {
+    await initI18n('zh-CN')
+    pluralState.language = 'zh-CN'
+    expect(i18n.t('review:card.fileCount', { count: 1 })).toBe('1 个文件')
+    expect(i18n.t('agents:loop.stepsCount', { count: 1 })).toBe('1 条记录')
+    expect(i18n.t('review:manage.pendingCommits', { count: 1 })).toBe(
+      '存在 1 个未提交变更（不影响保存与入队；审核通过只提交该资产范围内的变更）',
+    )
+    for (const item of PLURAL_CASES) {
+      const text = i18n.t(item.key, { ...item.options, count: 1 })
+      expect(text, item.key).not.toContain('{{')
+      expect(text, item.key).not.toBe(item.key)
+      expect(text.trim(), item.key).not.toBe('')
+    }
+  })
 })
