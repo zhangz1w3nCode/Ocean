@@ -162,3 +162,17 @@
 | 2 失败后重试成功 | 通过 | 4/0/0/1（失败摘要）→ 修后 5/0/0/0；`review approve` 后 pendingReviews 0 |
 | 3 整机重启持久化 | 通过 | 杀进程重启（同 userData/HOME），徽标/时间/四指标逐项一致 |
 | 4 运行时切语言 | 卡片级通过，UI 入口缺失 | EN `innerText` 零 CJK、同 pid 重载生效；本分支无 设置→通用→语言 控件 |
+
+## A–F 现有覆盖本轮复核（2026-12-29，与新增用例同一边界）
+
+- A 空态：空项目卡片「待运行 / 上次运行 从未运行 / 0/0/0/0」（`screenshots/reference-init-card/case1-empty-zh.png`）。
+- B 运行中→完成（与 CLI 对账）：case2 观察到「待运行 → 运行中 → 失败」；case1 两次「已完成」且与同状态副本
+  `ocean reference init --json` 逐项一致。
+- C 失败态（畸形 `[[`）：case2 失败 4/0/0/1 + 错误摘要（`case2-failed-zh.png`）。
+- D 审核跳转：点「查看审核队列」→ 一级「审核」/ 二级「审核管理」，筛选「待审」，列出本轮入队的 zeta1/zeta2
+  （`caseD-review-jump-zh.png`）。
+- E 英文零中文：英文卡片标题/副标题/徽标/四指标/按钮/底部提示全英文，`innerText` 无 CJK（`case4-en-remount.png`）。
+- F 未托管：`.ocean/nodes` 存在但 `.ocean/.git` 不存在 → 徽标「失败」+“尚未开启资产托管（.ocean/.git 不存在）…”，
+  四指标 0/0/0/0、上次运行「从未运行」，页面不崩溃（`caseF-unmanaged-zh.png`）。
+
+结论：A–F 现有覆盖与新增 4 条本轮均已复核；其中用例 4 的应用内语言入口缺失已如上单列。
