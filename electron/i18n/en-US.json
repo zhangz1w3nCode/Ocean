@@ -1,0 +1,59 @@
+{
+  "dialog": {
+    "openProjectFolder": {
+      "title": "Select Project Folder",
+      "buttonLabel": "Select"
+    },
+    "exportWorkflow": {
+      "title": "Export Workflow",
+      "buttonLabel": "Export",
+      "filterName": "Ocean Workflow Package"
+    },
+    "importWorkflow": {
+      "title": "Import Workflow",
+      "buttonLabel": "Import",
+      "filterName": "Ocean Workflow Package"
+    }
+  },
+  "prompts": {
+    "noProjectPath": "Project path is not set",
+    "projectPathNotSet": "Project path is not set",
+    "fileNotFound": "File does not exist",
+    "skillDirExists": "Skill directory already exists",
+    "invalidAssetSource": "Invalid asset source: {{value}}",
+    "assetHostingUnavailableRefuseCreateDir": "Asset hosting repository unavailable; refused to create directory: {{error}}",
+    "assetHostingCheckFailedRefuse": "Asset hosting status check failed; refused to {{action}}: {{error}}",
+    "unknownAssetType": "Unknown asset type \"{{kind}}\"",
+    "assetNameRequired": "Asset name is required",
+    "invalidAssetName": "Invalid asset name \"{{name}}\"",
+    "unknownToolType": "Unknown tool type: {{type}}",
+    "cannotCreateTool": "Unable to create tool: {{type}}",
+    "abortSignalSent": "Abort signal sent",
+    "noActiveAgentLoop": "No Agent Loop is currently running",
+    "centerMustBeObject": "center must be a { kind, name } object",
+    "depthMustBePositiveInteger": "depth must be a positive integer",
+    "action": {
+      "delete": "delete",
+      "rename": "rename"
+    }
+  },
+  "cli": {
+    "install": {
+      "binaryNotFound": "CLI binary not found: {{path}}. Run build:cli first",
+      "binaryNotProvided": "(not provided)",
+      "noteSymlink": "Installed (symlink to the CLI binary bundled with the app; updates with the app)",
+      "noteCopy": "Installed (symlink failed, binary copied; reason: {{reason}})",
+      "allCandidatesFailed": "Installation failed in all candidate directories",
+      "skipNonRegular": "A non-regular file already exists ({{kind}}); skipped",
+      "skipNonOceanSameName": "A file with the same name that is not Ocean already exists ({{kind}}); skipped",
+      "skipMkdir": "Unable to create directory {{dir}}: {{error}}",
+      "skipRemove": "Unable to remove old file {{target}}: {{error}}",
+      "skipWrite": "Failed to write {{target}}: {{error}}",
+      "skipCleanup": "Unable to clean up old Ocean artifact {{target}}: {{error}}"
+    },
+    "probe": {
+      "missingVersion": "--version --json output is missing the version field",
+      "invalidJson": "--version --json output is not valid JSON"
+    }
+  }
+}

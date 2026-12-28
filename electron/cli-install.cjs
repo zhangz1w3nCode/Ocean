@@ -11,6 +11,7 @@ const path = require('path')
 const os = require('os')
 const child_process = require('child_process')
 const crypto = require('crypto')
+const i18n = require('./i18n.cjs')
 
 const BIN_NAME = 'ocean'
 
@@ -426,7 +427,7 @@ function restoreCliOnAppPath(options = {}) {
 //   state='ok'      ：--version --json 成功且含 version 字段（working=true）
 //   state='failed'  ：进程正常结束但退出码非 0 / 输出非法 JSON / 无法启动（spawn-error，如不可执行）——确定失败
 //   state='unknown' ：仅超时（无法判定，working=false，但不当成确定失败）
-async function probeCli(commandPath, timeoutMs) {
+async function probeCli(commandPath, timeoutMs, lang) {
   const budgetMs = typeof timeoutMs === 'number' ? timeoutMs : DEFAULT_PROBE_TIMEOUT_MS
   const r = await runProbeCommand(commandPath, ['--version', '--json'], { timeoutMs: budgetMs, captureStderr: true })
   if (r.status === 'unknown') {
@@ -446,9 +447,9 @@ async function probeCli(commandPath, timeoutMs) {
     if (info && info.version) {
       return { working: true, version: String(info.version), error: null, state: 'ok' }
     }
-    return { working: false, version: null, error: '--version --json 输出缺少 version 字段', state: 'failed' }
+    return { working: false, version: null, error: i18n.tMain('cli.probe.missingVersion', lang), state: 'failed' }
   } catch {
-    return { working: false, version: null, error: '--version --json 输出不是合法 JSON', state: 'failed' }
+    return { working: false, version: null, error: i18n.tMain('cli.probe.invalidJson', lang), state: 'failed' }
   }
 }
 
@@ -464,13 +465,14 @@ async function probeCli(commandPath, timeoutMs) {
  */
 function installCli(options = {}) {
   const homeDir = options.homeDir || os.homedir()
+  const lang = options.lang
   const binaryPath = options.binaryPath ? path.resolve(options.binaryPath) : ''
   const candidateDirs = [...new Set(
     (options.candidateDirs || defaultInstallDirs(homeDir)).map((dir) => path.resolve(dir)),
   )]
 
   if (!binaryPath || !fs.existsSync(binaryPath)) {
-    return { success: false, error: `CLI 二进制未找到: ${binaryPath || '(未提供)'}，请先运行 build:cli` }
+    return { success: false, error: i18n.tMain('cli.install.binaryNotFound', lang, { path: binaryPath || i18n.tMain('cli.install.binaryNotProvided', lang) }) }
   }
 
   writeCliRoot(homeDir, options.currentProjectPath)
@@ -503,11 +505,11 @@ function installCli(options = {}) {
 
     if (existing.exists) {
       if (!existing.installed) {
-        skipped.push({ dir, reason: `已存在非普通文件（${existing.kind}），已跳过` })
+        skipped.push({ dir, reason: i18n.tMain('cli.install.skipNonRegular', lang, { kind: existing.kind }) })
         continue
       }
       if (!existing.owned) {
-        skipped.push({ dir, reason: `已存在非 Ocean 的同名文件（${existing.kind}），已跳过` })
+        skipped.push({ dir, reason: i18n.tMain('cli.install.skipNonOceanSameName', lang, { kind: existing.kind }) })
         continue
       }
     }
@@ -515,7 +517,7 @@ function installCli(options = {}) {
     try {
       fs.mkdirSync(dir, { recursive: true })
     } catch (e) {
-      skipped.push({ dir, reason: `无法创建目录 ${dir}: ${(e && e.code) || (e && e.message) || e}` })
+      skipped.push({ dir, reason: i18n.tMain('cli.install.skipMkdir', lang, { dir, error: (e && e.code) || (e && e.message) || e }) })
       continue
     }
 
@@ -523,7 +525,7 @@ function installCli(options = {}) {
       try {
         removeInstallPoint(target, existing)
       } catch (e) {
-        skipped.push({ dir, reason: `无法移除旧文件 ${target}: ${(e && e.code) || (e && e.message) || e}` })
+        skipped.push({ dir, reason: i18n.tMain('cli.install.skipRemove', lang, { target, error: (e && e.code) || (e && e.message) || e }) })
         continue
       }
     }
@@ -532,7 +534,7 @@ function installCli(options = {}) {
     try {
       placed = placeBinary(target, binaryPath)
     } catch (e) {
-      skipped.push({ dir, reason: `写入 ${target} 失败: ${(e && e.code) || (e && e.message) || e}` })
+      skipped.push({ dir, reason: i18n.tMain('cli.install.skipWrite', lang, { target, error: (e && e.code) || (e && e.message) || e }) })
       continue
     }
 
@@ -540,8 +542,8 @@ function installCli(options = {}) {
     if (isHomeBin) ensureHomeBinOnPath(homeDir)
 
     const note = placed.method === 'symlink'
-      ? '已安装（软链指向 app 内的 CLI 二进制，随 app 更新生效）'
-      : `已安装（软链失败，已复制二进制；原因 ${placed.reason}）`
+      ? i18n.tMain('cli.install.noteSymlink', lang)
+      : i18n.tMain('cli.install.noteCopy', lang, { reason: placed.reason })
 
     installed = {
       dir,
@@ -553,7 +555,7 @@ function installCli(options = {}) {
     break
   }
 
-  if (!installed) return { success: false, error: '所有候选目录安装失败', skipped }
+  if (!installed) return { success: false, error: i18n.tMain('cli.install.allCandidatesFailed', lang), skipped }
 
   // 安装成功后，清理其它候选位置上由 Ocean 自己留下的旧产物；非 Ocean 文件绝不删除。
   const cleanupTargets = []
@@ -578,7 +580,7 @@ function installCli(options = {}) {
     } catch (e) {
       skipped.push({
         dir: path.dirname(target),
-        reason: `无法清理旧 Ocean 产物 ${target}: ${(e && e.code) || (e && e.message) || e}`,
+        reason: i18n.tMain('cli.install.skipCleanup', lang, { target, error: (e && e.code) || (e && e.message) || e }),
       })
     }
   }
@@ -619,6 +621,7 @@ function installCli(options = {}) {
  */
 async function checkCliInstalled(options = {}) {
   const homeDir = options.homeDir || os.homedir()
+  const lang = options.lang
   const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : DEFAULT_PROBE_TIMEOUT_MS
   const shellTimeoutMs = typeof options.shellTimeoutMs === 'number'
     ? options.shellTimeoutMs
@@ -671,7 +674,7 @@ async function checkCliInstalled(options = {}) {
     commandInfo = validatePath(commandPath, validateOpts)
     probe = commandInfo.broken
       ? { working: false, version: null, error: 'dangling-symlink', state: 'failed' }
-      : await probeCli(commandPath, timeoutMs)
+      : await probeCli(commandPath, timeoutMs, lang)
   }
   const installed = !!commandPath
   const working = !!(probe && probe.working)
