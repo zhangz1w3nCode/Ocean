@@ -18,6 +18,10 @@ export const Switch: React.FC<SwitchProps> = ({ checked, onChange, size = 'md', 
 
   return (
     <motion.button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-disabled={disabled || undefined}
       className={`relative rounded-full focus:outline-none ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
       style={{ width: s.width, height: s.height, opacity: disabled ? 0.5 : 1 }}
       animate={{

@@ -82,6 +82,7 @@ export const INVOKE_METHODS = [
   'saveSkillTemplateFile', 'loadSkillTemplateFile',
   'saveKnowledgeTemplateFile', 'loadKnowledgeTemplateFile',
   'referenceIn', 'referenceOut', 'referenceGraph', 'referenceImpact', 'referenceInit',
+  'indexGetStatus', 'indexSetEnabled', 'indexRebuild',
 ]
 
 const EVENT_METHODS: Record<string, string> = {
@@ -122,6 +123,10 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   saveReviewConfig: () => ({ success: false, error: i18n.t('review:webDesktopOnly') }),
   reviewSyncPlan: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), counts: {}, total: 0, untrackedFiles: [], modifiedFiles: [], normalizeFiles: [], hasChanges: false, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
   reviewSyncApply: () => ({ success: false, error: i18n.t('review:webDesktopOnly'), changed: false, normalizedFiles: [], addedFiles: [], modifiedFiles: [], counts: {}, total: 0, stalePending: 0, binaryFiles: [], skipped: [], skippedCounts: {}, syncState: 'error', syncBranch: '' }),
+  // 资产索引属桌面端能力：网页端返回不可用，页面只渲染禁用态，不报错
+  indexGetStatus: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
+  indexSetEnabled: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
+  indexRebuild: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
 }
 
 function ensureEventSource(): void {

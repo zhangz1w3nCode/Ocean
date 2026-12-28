@@ -183,6 +183,11 @@ const electronAPI = {
   // 引用索引初始化（core 只入审核队列；结果 { success, data: { total, counts, results }, error? }）
   referenceInit: () => ipcRenderer.invoke('reference-init'),
 
+  // 资产索引（设置 → 索引）：开关持久化在 general.json 的 assetIndex.enabled
+  indexGetStatus: () => ipcRenderer.invoke('index-get-status'),
+  indexSetEnabled: (enabled) => ipcRenderer.invoke('index-set-enabled', enabled),
+  indexRebuild: () => ipcRenderer.invoke('index-rebuild'),
+
 }
 
 // 通过 window 暴露
