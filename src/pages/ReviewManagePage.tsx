@@ -28,7 +28,8 @@ import {
 import type { ReviewConfig } from '../types'
 
 const TYPE_OPTIONS: { value: ReviewTypeFilter; label: string }[] = [
-  { value: 'all', label: 'review.manage.allTypes' },
+  // 本页 t() 已绑定 review 命名空间，筛选项一律用相对 key（带 review. 前缀会渲染原始 key）
+  { value: 'all', label: 'manage.allTypes' },
   ...(Object.keys(REVIEW_KIND_LABELS) as Array<keyof typeof REVIEW_KIND_LABELS>).map((kind) => ({
     value: kind,
     label: REVIEW_KIND_LABELS[kind],
@@ -36,9 +37,9 @@ const TYPE_OPTIONS: { value: ReviewTypeFilter; label: string }[] = [
 ]
 
 const STATUS_LABELS: Record<ReviewStatusFilter, string> = {
-  pending: 'review.manage.status.pending',
-  rejected: 'review.manage.status.rejected',
-  approved: 'review.manage.status.approved',
+  pending: 'manage.status.pending',
+  rejected: 'manage.status.rejected',
+  approved: 'manage.status.approved',
 }
 
 // 状态筛选文案固定，不带数量：数量会随实时刷新跳动，筛选器只承担“选哪个状态”的职责
