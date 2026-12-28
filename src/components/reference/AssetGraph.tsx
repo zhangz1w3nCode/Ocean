@@ -22,6 +22,38 @@ interface AssetGraphModalProps {
   embedded?: boolean
 }
 
+/**
+ * 计算节点点击应跳转的资产。
+ * 悬空引用（referenceGraph 标记 missing）的目标资产并不存在，返回 null，调用方不得跳转。
+ * 节点 id 约定为 `kind/name`，不含分隔符时同样视为不可跳转。
+ */
+export function resolveAssetClickTarget(
+  node: Pick<GraphNode, 'id' | 'missing'>,
+): { kind: AssetKind; name: string } | null {
+  if (node.missing) return null
+  const separator = node.id.indexOf('/')
+  if (separator < 0) return null
+  return {
+    kind: node.id.slice(0, separator) as AssetKind,
+    name: node.id.slice(separator + 1),
+  }
+}
+
+/** 节点点击行为：可跳转时回调 onAssetClick；missing 节点只触发 onMissing 轻提示。 */
+export function emitAssetNodeClick(
+  node: Pick<GraphNode, 'id' | 'missing'>,
+  onAssetClick?: (asset: { kind: AssetKind; name: string }) => void,
+  onMissing?: () => void,
+): { kind: AssetKind; name: string } | null {
+  const target = resolveAssetClickTarget(node)
+  if (!target) {
+    if (node.missing) onMissing?.()
+    return null
+  }
+  onAssetClick?.(target)
+  return target
+}
+
 export const AssetGraphModal: FC<AssetGraphModalProps> = ({
   isOpen,
   onClose,
@@ -35,6 +67,9 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
   const [draggedNode, setDraggedNode] = useState<GraphNode | null>(null)
   const [config, setConfig] = useState<AssetGraphConfig>(DEFAULT_ASSET_GRAPH_CONFIG)
   const [showSettings, setShowSettings] = useState(false)
+  // 点击悬空引用节点时的轻提示（2 秒后自动消失）
+  const [missingHint, setMissingHint] = useState<string | null>(null)
+  const missingHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const graphRef = useRef<any>(null)
   // 使用 ref 追踪拖动状态，避免状态断开导致闪烁
   const isDraggingRef = useRef(false)
@@ -88,6 +123,9 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
     return () => {
       if (hoverClearTimeoutRef.current) {
         clearTimeout(hoverClearTimeoutRef.current)
+      }
+      if (missingHintTimerRef.current) {
+        clearTimeout(missingHintTimerRef.current)
       }
     }
   }, [])
@@ -707,15 +745,19 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
     }
   }, [activeNode, relatedLinks, config, bidirectionalLinksMap, COLORS, lerpColor])
 
+  const showMissingHint = useCallback(() => {
+    setMissingHint('目标资产不存在')
+    if (missingHintTimerRef.current) clearTimeout(missingHintTimerRef.current)
+    missingHintTimerRef.current = setTimeout(() => {
+      missingHintTimerRef.current = null
+      setMissingHint(null)
+    }, 2000)
+  }, [])
+
   const handleNodeClick = useCallback((node: GraphNode) => {
-    const separator = node.id.indexOf('/')
-    if (!onAssetClick || separator < 0) return
-    onAssetClick({
-      kind: node.id.slice(0, separator) as AssetKind,
-      name: node.id.slice(separator + 1),
-    })
-    // 不关闭资产图谱弹窗，让用户可以继续浏览图谱
-  }, [onAssetClick])
+    // missing 节点（目标资产不存在）不跳转，仅给轻提示；不关闭资产图谱弹窗，让用户可以继续浏览图谱
+    emitAssetNodeClick(node, onAssetClick, showMissingHint)
+  }, [onAssetClick, showMissingHint])
   handleNodeClickRef.current = handleNodeClick
 
   // 自定义鼠标碰撞检测：精确匹配节点的视觉范围
@@ -938,6 +980,14 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       <p className="text-gray-500">暂无资产数据</p>
                       <p className="text-sm text-gray-400 mt-1">创建资产后可查看图谱</p>
                     </div>
+                  </div>
+                )}
+                {missingHint && (
+                  <div
+                    role="status"
+                    className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-full bg-gray-900/80 text-white text-xs pointer-events-none"
+                  >
+                    {missingHint}
                   </div>
                 )}
               </div>
