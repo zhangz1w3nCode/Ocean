@@ -35,6 +35,7 @@ vi.mock('../utils/storage', () => ({
 vi.mock('../i18n', () => ({
   changeAppLanguage: changeAppLanguageMock,
   DEFAULT_LANGUAGE: 'zh-CN',
+  default: { t: (key: string) => key, language: 'zh-CN' },
 }))
 
 import { useProjectStore } from './projectStore'

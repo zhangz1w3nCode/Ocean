@@ -1,4 +1,5 @@
 import { useMemo, useState, type FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Network } from 'lucide-react'
 import type { GraphData, GraphLink, GraphNode } from '../../hooks/useKnowledgeGraph'
 import type { KnowledgeFile } from '../../types'
@@ -34,6 +35,7 @@ export const RelatedKnowledgePanel: FC<RelatedKnowledgePanelProps> = ({
   selectedPath,
   onSelectKnowledge,
 }) => {
+  const { t } = useTranslation('knowledge')
 
 
   const activeKnowledge = useMemo(
@@ -129,9 +131,9 @@ export const RelatedKnowledgePanel: FC<RelatedKnowledgePanelProps> = ({
         <div className="flex-1 flex items-center justify-center px-4 text-center">
           <p className="text-xs leading-5 text-macos-text-tertiary">
             <Network size={20} className="mx-auto mb-2 text-macos-text-tertiary" />
-            当前文件未纳入知识图谱
+            {t('related.notInGraph')}
             <br />
-            （未通过审核或不属于知识库）
+            {t('related.reason')}
           </p>
         </div>
       ) : (

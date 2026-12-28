@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect } from 'react'
 import { Type, Bot, FileCode, MessageSquare, CheckCircle, Power } from 'lucide-react'
 import { Modal } from '../ui/Modal'
@@ -25,6 +26,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
   onSave,
   onClose,
 }) => {
+  const { t } = useTranslation('settings')
   const [formData, setFormData] = useState({
     name: '',
     type: 'claude-cli' as CLIAgentType,
@@ -64,10 +66,10 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
     const newErrors: Record<string, string> = {}
 
     if (!formData.name.trim()) {
-      newErrors.name = '请输入 Agent 名称'
+      newErrors.name = t('cliAgent.nameRequired')
     }
     if (!formData.executablePath.trim()) {
-      newErrors.executablePath = '请输入可执行文件路径'
+      newErrors.executablePath = t('cliAgent.pathRequired')
     }
 
     setErrors(newErrors)
@@ -91,12 +93,12 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={agent ? '编辑 CLI Agent' : '添加 CLI Agent'}
+      title={agent ? t('cliAgent.titleEdit') : t('cliAgent.titleAdd')}
       size="lg"
       footer={
         <div className="flex justify-end gap-3">
           <Button variant="ghost" size="sm" onClick={onClose}>
-            取消
+            {t('cliAgent.cancel')}
           </Button>
           <Button
             variant="outline"
@@ -104,7 +106,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
             onClick={handleSubmit}
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
           >
-            保存
+            {t('cliAgent.save')}
           </Button>
         </div>
       }
@@ -114,7 +116,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <Type size={16} className="text-macos-text-secondary" />
-            Agent 名称
+            {t('cliAgent.name')}
           </label>
           <Input
             value={formData.name}
@@ -122,7 +124,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
               setFormData({ ...formData, name: e.target.value })
               if (errors.name) setErrors({ ...errors, name: '' })
             }}
-            placeholder="例如：Claude CLI"
+            placeholder={t('cliAgent.namePlaceholder')}
             error={errors.name}
           />
         </div>
@@ -131,7 +133,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
             <Bot size={16} className="text-macos-text-secondary" />
-            Agent 类型
+            {t('cliAgent.type')}
           </label>
           <div className="grid grid-cols-3 gap-2">
             {AGENT_TYPES.map((type) => (
@@ -157,7 +159,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <FileCode size={16} className="text-macos-text-secondary" />
-            可执行文件路径
+            {t('cliAgent.path')}
           </label>
           <div className="flex gap-2">
             <Input
@@ -181,23 +183,23 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
                 }}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
               >
-                浏览
+                {t('cliAgent.browse')}
               </Button>
             )}
           </div>
-          <p className="mt-1 text-xs text-macos-text-tertiary">输入可执行文件的完整路径</p>
+          <p className="mt-1 text-xs text-macos-text-tertiary">{t('cliAgent.pathHint')}</p>
         </div>
 
         {/* 描述 */}
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <MessageSquare size={16} className="text-macos-text-secondary" />
-            描述
+            {t('cliAgent.description')}
           </label>
           <textarea
             value={formData.description}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-            placeholder="Agent 功能描述..."
+            placeholder={t('cliAgent.descriptionPlaceholder')}
             rows={3}
             className="w-full px-3 py-2.5 text-sm bg-white border border-gray-200 rounded-lg placeholder:text-macos-text-tertiary focus:outline-none focus:border-gray-400 focus:shadow-[0_4px_12px_rgba(0,0,0,0.08)] resize-none transition-[border-color,box-shadow] duration-200"
           />
@@ -213,7 +215,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
               className="w-4 h-4 accent-gray-600 border-gray-300 rounded"
             />
             <CheckCircle size={16} className="text-macos-text-secondary" />
-            <span className="text-sm text-macos-text">设为默认 Agent</span>
+            <span className="text-sm text-macos-text">{t('cliAgent.setDefault')}</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -223,7 +225,7 @@ export const CLIAgentModal: FC<CLIAgentModalProps> = ({
               className="w-4 h-4 accent-gray-600 border-gray-300 rounded"
             />
             <Power size={16} className="text-macos-text-secondary" />
-            <span className="text-sm text-macos-text">启用此 Agent</span>
+            <span className="text-sm text-macos-text">{t('cliAgent.enable')}</span>
           </label>
         </div>
       </div>

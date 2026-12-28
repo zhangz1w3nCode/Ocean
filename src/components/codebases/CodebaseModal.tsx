@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect } from 'react'
 import { Type, Eye, Edit3, Link2, FilePlus2, FolderOpen, Loader2, FileText } from 'lucide-react'
 import { Modal, Input, Button, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -34,6 +35,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
   existingNames = [],
   isBusy = false,
 }) => {
+  const { t } = useTranslation('codebases')
   const [createMode, setCreateMode] = useState<CreateMode>('select')
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -62,7 +64,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
     const base = dirPath.split('/').pop() || dirPath.split('\\').pop() || ''
     if (!base.trim()) return
     if (existingNames.includes(base)) {
-      addToast(`代码库已存在: ${base}`, 'error')
+      addToast(t('modal.exists', { name: base }), 'error')
       return
     }
     setName(base)
@@ -82,7 +84,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center">
             <Link2 size={24} className="text-blue-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">从 URL 添加</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.modes.url')}</span>
         </button>
         <button
           onClick={() => setCreateMode('blank')}
@@ -91,7 +93,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-yellow-50 flex items-center justify-center">
             <FilePlus2 size={24} className="text-yellow-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">从空项目添加</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.modes.empty')}</span>
         </button>
         <button
           onClick={handleLocalAdd}
@@ -100,7 +102,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-green-50 flex items-center justify-center">
             <FolderOpen size={24} className="text-green-500" />
           </div>
-          <span className="text-sm font-medium text-gray-700">从本地文件添加</span>
+          <span className="text-sm font-medium text-gray-700">{t('modal.modes.local')}</span>
         </button>
       </div>
     </div>
@@ -111,10 +113,10 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
     <div>
       <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
         <Type size={16} className="text-macos-text-secondary" />
-        代码库名称 *
+        {t('modal.name')}
       </label>
       <Input
-        placeholder="例如：my-project"
+        placeholder={t('modal.namePlaceholder')}
         value={name}
         autoFocus
         onChange={(e) => {
@@ -133,7 +135,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
       <div>
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
           <Link2 size={16} className="text-macos-text-secondary" />
-          仓库地址 *
+          {t('modal.url')}
         </label>
         <Input
           placeholder="https://github.com/user/repo.git"
@@ -156,7 +158,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
         <div className="flex items-center justify-between mb-1.5">
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
             <FileText size={16} className="text-macos-text-secondary" />
-            README 内容
+            {t('modal.readme')}
           </label>
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
             <button
@@ -169,7 +171,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
               }`}
             >
               <Edit3 size={14} />
-              编辑
+              {t('modal.edit')}
             </button>
             <button
               type="button"
@@ -181,14 +183,14 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
               }`}
             >
               <Eye size={14} />
-              预览
+              {t('modal.preview')}
             </button>
           </div>
         </div>
         {viewMode === 'edit' ? (
           <div className="flex-1 min-h-0">
             <MarkdownEditor
-              placeholder="在此输入项目 README 内容，支持 Markdown 格式..."
+              placeholder={t('modal.readmePlaceholder')}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               fill
@@ -199,7 +201,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
             {content.trim() ? (
               <MarkdownRenderer content={content} className="text-sm" />
             ) : (
-              <p className="text-sm text-macos-text-tertiary text-center py-8">暂无内容，将生成仅含标题的默认 README</p>
+              <p className="text-sm text-macos-text-tertiary text-center py-8">{t('modal.readmeEmptyDefault')}</p>
             )}
           </div>
         )}
@@ -213,7 +215,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
       <div className="flex items-center justify-between mb-1.5">
         <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
           <FileText size={16} className="text-macos-text-secondary" />
-          README 内容
+          {t('modal.readme')}
         </label>
         <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
           <button
@@ -226,7 +228,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
             }`}
           >
             <Edit3 size={14} />
-            编辑
+            {t('modal.edit')}
           </button>
           <button
             type="button"
@@ -238,7 +240,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
             }`}
           >
             <Eye size={14} />
-            预览
+            {t('modal.preview')}
           </button>
         </div>
       </div>
@@ -246,7 +248,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
       {viewMode === 'edit' ? (
         <div className="flex-1 min-h-0">
           <MarkdownEditor
-            placeholder="在此输入 README 内容，支持 Markdown 格式..."
+            placeholder={t('modal.readmeEditPlaceholder')}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             className="font-mono text-sm"
@@ -259,7 +261,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
             <MarkdownRenderer content={content} />
           ) : (
             <p className="text-sm text-macos-text-tertiary text-center py-8">
-              暂无内容，请切换到编辑模式输入内容
+              {t('modal.readmePreviewEmpty')}
             </p>
           )}
         </div>
@@ -299,7 +301,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
     if (createMode === 'url' && !url.trim()) fields.add('url')
     if (existingNames.includes(name.trim())) {
       setInvalidFields(new Set(['name']))
-      addToast(`代码库已存在: ${name.trim()}`, 'error')
+      addToast(t('modal.exists', { name: name.trim() }), 'error')
       return
     }
     if (fields.size > 0) {
@@ -320,7 +322,7 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
       persistLayout={mode === 'edit' || (createMode !== 'select' && createMode !== 'local')}
       isOpen={isOpen}
       onClose={onClose}
-      title={mode === 'create' ? '' : `编辑代码库 · ${editingName || ''}`}
+      title={mode === 'create' ? '' : t('modal.titleEdit', { name: editingName || '' })}
       size={mode === 'create' && (createMode === 'select' || createMode === 'local') ? 'sm' : 'xl'}
       footer={
         <div className="flex justify-end gap-3">
@@ -331,12 +333,12 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
               onClick={() => setCreateMode('select')}
               disabled={isBusy}
             >
-              返回选择
+              {t('modal.back')}
             </Button>
           )}
           {mode === 'edit' && (
             <Button variant="ghost" size="sm" onClick={onClose}>
-              取消
+              {t('modal.cancel')}
             </Button>
           )}
           {(mode === 'edit' || (createMode !== 'select' && createMode !== 'local')) && (
@@ -350,10 +352,10 @@ export const CodebaseModal: FC<CodebaseModalProps> = ({
               {isBusy ? (
                 <>
                   <Loader2 size={14} className="animate-spin mr-1.5" />
-                  处理中...
+                  {t('modal.processing')}
                 </>
               ) : (
-                mode === 'edit' ? '保存' : '添加'
+                mode === 'edit' ? t('modal.save') : t('modal.add')
               )}
             </Button>
           )}

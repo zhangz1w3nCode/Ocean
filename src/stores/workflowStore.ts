@@ -10,6 +10,7 @@ import {
   deleteWorkflowFolder,
   renameWorkflowFolder,
 } from '../utils/storage'
+import i18n from '../i18n'
 
 interface WorkflowState {
   workflows: Workflow[]
@@ -99,7 +100,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
               hasMetadata: true,
             }
           : undefined)
-      if (!workflow) return { success: false, error: '工作流不存在' }
+      if (!workflow) return { success: false, error: i18n.t('app:store.errors.workflowNotFound') }
 
       const updatedWorkflow = {
         ...workflow,

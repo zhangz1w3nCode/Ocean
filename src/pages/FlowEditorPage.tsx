@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FlowEditor } from '../components/flow/FlowEditor'
 import { useWorkflowStore } from '../stores/workflowStore'
 import { useFlowEditorStore } from '../stores/flowEditorStore'
@@ -13,21 +14,22 @@ export const FlowEditorPage: FC<FlowEditorPageProps> = ({
   workflowId,
   onBack,
 }) => {
+  const { t } = useTranslation('flow')
   const { saveWorkflowData, getWorkflowById } = useWorkflowStore()
   const { nodes, edges } = useFlowEditorStore()
   const { addToast } = useToastStore()
 
   const workflow = workflowId ? getWorkflowById(workflowId) : null
-  const workflowName = workflow?.name || (workflowId ? '未命名工作流' : '未命名工作流')
+  const workflowName = workflow?.name || t('editor.unnamedWorkflow')
 
   const handleSave = async () => {
     if (!workflowId) {
-      addToast('没有工作流ID，无法保存', 'error')
+      addToast(t('editor.saveNoId'), 'error')
       return
     }
 
     // 显示"正在保存..."，不自动消失（duration = 0）
-    const loadingToastId = addToast('正在保存...', 'info', 0)
+    const loadingToastId = addToast(t('editor.saving'), 'info', 0)
 
     const success = await saveWorkflowData(workflowId, nodes, edges)
 
@@ -36,9 +38,9 @@ export const FlowEditorPage: FC<FlowEditorPageProps> = ({
 
     // 显示结果
     if (success) {
-      addToast('保存成功', 'success')
+      addToast(t('editor.saveSuccess'), 'success')
     } else {
-      addToast('保存失败，请重试', 'error')
+      addToast(t('editor.saveFailed'), 'error')
     }
   }
 

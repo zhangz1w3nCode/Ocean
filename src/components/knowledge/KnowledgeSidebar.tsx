@@ -1,15 +1,17 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { BookOpen, Network, FolderTree } from 'lucide-react'
 import { useAppStore, type KnowledgeSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: KnowledgeSubPage; label: string; icon: typeof BookOpen }[] = [
-  { id: 'library', label: '知识库', icon: BookOpen },
-  { id: 'graph', label: '知识图谱', icon: Network },
-  { id: 'catalog', label: '知识目录', icon: FolderTree },
+  { id: 'library', label: 'nav.library', icon: BookOpen },
+  { id: 'graph', label: 'nav.graph', icon: Network },
+  { id: 'catalog', label: 'nav.catalog', icon: FolderTree },
 ]
 
 export const KnowledgeSidebar: FC = () => {
+  const { t } = useTranslation('knowledge')
   const { knowledgeSubPage, setKnowledgeSubPage } = useAppStore()
 
   return (
@@ -37,7 +39,7 @@ export const KnowledgeSidebar: FC = () => {
               )}
               {isActive && <div className="w-1" />}
               <Icon size={20} strokeWidth={1.5} />
-              <span className="flex-1 text-left">{item.label}</span>
+              <span className="flex-1 text-left">{t(item.label)}</span>
             </motion.button>
           </div>
         )

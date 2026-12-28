@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef, type FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   FolderOpen, FolderClosed, FileText,
   Eye, PencilLine, Save, FileQuestion, Code,
@@ -144,6 +145,7 @@ const TreeRow: FC<TreeRowProps> = ({
  * 读写均走文件原文，绕开 frontmatter 解析，保证回写逐字节保真。
  */
 export const KnowledgeCatalogPage: FC = () => {
+  const { t } = useTranslation('knowledge')
   const { knowledgeFiles, loadKnowledgeFiles } = useKnowledgeStore()
   // 图谱数据及其自带的线上知识列表：与 graphData 出自同一次 memo，
   // 节点 id 天然一致，用于反查邻居知识的 filepath 做跳转
@@ -273,11 +275,11 @@ export const KnowledgeCatalogPage: FC = () => {
       setDirty(false)
       // 托管开启时内容只进队列：提示入队并刷新审核列表，线上仍是已审版本（D1）
       if (outcome.queued) notifyQueuedAsset('knowledges', selectedPath)
-      else addToast('已保存', 'success')
+      else addToast(t('catalog.saved'), 'success')
       // 让知识库/知识图谱 tab 与本 tab 数据一致
       await loadKnowledgeFiles()
     } else {
-      addToast('保存失败，请重试', 'error')
+      addToast(t('catalog.saveFailed'), 'error')
     }
   }, [selectedPath, body, addToast, loadKnowledgeFiles])
 
@@ -318,9 +320,9 @@ export const KnowledgeCatalogPage: FC = () => {
           {selectedPath && (
             <div className="flex items-center gap-1 flex-shrink-0">
               {([
-                { mode: 'edit' as const, icon: PencilLine, label: '编辑' },
-                { mode: 'wysiwyg' as const, icon: Code, label: '实时编辑' },
-                { mode: 'preview' as const, icon: Eye, label: '预览' },
+                { mode: 'edit' as const, icon: PencilLine, label: 'catalog.edit' },
+                { mode: 'wysiwyg' as const, icon: Code, label: 'catalog.liveEdit' },
+                { mode: 'preview' as const, icon: Eye, label: 'catalog.preview' },
               ]).map(({ mode, icon: Icon, label }) => (
                 <button
                   key={mode}
@@ -332,12 +334,12 @@ export const KnowledgeCatalogPage: FC = () => {
                   }`}
                 >
                   <Icon size={15} />
-                  <span>{label}</span>
+                  <span>{t(label)}</span>
                 </button>
               ))}
               <button
                 onClick={() => setShowRelatedGraph((prev) => !prev)}
-                title={showRelatedGraph ? '收起相关知识' : '展开相关知识'}
+                title={showRelatedGraph ? t('catalog.collapseRelated') : t('catalog.expandRelated')}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 text-sm rounded-lg transition-colors ${
                   showRelatedGraph
                     ? 'bg-[#E5E7EB] border border-gray-300 text-gray-700'
@@ -345,7 +347,7 @@ export const KnowledgeCatalogPage: FC = () => {
                 }`}
               >
                 <Network size={15} />
-                <span>相关知识</span>
+                <span>{t('catalog.related')}</span>
               </button>
               <button
                 onClick={handleSave}
@@ -353,7 +355,7 @@ export const KnowledgeCatalogPage: FC = () => {
                 className="flex items-center gap-1.5 px-2.5 py-1.5 text-sm rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-[#E5E7EB] border border-gray-300 text-gray-700 hover:bg-gray-200"
               >
                 <Save size={15} />
-                <span>保存</span>
+                <span>{t('catalog.save')}</span>
               </button>
             </div>
           )}
@@ -426,7 +428,7 @@ export const KnowledgeCatalogPage: FC = () => {
             {/* 与左侧内容区的分隔线，同时作为拖拽调宽的把手（与文件树分隔条同一写法） */}
             <div
               onMouseDown={startRelatedResize}
-              title="拖动调整宽度"
+              title={t('catalog.dragResize')}
               className="w-px flex-shrink-0 bg-gray-200 hover:bg-gray-300 transition-colors cursor-col-resize relative group"
             >
               <div className="absolute inset-y-0 -left-1.5 -right-1.5" />

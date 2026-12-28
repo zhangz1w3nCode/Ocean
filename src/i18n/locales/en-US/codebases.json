@@ -1,0 +1,62 @@
+{
+  "page": {
+    "create": "Add Repository",
+    "searchTitle": "Search codebases",
+    "search": "Search",
+    "deleteTitle": "Delete Codebase",
+    "deleteMessage": "Delete this codebase? This removes the codebase directory and all of its files, and cannot be undone.",
+    "deleteSuccess": "Codebase deleted",
+    "deleteFailed": "Failed to delete codebase. Please try again.",
+    "toast": {
+      "readmeFailed": "Couldn't read the codebase README; edit cancelled",
+      "cloneSuccess": "Codebase cloned",
+      "copySuccess": "Codebase copied",
+      "createSuccess": "Codebase created",
+      "addFailed": "Failed to add codebase. Check the name, address and path and try again.",
+      "readmeSuccess": "README updated",
+      "readmeUpdateFailed": "Failed to update README. Please try again."
+    }
+  },
+  "modal": {
+    "titleEdit": "Edit Codebase · {{name}}",
+    "modes": {
+      "url": "From URL",
+      "empty": "Empty project",
+      "local": "From local files"
+    },
+    "name": "Codebase name *",
+    "namePlaceholder": "e.g. my-project",
+    "url": "Repository URL *",
+    "readme": "README",
+    "edit": "Edit",
+    "preview": "Preview",
+    "readmePlaceholder": "Enter the project README. Markdown is supported...",
+    "readmeEmptyDefault": "No content yet; a default README with only a title will be created",
+    "readmePreviewEmpty": "No content yet. Switch to edit mode to add some.",
+    "readmeEditPlaceholder": "Enter the README. Markdown is supported...",
+    "back": "Back",
+    "cancel": "Cancel",
+    "processing": "Working...",
+    "save": "Save",
+    "add": "Add",
+    "exists": "Codebase already exists: {{name}}"
+  },
+  "sidebar": {
+    "manage": "Manage",
+    "settings": "Settings"
+  },
+  "card": {
+    "noReadme": "No README yet"
+  },
+  "detail": {
+    "close": "Close",
+    "edit": "Edit",
+    "loadingReadme": "Loading README...",
+    "emptyReadme": "No README yet"
+  },
+  "actions": {
+    "create": "create codebase",
+    "update": "update codebase",
+    "delete": "delete codebase"
+  }
+}

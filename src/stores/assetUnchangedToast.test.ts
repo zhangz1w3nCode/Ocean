@@ -5,7 +5,7 @@ import { useAgentStore } from './agentStore'
 import { useResourceStore } from './resourceStore'
 import { useWorkflowStore } from './workflowStore'
 import { useToastStore } from './toastStore'
-import { UNCHANGED_ASSET_MESSAGE } from '../utils/reviewFeedback'
+import { getUnchangedAssetMessage } from '../utils/reviewFeedback'
 
 /**
  * 桌面端「无内容变更不入队」的回归：与 CLI 同一句提示，且绝不能再报「已进入审核队列」。
@@ -41,7 +41,7 @@ const unchangedToasts = () => useToastStore.getState().toasts
 const expectOnlyUnchangedToast = (): void => {
   const toasts = unchangedToasts()
   expect(toasts).toHaveLength(1)
-  expect(toasts[0].message).toBe(UNCHANGED_ASSET_MESSAGE)
+  expect(toasts[0].message).toBe(getUnchangedAssetMessage())
   expect(toasts[0].message).toBe('与线上无差异，未入队')
   // 没入队就不能出现队列提示
   expect(toasts.some((t) => t.message.includes('已进入审核队列'))).toBe(false)

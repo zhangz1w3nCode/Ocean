@@ -1,4 +1,5 @@
 import type { AssetKind, ReferenceEdge, ReferenceGraphData, ReferenceNode } from '../../types'
+import i18n from '../../i18n'
 import { getReferenceType } from '../ui/MarkdownRenderer/WikiLink'
 
 export const REFERENCE_KIND_ORDER: AssetKind[] = [
@@ -130,5 +131,5 @@ export function toReferenceForceGraphData(graph: ReferenceGraphData): ReferenceF
 
 /** 审核详情固定文案；N 为直接入向资产数（去重，由主进程保证）。 */
 export function referenceImpactText(count: number): string {
-  return `本次变更影响 ${count} 处引用`
+  return i18n.t('reference:model.impact', { count })
 }

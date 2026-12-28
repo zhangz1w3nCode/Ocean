@@ -2,6 +2,7 @@ import type { FC } from 'react'
 import { useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface ConfirmModalProps {
   isOpen: boolean
@@ -17,11 +18,12 @@ export const ConfirmModal: FC<ConfirmModalProps> = ({
   isOpen,
   title,
   message,
-  confirmText = '确认',
-  cancelText = '取消',
+  confirmText,
+  cancelText,
   onConfirm,
   onCancel,
 }) => {
+  const { t } = useTranslation('ui')
   // 监听 ESC 键关闭弹窗
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -77,13 +79,13 @@ export const ConfirmModal: FC<ConfirmModalProps> = ({
                   onClick={onCancel}
                   className="flex-1 py-2.5 text-sm text-macos-text-secondary hover:bg-gray-50 transition-colors border-r border-gray-100"
                 >
-                  {cancelText}
+                  {cancelText ?? t('confirmModal.cancel')}
                 </button>
                 <button
                   onClick={onConfirm}
                   className="flex-1 py-2.5 text-sm text-gray-700 font-medium hover:bg-gray-50 transition-colors"
                 >
-                  {confirmText}
+                  {confirmText ?? t('confirmModal.confirm')}
                 </button>
               </div>
             </motion.div>

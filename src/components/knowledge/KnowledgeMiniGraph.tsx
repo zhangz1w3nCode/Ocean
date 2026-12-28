@@ -8,6 +8,7 @@
  */
 
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -46,6 +47,7 @@ export const KnowledgeMiniGraph: FC<KnowledgeMiniGraphProps> = ({
   focusNodeId,
   centerSizeBy = 'none',
 }) => {
+  const { t } = useTranslation('knowledge')
   // 局部小图常驻渲染，无开合语义；保留 embedded 常量以沿用原组件的内嵌分支行为
   const embedded = true
   const active = true
@@ -923,8 +925,8 @@ export const KnowledgeMiniGraph: FC<KnowledgeMiniGraphProps> = ({
                   <div className="h-full flex items-center justify-center">
                     <div className="text-center">
                       <Network size={48} className="text-gray-300 mx-auto mb-4" />
-                      <p className="text-gray-500">暂无知识数据</p>
-                      <p className="text-sm text-gray-400 mt-1">创建知识后可查看图谱</p>
+                      <p className="text-gray-500">{t('graph.emptyTitle')}</p>
+                      <p className="text-sm text-gray-400 mt-1">{t('graph.emptyHint')}</p>
                     </div>
                   </div>
                 )}

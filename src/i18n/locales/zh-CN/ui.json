@@ -1,0 +1,86 @@
+{
+  "dropdown": {
+    "placeholder": "请选择"
+  },
+  "confirmModal": {
+    "confirm": "确认",
+    "cancel": "取消"
+  },
+  "optimize": {
+    "defaultTitle": "优化内容",
+    "button": {
+      "compare": "对比",
+      "clearResult": "清除结果",
+      "cancel": "取消",
+      "optimize": "优化",
+      "optimizing": "优化中...",
+      "useResult": "确认使用"
+    },
+    "targetLabel": "优化目标",
+    "resultLabel": "优化结果",
+    "oldTitle": "原始内容",
+    "newTitle": "优化后内容",
+    "toast": {
+      "missingTarget": "请输入优化目标",
+      "noProvider": "请先在设置中配置并启用 LLM 提供商",
+      "missingBaseUrl": "请先配置 Base URL",
+      "missingApiKey": "请先配置 API Key",
+      "missingModel": "请先配置默认模型",
+      "callFailed": "LLM 调用失败",
+      "done": "优化完成",
+      "failed": "优化失败: {{error}}",
+      "noResult": "暂无优化结果"
+    }
+  },
+  "diff": {
+    "title": "内容对比",
+    "removed": "删除的内容",
+    "added": "新增的内容",
+    "unchanged": "未改变的内容",
+    "oldTitle": "原始内容",
+    "newTitle": "优化后内容",
+    "counts": {
+      "removed": "删除 {{count}} 行",
+      "added": "新增 {{count}} 行",
+      "unchanged": "未改变 {{count}} 行"
+    }
+  },
+  "referenceSelect": {
+    "searchPlaceholder": "搜索引用项...",
+    "noMatch": "没有找到匹配的引用项",
+    "noContent": "暂无内容",
+    "libraryPrefix": "引用{{name}}",
+    "hints": {
+      "leftRight": "左右键切换分类",
+      "upDown": "上下键导航",
+      "enter": "Enter 选择",
+      "esc": "Esc 关闭"
+    }
+  },
+  "referenceTypes": {
+    "agents": "智能体",
+    "nodes": "节点",
+    "workflows": "工作流",
+    "resources": "资源文件",
+    "skills": "技能",
+    "knowledges": "知识",
+    "codebases": "代码库",
+    "resourceShort": "资源",
+    "referenceShort": "引用"
+  },
+  "markdownEditor": {
+    "addRelation": "添加关系（可选）",
+    "relationPlaceholder": "输入关系名称，如：父子、依赖、关联...",
+    "back": "返回",
+    "confirm": "确认",
+    "referenceLabel": "引用: "
+  },
+  "status": {
+    "pending": "待执行",
+    "running": "执行中",
+    "completed": "已完成",
+    "active": "执行中",
+    "failed": "失败",
+    "unknown": "未知"
+  }
+}

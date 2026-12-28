@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { UNCHANGED_ASSET_MESSAGE, notifyQueuedAsset, notifyUnchangedAsset, shouldShowAssetWriteSuccessToast } from './reviewFeedback'
+import { getUnchangedAssetMessage, notifyQueuedAsset, notifyUnchangedAsset, shouldShowAssetWriteSuccessToast } from './reviewFeedback'
 import { useToastStore } from '../stores/toastStore'
 
 beforeEach(() => {
@@ -24,7 +24,7 @@ describe('reviewFeedback', () => {
     notifyUnchangedAsset()
     const toasts = useToastStore.getState().toasts
     expect(toasts).toHaveLength(1)
-    expect(toasts[0].message).toBe(UNCHANGED_ASSET_MESSAGE)
+    expect(toasts[0].message).toBe(getUnchangedAssetMessage())
     expect(toasts[0].message).toBe('与线上无差异，未入队')
     expect(toasts.some((t) => t.message.includes('已进入审核队列'))).toBe(false)
   })

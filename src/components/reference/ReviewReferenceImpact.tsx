@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { AlertCircle, ChevronDown, ChevronUp, Loader2, RefreshCw } from 'lucide-react'
 import type { AssetKind, ReferenceImpactData } from '../../types'
@@ -13,6 +14,7 @@ interface ReviewReferenceImpactProps {
 }
 
 export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, name }) => {
+  const { t } = useTranslation('review')
   const [impact, setImpact] = useState<ReferenceImpactData>({ count: 0, references: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -46,12 +48,12 @@ export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, na
         {loading ? (
           <>
             <Loader2 size={13} className="animate-spin text-macos-text-tertiary" />
-            <span className="text-macos-text-tertiary">正在读取已通过版本的引用关系…</span>
+            <span className="text-macos-text-tertiary">{t('referenceImpact.loading')}</span>
           </>
         ) : error ? (
           <>
             <AlertCircle size={13} className="shrink-0 text-macos-error" />
-            <span className="min-w-0 flex-1 truncate text-macos-error" title={error}>引用影响读取失败：{error}</span>
+            <span className="min-w-0 flex-1 truncate text-macos-error" title={error}>{t('referenceImpact.readFailed', { error })}</span>
             <button
               type="button"
               onClick={(event) => {
@@ -59,7 +61,7 @@ export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, na
                 setReloadKey((value) => value + 1)
               }}
               className="shrink-0 text-macos-text-tertiary hover:text-macos-text"
-              title="重试"
+              title={t('referenceImpact.retry')}
             >
               <RefreshCw size={13} />
             </button>
@@ -67,7 +69,7 @@ export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, na
         ) : (
           <>
             <span className="font-medium text-macos-text">{referenceImpactText(impact.count)}</span>
-            <span className="text-macos-text-tertiary">（基于已通过版本）</span>
+            <span className="text-macos-text-tertiary">{t('referenceImpact.basedOnApproved')}</span>
             {impact.count > 0 && (
               <button
                 type="button"
@@ -77,14 +79,14 @@ export const ReviewReferenceImpact: FC<ReviewReferenceImpactProps> = ({ kind, na
                 }}
                 className="ml-auto inline-flex shrink-0 items-center gap-1 text-macos-text-secondary hover:text-macos-text"
               >
-                {expanded ? '收起' : '展开列表'}
+                {expanded ? t('referenceImpact.collapse') : t('referenceImpact.expand')}
                 {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
               </button>
             )}
           </>
         )}
       </div>
-      <p className="mt-1 text-[11px] text-macos-text-tertiary">按直接入向资产去重；线上数据不包含本条待审改动</p>
+      <p className="mt-1 text-[11px] text-macos-text-tertiary">{t('referenceImpact.hint')}</p>
       {expanded && impact.count > 0 && (
         <div className="mt-2 overflow-hidden rounded-macos border border-macos-border bg-macos-card">
           {impact.references.map((reference) => (

@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Handle, Position } from '@xyflow/react'
 import { GitBranch } from 'lucide-react'
 import { useFlowEditorStore } from '../../../stores/flowEditorStore'
@@ -16,6 +17,7 @@ interface DecisionNodeProps {
 }
 
 export const DecisionNode: FC<DecisionNodeProps> = ({ data, selected, id }) => {
+  const { t } = useTranslation('flow')
   const connectingNodeId = useFlowEditorStore((state) => state.connectingNodeId)
   const hoveredNodeId = useFlowEditorStore((state) => state.hoveredNodeId)
   const isConnecting = connectingNodeId === id
@@ -55,7 +57,7 @@ export const DecisionNode: FC<DecisionNodeProps> = ({ data, selected, id }) => {
       {/* 没有分支时的提示 */}
       {branches.length === 0 && (
         <div className="mt-2 text-xs text-gray-400 italic">
-          请在右侧面板添加分支
+          {t('decision.empty')}
         </div>
       )}
 
@@ -92,7 +94,7 @@ export const DecisionNode: FC<DecisionNodeProps> = ({ data, selected, id }) => {
                   </span>
                   {/* 分支名称 */}
                   <span className="text-xs font-medium text-gray-700">
-                    {isOtherBranch ? '其他' : (branch.name || `分支${index + 1}`)}
+                    {isOtherBranch ? t('decision.other') : (branch.name || t('decision.branch', { n: index + 1 }))}
                   </span>
                 </div>
                 {/* 分支文案 */}
@@ -102,7 +104,7 @@ export const DecisionNode: FC<DecisionNodeProps> = ({ data, selected, id }) => {
                 {/* "其他"分支固定文案 */}
                 {isOtherBranch && (
                   <p className="text-xs text-gray-500 ml-7 mt-0.5">
-                    均不符合"上述分类"的进入本分支
+                    {t('decision.otherDesc')}
                   </p>
                 )}
               </div>

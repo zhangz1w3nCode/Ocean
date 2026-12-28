@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, Bot, Cpu, Palette, Eye, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -27,12 +28,12 @@ const modelOptions: { id: string; label: string; color: string; bgColor: string 
 
 // 颜色选项
 const colorOptions: { id: string; label: string; color: string; bgColor: string }[] = [
-  { id: 'blue', label: '蓝色', color: '#007AFF', bgColor: '#E3F2FD' },
-  { id: 'green', label: '绿色', color: '#34C759', bgColor: '#E8F5E9' },
-  { id: 'purple', label: '紫色', color: '#5856D6', bgColor: '#EDE7F6' },
-  { id: 'yellow', label: '黄色', color: '#FF9500', bgColor: '#FFF3E0' },
-  { id: 'red', label: '红色', color: '#FF3B30', bgColor: '#FFEBEE' },
-  { id: 'orange', label: '橙色', color: '#FF9500', bgColor: '#FFF3E0' },
+  { id: 'blue', label: 'colors.blue', color: '#007AFF', bgColor: '#E3F2FD' },
+  { id: 'green', label: 'colors.green', color: '#34C759', bgColor: '#E8F5E9' },
+  { id: 'purple', label: 'colors.purple', color: '#5856D6', bgColor: '#EDE7F6' },
+  { id: 'yellow', label: 'colors.yellow', color: '#FF9500', bgColor: '#FFF3E0' },
+  { id: 'red', label: 'colors.red', color: '#FF3B30', bgColor: '#FFEBEE' },
+  { id: 'orange', label: 'colors.orange', color: '#FF9500', bgColor: '#FFF3E0' },
 ]
 
 export const AgentModal: FC<AgentModalProps> = ({
@@ -43,6 +44,7 @@ export const AgentModal: FC<AgentModalProps> = ({
   initialData,
   existingNames = [],
 }) => {
+  const { t } = useTranslation('agents')
   const { addToast } = useToastStore()
   const side = assetRootToSide(useSettingsStore((state) => state.assetRoot))
   const piLike = isPiLikeSide(side)
@@ -112,21 +114,21 @@ export const AgentModal: FC<AgentModalProps> = ({
     // 验证智能体名称
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入智能体名称', 'warning')
+      addToast(t('modal.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     // 创建模式下检查名称唯一性
     if (mode === 'create' && existingNames.includes(name.trim())) {
-      addToast('智能体名称已存在，请使用其他名称', 'warning')
+      addToast(t('modal.toast.nameExists'), 'warning')
       return
     }
 
     // 验证内容
     if (!content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入智能体内容', 'warning')
+      addToast(t('modal.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -147,12 +149,12 @@ export const AgentModal: FC<AgentModalProps> = ({
       // 托管开启时只进审核队列（store 已弹入队提示），不再谎报创建成功；
       // 无内容变更时什么都没落盘（store 已弹「与线上无差异，未入队」），同样不能报成功
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
-        addToast(mode === 'create' ? '智能体创建成功' : '智能体更新成功', 'success')
+        addToast(mode === 'create' ? t('modal.toast.createSuccess') : t('modal.toast.updateSuccess'), 'success')
       }
       handleClose(true)
     } else {
       // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案
-      addToast(outcome.error || (mode === 'create' ? '智能体创建失败，请重试' : '智能体更新失败，请重试'), 'error')
+      addToast(outcome.error || (mode === 'create' ? t('modal.toast.createFailed') : t('modal.toast.updateFailed')), 'error')
     }
   }
 
@@ -189,12 +191,12 @@ export const AgentModal: FC<AgentModalProps> = ({
         layoutKey="agent"
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={mode === 'create' ? '创建新智能体' : '编辑智能体'}
+        title={mode === 'create' ? t('modal.titleCreate') : t('modal.titleEdit')}
         size="xl"
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-              取消
+              {t('modal.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -202,7 +204,7 @@ export const AgentModal: FC<AgentModalProps> = ({
               onClick={handleSubmit}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              {mode === 'create' ? '创建' : '保存'}
+              {mode === 'create' ? t('modal.create') : t('modal.save')}
             </Button>
           </div>
         }
@@ -212,10 +214,10 @@ export const AgentModal: FC<AgentModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Type size={16} className="text-macos-text-secondary" />
-              智能体名称 *
+              {t('modal.name')}
             </label>
             <Input
-              placeholder="例如：doc-agent"
+              placeholder={t('modal.namePlaceholder')}
               value={name}
               onChange={(e) => {
                 setName(e.target.value)
@@ -226,7 +228,7 @@ export const AgentModal: FC<AgentModalProps> = ({
               invalid={invalidFields.has('name')}
             />
             {mode === 'edit' && (
-              <p className="mt-1 text-xs text-macos-text-tertiary">编辑模式下智能体名称不可修改</p>
+              <p className="mt-1 text-xs text-macos-text-tertiary">{t('modal.nameImmutable')}</p>
             )}
           </div>
 
@@ -234,10 +236,10 @@ export const AgentModal: FC<AgentModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} className="text-macos-text-secondary" />
-              智能体描述
+              {t('modal.description')}
             </label>
             <Textarea
-              placeholder="简要描述这个智能体的用途..."
+              placeholder={t('modal.descriptionPlaceholder')}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
@@ -248,13 +250,13 @@ export const AgentModal: FC<AgentModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
               <Cpu size={16} className="text-macos-text-secondary" />
-              模型选择
+              {t('modal.model')}
             </label>
             {piLike ? (
               <Input
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                placeholder={side === 'codex' ? '如 gpt-5.2-codex' : '如 Alibaba/deepseek-v4-flash-0731'}
+                placeholder={side === 'codex' ? t('modal.modelCodexPlaceholder') : t('modal.modelDefaultPlaceholder')}
               />
             ) : (
             <div className="flex items-center gap-2">
@@ -288,7 +290,7 @@ export const AgentModal: FC<AgentModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-2">
               <Palette size={16} className="text-macos-text-secondary" />
-              图标颜色
+              {t('modal.iconColor')}
             </label>
             <div className="flex items-center gap-2">
               {colorOptions.map((opt) => {
@@ -311,7 +313,7 @@ export const AgentModal: FC<AgentModalProps> = ({
                       className="w-3 h-3 rounded-full"
                       style={{ backgroundColor: opt.color }}
                     />
-                    {opt.label}
+                    {t(opt.label)}
                   </button>
                 )
               })}
@@ -324,7 +326,7 @@ export const AgentModal: FC<AgentModalProps> = ({
             <div className="flex items-center justify-between mb-1.5">
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
                 <Bot size={16} className="text-macos-text-secondary" />
-                角色指令内容 *
+                {t('modal.content')}
               </label>
               {/* 编辑/预览切换 */}
               <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -338,7 +340,7 @@ export const AgentModal: FC<AgentModalProps> = ({
                   }`}
                 >
                   <Edit3 size={14} />
-                  编辑
+                  {t('common:actions.edit')}
                 </button>
                 <button
                   type="button"
@@ -350,7 +352,7 @@ export const AgentModal: FC<AgentModalProps> = ({
                   }`}
                 >
                   <Eye size={14} />
-                  预览
+                  {t('common:actions.preview')}
                 </button>
               </div>
             </div>
@@ -358,7 +360,7 @@ export const AgentModal: FC<AgentModalProps> = ({
             {/* 编辑模式 */}
             {viewMode === 'edit' && (
               <MarkdownEditor
-                placeholder="在此输入智能体的角色指令内容，支持 Markdown 格式...&#10;&#10;例如：&#10;# 角色&#10;- 你是一个充分理解人类自然语言的助手...&#10;&#10;提示：输入@和%可引用其他业务内容"
+                placeholder={t('modal.contentPlaceholder')}
                 value={content}
                 onChange={(e) => {
                   setContent(e.target.value)
@@ -382,7 +384,7 @@ export const AgentModal: FC<AgentModalProps> = ({
                   <MarkdownRenderer content={content} />
                 ) : (
                   <p className="text-sm text-macos-text-tertiary text-center py-8">
-                    暂无内容，请切换到编辑模式输入内容
+                    {t('modal.emptyContent')}
                   </p>
                 )}
               </div>
@@ -394,10 +396,10 @@ export const AgentModal: FC<AgentModalProps> = ({
       {/* 确认关闭弹窗 */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('exitConfirm.title')}
+        message={t('exitConfirm.message')}
+        confirmText={t('exitConfirm.confirm')}
+        cancelText={t('exitConfirm.cancel')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />

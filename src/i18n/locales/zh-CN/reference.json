@@ -1,0 +1,62 @@
+{
+  "graph": {
+    "global": "全局",
+    "loading": "正在读取引用图",
+    "emptyAll": "暂无引用数据",
+    "centerNoRefs": "该中心在已通过版本中没有引用关系",
+    "willShow": "资产之间产生引用后会显示在这里",
+    "noNodes": "当前筛选下没有节点",
+    "missingTarget": "缺失目标",
+    "incomingOutgoing": "入向 {{in}} · 出向 {{out}}",
+    "reference": "引用",
+    "moreRefs": "另有 {{count}} 条引用",
+    "relations": "引用关系",
+    "searchCenter": "搜索中心资产",
+    "searchName": "搜索资产名称",
+    "typeToSearch": "输入资产名称搜索",
+    "noMatch": "无匹配资产",
+    "refresh": "刷新引用图",
+    "graphSettings": "图谱设置",
+    "closeSettings": "关闭设置",
+    "center": "中心资产",
+    "clearCenter": "清除中心资产",
+    "clear": "清除",
+    "depth": "深度",
+    "showTypes": "显示资产类型",
+    "selectAll": "全选",
+    "clearAll": "清空",
+    "showKind": "显示{{kind}}",
+    "showMissing": "显示缺失目标",
+    "sizeBy": "节点大小依据",
+    "byDegree": "引用度数",
+    "fixedSize": "统一大小",
+    "nodeSize": "节点大小",
+    "showRelationLabel": "展示关系标签",
+    "linkLength": "连线长度",
+    "labelSize": "节点标签大小",
+    "reset": "重置为默认"
+  },
+  "model": {
+    "impact": "本次变更影响 {{count}} 处引用"
+  },
+  "edge": {
+    "related": "关联",
+    "reference": "引用",
+    "agent": "引用智能体",
+    "node": "引用节点",
+    "workflow": "引用工作流",
+    "resource": "引用资源",
+    "ability": "引用能力",
+    "skill": "引用技能",
+    "knowledge": "引用知识"
+  },
+  "library": {
+    "agents": "智能体库",
+    "nodes": "节点库",
+    "workflows": "工作流库",
+    "resources": "资源文件库",
+    "skills": "技能库",
+    "knowledges": "知识库",
+    "codebases": "代码库"
+  }
+}

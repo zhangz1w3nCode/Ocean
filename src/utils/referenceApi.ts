@@ -4,17 +4,18 @@ import type {
   ReferenceImpactData,
   ReferenceNode,
 } from '../types'
+import i18n from '../i18n'
 
 const requiredApi = () => {
   const api = window.electronAPI
   if (!api?.referenceIn || !api.referenceOut || !api.referenceGraph || !api.referenceImpact) {
-    throw new Error('当前环境不支持资产引用查询')
+    throw new Error(i18n.t('app:referenceErrors.unsupported'))
   }
   return api
 }
 
 const unwrap = <T>(result: { success: boolean; data?: T; error?: string }, fallback: T): T => {
-  if (!result.success) throw new Error(result.error || '资产引用查询失败')
+  if (!result.success) throw new Error(result.error || i18n.t('app:referenceErrors.failed'))
   return result.data ?? fallback
 }
 

@@ -1,0 +1,30 @@
+{
+  "llm": {
+    "missingApiKey": "No API key found for {{provider}}",
+    "callFailed": "LLM call failed",
+    "desktopOnly": "LLM calls require the desktop app",
+    "testFailed": "Connection test failed",
+    "testDesktopOnly": "LLM connection tests require the desktop app",
+    "emptyResponse": "The LLM returned empty content",
+    "customProvider": "Custom (OpenAI compatible)",
+    "unknownError": "Unknown error"
+  },
+  "store": {
+    "loading": {
+      "config": "Loading configuration...",
+      "openProject": "Opening project...",
+      "initProject": "Initializing project..."
+    },
+    "errors": {
+      "setProjectPath": "Failed to set the project path",
+      "initProjectDir": "Failed to initialize the project directory",
+      "workflowNotFound": "Workflow not found",
+      "codebaseUnavailable": "Codebase module unavailable ({{action}}): this environment has no renderer-side Node access. Use the Ocean desktop app."
+    }
+  },
+  "referenceErrors": {
+    "unsupported": "Asset reference queries aren't supported in this environment",
+    "failed": "Asset reference query failed"
+  },
+  "desktopOnly": "Requires the desktop app"
+}

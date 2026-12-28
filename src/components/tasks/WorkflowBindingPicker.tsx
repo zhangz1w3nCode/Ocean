@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Plus, Check, X, ChevronLeft } from 'lucide-react'
 
@@ -23,6 +24,7 @@ export const WorkflowBindingPicker: FC<WorkflowBindingPickerProps> = ({
   instancesByWorkflow,
   onChange,
 }) => {
+  const { t } = useTranslation('tasks')
   const [isOpen, setIsOpen] = useState(false)
   const [activeWorkflow, setActiveWorkflow] = useState('')
   const popoverRef = useRef<HTMLDivElement>(null)
@@ -63,7 +65,7 @@ export const WorkflowBindingPicker: FC<WorkflowBindingPickerProps> = ({
           {chipLabel}
           <button
             type="button"
-            title="移除绑定"
+            title={t('workflowBinding.remove')}
             onClick={() => onChange({ workflow: '', instance: '' })}
             className="ml-0.5 hover:text-gray-800 transition-colors"
           >
@@ -83,7 +85,7 @@ export const WorkflowBindingPicker: FC<WorkflowBindingPickerProps> = ({
           }`}
         >
           {isOpen ? <X size={14} /> : <Plus size={14} />}
-          {isOpen ? '收起' : '添加工作流'}
+          {isOpen ? t('workflowBinding.collapse') : t('workflowBinding.add')}
         </button>
 
         {isOpen && (
@@ -91,7 +93,7 @@ export const WorkflowBindingPicker: FC<WorkflowBindingPickerProps> = ({
             {activeWorkflow === '' ? (
               <>
                 {workflows.length === 0 && (
-                  <p className="px-3 py-2 text-xs text-macos-text-tertiary">暂无工作流，可先在「工作流」页创建</p>
+                  <p className="px-3 py-2 text-xs text-macos-text-tertiary">{t('workflowBinding.emptyWorkflows')}</p>
                 )}
                 {workflows.map((wf) => (
                   <button
@@ -116,7 +118,7 @@ export const WorkflowBindingPicker: FC<WorkflowBindingPickerProps> = ({
                   className="w-full flex items-center gap-1 px-3 py-1.5 text-xs rounded-md text-macos-text-secondary hover:bg-gray-50 transition-colors"
                 >
                   <ChevronLeft size={14} />
-                  返回工作流列表
+                  {t('workflowBinding.back')}
                 </button>
                 <div className="px-3 py-1 text-xs text-macos-text-tertiary truncate" title={activeWorkflow}>{activeWorkflow}</div>
                 <button
@@ -124,11 +126,11 @@ export const WorkflowBindingPicker: FC<WorkflowBindingPickerProps> = ({
                   onClick={() => select(activeWorkflow, '')}
                   className={rowClass(workflow === activeWorkflow && instance === '')}
                 >
-                  <span>仅绑定该工作流</span>
+                  <span>{t('workflowBinding.bindThis')}</span>
                   {workflow === activeWorkflow && instance === '' && <Check size={14} className="flex-shrink-0 text-gray-400" />}
                 </button>
                 {instances.length === 0 && (
-                  <p className="px-3 py-1.5 text-xs text-macos-text-tertiary">该工作流暂无实例</p>
+                  <p className="px-3 py-1.5 text-xs text-macos-text-tertiary">{t('workflowBinding.emptyInstances')}</p>
                 )}
                 {instances.map((id) => {
                   const selected = workflow === activeWorkflow && instance === id

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ReferenceItem, ReferenceCategory } from '../types'
 import { useAgentStore } from '../stores/agentStore'
 import { useNodeStore } from '../stores/nodeStore'
@@ -13,19 +14,22 @@ interface UseReferenceItemsOptions {
   excludePath?: string  // 排除特定路径（如 "agents/xxx.md"）
 }
 
-// 库引用配置（路径由 buildReferencePath 统一生成）
-const libraryConfig: { category: ReferenceCategory; name: string }[] = [
-  { category: 'agents', name: '智能体库' },
-  { category: 'nodes', name: '节点库' },
-  { category: 'workflows', name: '工作流库' },
-  { category: 'resources', name: '资源文件库' },
-  { category: 'skills', name: '技能库' },
-  { category: 'knowledges', name: '知识库' },
-  { category: 'codebases', name: '代码库' },
+// 库引用配置（路径由 buildReferencePath 统一生成）。
+// 模块顶层只能存 key：main.tsx 的静态 import 早于 initI18n()，此处求值 t() 会得到空串，
+// 且常量不会随后恢复。文案在 hook 内随语言变化实时解析。
+const libraryConfig: { category: ReferenceCategory; labelKey: string }[] = [
+  { category: 'agents', labelKey: 'library.agents' },
+  { category: 'nodes', labelKey: 'library.nodes' },
+  { category: 'workflows', labelKey: 'library.workflows' },
+  { category: 'resources', labelKey: 'library.resources' },
+  { category: 'skills', labelKey: 'library.skills' },
+  { category: 'knowledges', labelKey: 'library.knowledges' },
+  { category: 'codebases', labelKey: 'library.codebases' },
 ]
 
 export function useReferenceItems(options: UseReferenceItemsOptions = {}): ReferenceItem[] {
   const { excludePath } = options
+  const { t } = useTranslation('reference')
 
   const agentFiles = useAgentStore((state) => state.agentFiles)
   const nodeDefinitions = useNodeStore((state) => state.nodeDefinitions)
@@ -44,7 +48,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (agentLibraryPath !== excludePath) {
       items.push({
         id: 'library-agents',
-        name: agentLibrary.name,
+        name: t(agentLibrary.labelKey),
         category: 'agents',
         path: agentLibraryPath,
         isLibrary: true,
@@ -69,7 +73,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (nodeLibraryPath !== excludePath) {
       items.push({
         id: 'library-nodes',
-        name: nodeLibrary.name,
+        name: t(nodeLibrary.labelKey),
         category: 'nodes',
         path: nodeLibraryPath,
         isLibrary: true,
@@ -94,7 +98,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (workflowLibraryPath !== excludePath) {
       items.push({
         id: 'library-workflows',
-        name: workflowLibrary.name,
+        name: t(workflowLibrary.labelKey),
         category: 'workflows',
         path: workflowLibraryPath,
         isLibrary: true,
@@ -120,7 +124,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (resourceLibraryPath !== excludePath) {
       items.push({
         id: 'library-resources',
-        name: resourceLibrary.name,
+        name: t(resourceLibrary.labelKey),
         category: 'resources',
         path: resourceLibraryPath,
         isLibrary: true,
@@ -146,7 +150,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (skillLibraryPath !== excludePath) {
       items.push({
         id: 'library-skills',
-        name: skillLibrary.name,
+        name: t(skillLibrary.labelKey),
         category: 'skills',
         path: skillLibraryPath,
         isLibrary: true,
@@ -171,7 +175,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (knowledgeLibraryPath !== excludePath) {
       items.push({
         id: 'library-knowledges',
-        name: knowledgeLibrary.name,
+        name: t(knowledgeLibrary.labelKey),
         category: 'knowledges',
         path: knowledgeLibraryPath,
         isLibrary: true,
@@ -197,7 +201,7 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     if (codebaseLibraryPath !== excludePath) {
       items.push({
         id: 'library-codebases',
-        name: codebaseLibrary.name,
+        name: t(codebaseLibrary.labelKey),
         category: 'codebases',
         path: codebaseLibraryPath,
         isLibrary: true,
@@ -217,5 +221,5 @@ export function useReferenceItems(options: UseReferenceItemsOptions = {}): Refer
     })
 
     return items
-  }, [excludePath, agentFiles, nodeDefinitions, workflows, resourceFiles, skillFiles, knowledgeFiles, codebases])
+  }, [t, excludePath, agentFiles, nodeDefinitions, workflows, resourceFiles, skillFiles, knowledgeFiles, codebases])
 }

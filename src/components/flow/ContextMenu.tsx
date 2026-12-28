@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef } from 'react'
 import type { Node, Edge } from '@xyflow/react'
 import {
@@ -49,6 +50,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
   onUndo,
   onRedo,
 }) => {
+  const { t } = useTranslation('flow')
   const menuRef = useRef<HTMLDivElement>(null)
 
   // 点击外部关闭
@@ -77,7 +79,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
   const canvasItems: ContextMenuItem[] = [
     {
       icon: <Plus size={14} />,
-      label: '添加开始节点',
+      label: 'contextMenu.addStart',
       onClick: () => {
         onAddNode?.('start', position)
         onClose()
@@ -85,7 +87,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
     },
     {
       icon: <Plus size={14} />,
-      label: '添加处理节点',
+      label: 'contextMenu.addProcess',
       onClick: () => {
         onAddNode?.('process', position)
         onClose()
@@ -93,7 +95,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
     },
     {
       icon: <Plus size={14} />,
-      label: '添加分支节点',
+      label: 'contextMenu.addDecision',
       onClick: () => {
         onAddNode?.('decision', position)
         onClose()
@@ -102,7 +104,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
     { divider: true, label: '', onClick: () => {} },
     {
       icon: <Undo2 size={14} />,
-      label: '撤销',
+      label: 'contextMenu.undo',
       onClick: () => {
         onUndo?.()
         onClose()
@@ -110,7 +112,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
     },
     {
       icon: <Redo2 size={14} />,
-      label: '重做',
+      label: 'contextMenu.redo',
       onClick: () => {
         onRedo?.()
         onClose()
@@ -122,7 +124,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
   const nodeItems: ContextMenuItem[] = [
     {
       icon: <Pencil size={14} />,
-      label: '编辑节点',
+      label: 'contextMenu.editNode',
       onClick: () => {
         if (node) onEditNode?.(node.id)
         onClose()
@@ -130,7 +132,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
     },
     {
       icon: <Copy size={14} />,
-      label: '复制节点',
+      label: 'contextMenu.copyNode',
       onClick: () => {
         if (node) onCopyNode?.(node.id)
         onClose()
@@ -139,7 +141,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
     { divider: true, label: '', onClick: () => {} },
     {
       icon: <Trash2 size={14} />,
-      label: '删除节点',
+      label: 'contextMenu.deleteNode',
       onClick: () => {
         if (node) onDeleteNode?.(node.id)
         onClose()
@@ -151,7 +153,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
   const edgeItems: ContextMenuItem[] = [
     {
       icon: <Trash2 size={14} />,
-      label: '删除连线',
+      label: 'contextMenu.deleteEdge',
       onClick: () => {
         if (edge) onDeleteEdge?.(edge.id)
         onClose()
@@ -188,7 +190,7 @@ export const ContextMenu: FC<ContextMenuProps> = ({
                        transition-colors"
           >
             {item.icon && <span className="text-gray-500">{item.icon}</span>}
-            <span>{item.label}</span>
+            <span>{t(item.label)}</span>
           </button>
         )
       )}

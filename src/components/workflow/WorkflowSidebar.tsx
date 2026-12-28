@@ -1,16 +1,18 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Box, FileCode2, Activity, Settings } from 'lucide-react'
 import { useAppStore, type WorkflowSubPage } from '../../stores/appStore'
 
 const subNavItems: { id: WorkflowSubPage; label: string; icon: typeof Box }[] = [
-  { id: 'nodes', label: '节点', icon: Box },
-  { id: 'workflows', label: '设计', icon: FileCode2 },
-  { id: 'instances', label: '实例', icon: Activity },
-  { id: 'settings', label: '设置', icon: Settings },
+  { id: 'nodes', label: 'nav.nodes', icon: Box },
+  { id: 'workflows', label: 'nav.design', icon: FileCode2 },
+  { id: 'instances', label: 'nav.instances', icon: Activity },
+  { id: 'settings', label: 'nav.settings', icon: Settings },
 ]
 
 export const WorkflowSidebar: FC = () => {
+  const { t } = useTranslation('workflows')
   const { workflowSubPage, setWorkflowSubPage } = useAppStore()
 
   return (
@@ -38,7 +40,7 @@ export const WorkflowSidebar: FC = () => {
               )}
               {isActive && <div className="w-1" />}
               <Icon size={20} strokeWidth={1.5} />
-              <span className="flex-1 text-left">{item.label}</span>
+              <span className="flex-1 text-left">{t(item.label)}</span>
             </motion.button>
           </div>
         )

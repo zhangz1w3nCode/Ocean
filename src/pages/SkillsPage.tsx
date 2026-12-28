@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Plus, Search, Wand2 } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { SkillCard, SkillModal, SkillDetailModal } from '../components/skill'
@@ -12,6 +13,7 @@ import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 
 export const SkillsPage: FC = () => {
+  const { t } = useTranslation('skills')
   const { skillFiles, isLoaded, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -92,7 +94,7 @@ export const SkillsPage: FC = () => {
   const handleDeleteClick = (skillId: string) => {
     // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
     if (useReviewStore.getState().status.managed) {
-      addToast('审核托管中暂不支持删除', 'warning')
+      addToast(t('page.managedDeleteBlocked'), 'warning')
       return
     }
     setDeletingSkillId(skillId)
@@ -104,9 +106,9 @@ export const SkillsPage: FC = () => {
     if (deletingSkillId) {
       const success = await deleteSkillFile(deletingSkillId)
       if (success) {
-        addToast('技能删除成功', 'success')
+        addToast(t('page.deleteSuccess'), 'success')
       } else {
-        addToast('技能删除失败，请重试', 'error')
+        addToast(t('page.deleteFailed'), 'error')
       }
     }
     setDeleteConfirmOpen(false)
@@ -161,7 +163,7 @@ export const SkillsPage: FC = () => {
             >
               <Plus size={16} className="flex-shrink-0" />
               <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-                新建技能
+                {t('page.create')}
               </span>
             </Button>
           </div>
@@ -190,8 +192,8 @@ export const SkillsPage: FC = () => {
               <div className="w-20 h-20 rounded-full bg-gray-100 flex items-center justify-center">
                 <Wand2 size={32} className="text-macos-text-tertiary" />
               </div>
-              <p className="mt-4 text-sm text-macos-text-secondary">还没有技能</p>
-              <p className="mt-1 text-xs text-macos-text-tertiary">点击上方「新建技能」创建第一个技能</p>
+              <p className="mt-4 text-sm text-macos-text-secondary">{t('page.emptyTitle')}</p>
+              <p className="mt-1 text-xs text-macos-text-tertiary">{t('page.emptyHint')}</p>
             </div>
           )}
         </div>
@@ -210,10 +212,10 @@ export const SkillsPage: FC = () => {
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message="确定要删除这个技能吗？此操作将删除技能目录及其所有资源文件，且不可恢复。"
-        confirmText="删除"
-        cancelText="取消"
+        title={t('page.deleteTitle')}
+        message={t('page.deleteMessage')}
+        confirmText={t('common:confirm.delete')}
+        cancelText={t('common:confirm.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />

@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Square, UserCheck, Edit3, MessageSquare } from 'lucide-react'
 import { Modal, Button, MarkdownRenderer } from '../ui'
 import type { NodeDefinition } from '../../types'
@@ -16,8 +17,8 @@ const nodeTypeConfig: Record<
   string,
   { label: string; color: string; bgColor: string; icon: typeof Square }
 > = {
-  process: { label: '处理', color: '#007AFF', bgColor: '#E3F2FD', icon: Square },
-  business: { label: '业务', color: '#5856D6', bgColor: '#EDE7F6', icon: UserCheck },
+  process: { label: 'types.process', color: '#007AFF', bgColor: '#E3F2FD', icon: Square },
+  business: { label: 'types.business', color: '#5856D6', bgColor: '#EDE7F6', icon: UserCheck },
 }
 
 export const NodeDetailModal: FC<NodeDetailModalProps> = ({
@@ -26,6 +27,7 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
   onEdit,
   node,
 }) => {
+  const { t } = useTranslation('nodes')
   if (!node) return null
 
   const config = nodeTypeConfig[node.type] || nodeTypeConfig.process
@@ -46,7 +48,7 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
             onClick={onClose}
             className="text-gray-500"
           >
-            关闭
+            {t('detail.close')}
           </Button>
           <Button
             variant="outline"
@@ -55,7 +57,7 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
             className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
           >
             <Edit3 size={16} className="mr-1.5" />
-            编辑
+            {t('detail.edit')}
           </Button>
         </div>
       }
@@ -84,7 +86,7 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
                 color: config.color,
               }}
             >
-              {config.label}
+              {t(config.label)}
             </span>
           </div>
         </div>
@@ -97,7 +99,7 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <MessageSquare size={16} className="text-macos-text-secondary" />
-              节点描述
+              {t('detail.description')}
             </label>
             <div className="bg-gray-50 rounded-lg p-4">
               <p className="text-sm text-macos-text-secondary">{node.description}</p>
@@ -109,13 +111,13 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
         <div>
           <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
             <Square size={16} className="text-macos-text-secondary" />
-            节点内容
+            {t('detail.content')}
           </label>
           <div className="bg-gray-50 rounded-lg p-4">
             {node.content ? (
               <MarkdownRenderer content={node.content} />
             ) : (
-              <p className="text-sm text-macos-text-tertiary text-center py-4">暂无内容</p>
+              <p className="text-sm text-macos-text-tertiary text-center py-4">{t('detail.emptyContent')}</p>
             )}
           </div>
         </div>
@@ -125,7 +127,7 @@ export const NodeDetailModal: FC<NodeDetailModalProps> = ({
         {/* 如果没有任何内容，显示空状态 */}
         {!node.description && !node.content && (
           <div className="text-center py-8 text-macos-text-tertiary">
-            暂无详细信息
+            {t('detail.noDetails')}
           </div>
         )}
       </div>

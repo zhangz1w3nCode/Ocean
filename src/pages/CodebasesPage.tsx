@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Plus, Search, Code } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
@@ -8,6 +9,7 @@ import { useToastStore } from '../stores/toastStore'
 import type { CodebaseInfo, CodebaseSource } from '../types'
 
 export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
+  const { t } = useTranslation('codebases')
   const { codebases, loadCodebases, createCodebase, updateCodebaseReadme, deleteCodebase, readCodebase, isBusy } = useCodebaseStore()
   const { addToast } = useToastStore()
   const [searchQuery, setSearchQuery] = useState('')
@@ -57,7 +59,7 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       if (!result) {
         setIsDetailOpen(false)
         setViewingCodebase(null)
-        addToast('读取代码库 README 失败，已取消编辑', 'error')
+        addToast(t('page.toast.readmeFailed'), 'error')
         return
       }
       setIsDetailOpen(false)
@@ -71,7 +73,7 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const handleEditClick = async (codebase: CodebaseInfo) => {
     const result = await readCodebase(codebase.name)
     if (!result) {
-      addToast('读取代码库 README 失败，已取消编辑', 'error')
+      addToast(t('page.toast.readmeFailed'), 'error')
       return
     }
     setModalMode('edit')
@@ -91,12 +93,12 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     const r = await createCodebase(name, { type: source, ...payload })
     if (r.success) {
       addToast(
-        source === 'url' ? '代码库克隆成功' : source === 'local' ? '代码库复制成功' : '代码库创建成功',
+        source === 'url' ? t('page.toast.cloneSuccess') : source === 'local' ? t('page.toast.copySuccess') : t('page.toast.createSuccess'),
         'success'
       )
       setIsModalOpen(false)
     } else {
-      addToast(r.error || '代码库添加失败，请检查名称/地址/路径后重试', 'error')
+      addToast(r.error || t('page.toast.addFailed'), 'error')
     }
     return r.success
   }
@@ -105,10 +107,10 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const handleUpdateConfirm = async (name: string, content: string) => {
     const r = await updateCodebaseReadme(name, content)
     if (r.success) {
-      addToast('README 更新成功', 'success')
+      addToast(t('page.toast.readmeSuccess'), 'success')
       setIsModalOpen(false)
     } else {
-      addToast(r.error || 'README 更新失败，请重试', 'error')
+      addToast(r.error || t('page.toast.readmeUpdateFailed'), 'error')
     }
     return r.success
   }
@@ -122,9 +124,9 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     if (deletingName) {
       const r = await deleteCodebase(deletingName)
       if (r.success) {
-        addToast('代码库删除成功', 'success')
+        addToast(t('page.deleteSuccess'), 'success')
       } else {
-        addToast(r.error || '代码库删除失败，请重试', 'error')
+        addToast(r.error || t('page.deleteFailed'), 'error')
       }
     }
     setDeleteConfirmOpen(false)
@@ -164,14 +166,14 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
                 requestAnimationFrame(() => searchInputRef.current?.focus())
               }}
               className="flex-shrink-0 flex items-center justify-center w-[50px] h-full text-gray-700 hover:text-gray-900 transition-colors"
-              title="搜索代码库"
+              title={t('page.searchTitle')}
             >
               <Search size={16} />
             </button>
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="搜索"
+              placeholder={t('page.search')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onFocus={() => setIsSearchExpanded(true)}
@@ -189,7 +191,7 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
           >
             <Plus size={16} className="flex-shrink-0" />
             <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-              添加仓库
+              {t('page.create')}
             </span>
           </Button>
         </div>
@@ -237,10 +239,10 @@ export const CodebasesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message="确定要删除这个代码库吗？此操作将删除代码库目录及其全部文件，且不可恢复。"
-        confirmText="删除"
-        cancelText="取消"
+        title={t('page.deleteTitle')}
+        message={t('page.deleteMessage')}
+        confirmText={t('common:confirm.delete')}
+        cancelText={t('common:confirm.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />

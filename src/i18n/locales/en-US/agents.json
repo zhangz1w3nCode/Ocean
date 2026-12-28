@@ -1,0 +1,77 @@
+{
+  "page": {
+    "create": "New Agent",
+    "deleteTitle": "Delete Agent",
+    "deleteMessage": "Delete this agent? This cannot be undone.",
+    "deleteSuccess": "Agent deleted",
+    "deleteFailed": "Failed to delete agent. Please try again.",
+    "managedDeleteBlocked": "Deleting is unavailable while Review management is enabled"
+  },
+  "card": {
+    "history": "Version history",
+    "noContent": "No content"
+  },
+  "colors": {
+    "blue": "Blue",
+    "green": "Green",
+    "purple": "Purple",
+    "yellow": "Yellow",
+    "red": "Red",
+    "orange": "Orange"
+  },
+  "modal": {
+    "titleCreate": "New Agent",
+    "titleEdit": "Edit Agent",
+    "name": "Agent name *",
+    "namePlaceholder": "e.g. doc-agent",
+    "nameImmutable": "The agent name can't be changed while editing",
+    "description": "Description",
+    "descriptionPlaceholder": "Briefly describe what this agent is for...",
+    "model": "Model",
+    "modelCodexPlaceholder": "e.g. gpt-5.2-codex",
+    "modelDefaultPlaceholder": "e.g. Alibaba/deepseek-v4-flash-0731",
+    "iconColor": "Icon color",
+    "content": "Role instructions *",
+    "contentPlaceholder": "Enter the agent's role instructions. Markdown is supported...\n\nExample:\n# Role\n- You are an assistant that understands natural language well...\n\nTip: type @ and % to reference other assets",
+    "emptyContent": "No content yet. Switch to edit mode to add some.",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "toast": {
+      "nameRequired": "Enter an agent name",
+      "nameExists": "An agent with this name already exists",
+      "contentRequired": "Enter the agent content",
+      "createSuccess": "Agent created",
+      "updateSuccess": "Agent updated",
+      "createFailed": "Failed to create agent. Please try again.",
+      "updateFailed": "Failed to update agent. Please try again."
+    }
+  },
+  "detail": {
+    "description": "Description",
+    "content": "Role instructions",
+    "noContent": "No content",
+    "close": "Close",
+    "edit": "Edit",
+    "unspecifiedModel": "No model"
+  },
+  "exitConfirm": {
+    "title": "Discard changes?",
+    "message": "You have unsaved changes. Leave anyway?",
+    "confirm": "Discard",
+    "cancel": "Keep editing"
+  },
+  "loop": {
+    "defaultTitle": "Agent run log",
+    "stepsCount": "{{count}} steps",
+    "stepsCount_one": "{{count}} step",
+    "stepsCount_other": "{{count}} steps",
+    "waiting": "Waiting for the agent...",
+    "running": "Running...",
+    "thinking": "Thinking:",
+    "input": "Input:",
+    "output": "Output:",
+    "result": "Result:",
+    "stats": "Stats:"
+  }
+}

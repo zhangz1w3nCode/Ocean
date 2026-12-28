@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ReactFlowProvider } from '@xyflow/react'
@@ -50,6 +51,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
   newWorkflow,
   onClose,
 }) => {
+  const { t } = useTranslation('workflows')
   const [position, setPosition] = useState(() => {
     const pl = getLayout('workflow-editor')
     if (pl) return pl.pos
@@ -364,26 +366,26 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
 
   const handleExport = async () => {
     if (!workflowId) {
-      addToast('没有工作流ID，无法导出', 'error')
+      addToast(t('editor.noIdExport'), 'error')
       return
     }
     const target = getWorkflowById(workflowId)
     if (!target?.name) {
-      addToast('工作流不存在，无法导出', 'error')
+      addToast(t('editor.notFoundExport'), 'error')
       return
     }
     if (!isElectron() || !window.electronAPI?.pickWorkflowPackageExportPath) {
-      addToast('导出仅支持桌面端', 'warning')
+      addToast(t('editor.exportDesktopOnly'), 'warning')
       return
     }
     const root = useProjectStore.getState().currentProject?.path || ''
     if (!root) {
-      addToast('未选择项目目录，无法导出', 'error')
+      addToast(t('editor.noProject'), 'error')
       return
     }
     const pkgModule = loadWorkflowPackageModule()
     if (!pkgModule) {
-      addToast('导出模块未就绪，请重新构建桌面端', 'error')
+      addToast(t('editor.exportNotReady'), 'error')
       return
     }
 
@@ -391,7 +393,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     const state = useFlowEditorStore.getState()
     const snapshot = JSON.stringify({ nodes: state.nodes, edges: state.edges })
     if (snapshot !== initialSnapshot.current) {
-      addToast('当前有未保存的修改，请先保存再导出', 'warning')
+      addToast(t('editor.saveBeforeExport'), 'warning')
       return
     }
 
@@ -399,7 +401,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     try {
       const picked = await window.electronAPI.pickWorkflowPackageExportPath(`${target.name}.zip`)
       if (!picked?.success) {
-        addToast(`选择导出路径失败${picked?.error ? `：${picked.error}` : ''}`, 'error')
+        addToast(`${t('editor.pickExportFailed')}${picked?.error ? `: ${picked.error}` : ''}`, 'error')
         return
       }
       if (!picked.path) return // 用户取消
@@ -413,11 +415,11 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
 
       const result = pkgModule.saveWorkflowPackage(root, target.name, picked.path, appVersion)
       if (!result.success) {
-        addToast(`导出失败：${result.error ?? '未知错误'}`, 'error')
+        addToast(t('editor.exportFailed', { error: result.error ?? t('common:state.unknownError') }), 'error')
         return
       }
 
-      addToast('导出成功', 'success')
+      addToast(t('editor.exportSuccess'), 'success')
       for (const warning of result.warnings ?? []) {
         addToast(warning, 'warning')
       }
@@ -430,7 +432,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
     // 新建会话：没有磁盘文件，用会话里的名称/描述提交（编辑器是唯一写入口）
     const isNewSession = isNewWorkflowSession(workflowId, newWorkflow)
     if (!workflowId && !newWorkflow) {
-      addToast('没有工作流ID，无法保存', 'error')
+      addToast(t('editor.noIdSave'), 'error')
       return
     }
 
@@ -440,7 +442,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
       return
     }
 
-    const loadingToastId = addToast('正在保存...', 'info', 0)
+    const loadingToastId = addToast(t('editor.saving'), 'info', 0)
     const result = await saveWorkflowData(workflowId, nodes, edges, newWorkflow || undefined)
     useToastStore.getState().removeToast(loadingToastId)
 
@@ -449,12 +451,12 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
       // 托管开启时保存只进审核队列（store 已弹入队提示），不再谎报保存成功；
       // 无内容变更时什么都没入队（store 已弹「与线上无差异，未入队」），同样不能报成功
       if (!result.unchanged && shouldShowAssetWriteSuccessToast(managed)) {
-        addToast('保存成功', 'success')
+        addToast(t('editor.saveSuccess'), 'success')
       }
       // 目录里被丢弃的非文本文件必须说出来（P1-A / P2-R2）：否则用户以为已保存
       if (result.skippedBinaryFiles && result.skippedBinaryFiles.length > 0) {
         addToast(
-          `${result.skippedBinaryFiles.length} 个非文本文件未纳入审核快照（原文件保持不变）：${result.skippedBinaryFiles.join(', ')}`,
+          t('editor.skippedBinary', { count: result.skippedBinaryFiles.length, files: result.skippedBinaryFiles.join(', ') }),
           'warning'
         )
       }
@@ -466,7 +468,7 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
       const state = useFlowEditorStore.getState()
       initialSnapshot.current = JSON.stringify({ nodes: state.nodes, edges: state.edges })
     } else {
-      addToast(result.error || '保存失败，请重试', 'error')
+      addToast(result.error || t('editor.saveFailed'), 'error')
     }
   }
 
@@ -584,10 +586,10 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
 
           <ConfirmModal
             isOpen={showConfirm}
-            title="确认退出"
-            message="当前有未保存的修改，确定要退出吗？"
-            confirmText="退出"
-            cancelText="继续编辑"
+            title={t('editor.exitConfirm.title')}
+            message={t('editor.exitConfirm.message')}
+            confirmText={t('editor.exitConfirm.confirm')}
+            cancelText={t('editor.exitConfirm.cancel')}
             onConfirm={handleConfirmClose}
             onCancel={handleCancelClose}
           />

@@ -1,0 +1,86 @@
+{
+  "dropdown": {
+    "placeholder": "Select"
+  },
+  "confirmModal": {
+    "confirm": "Confirm",
+    "cancel": "Cancel"
+  },
+  "optimize": {
+    "defaultTitle": "Optimize content",
+    "button": {
+      "compare": "Compare",
+      "clearResult": "Clear result",
+      "cancel": "Cancel",
+      "optimize": "Optimize",
+      "optimizing": "Optimizing...",
+      "useResult": "Use result"
+    },
+    "targetLabel": "Optimization goal",
+    "resultLabel": "Optimized result",
+    "oldTitle": "Original",
+    "newTitle": "Optimized",
+    "toast": {
+      "missingTarget": "Enter an optimization goal",
+      "noProvider": "Configure and enable an LLM provider in Settings first",
+      "missingBaseUrl": "Configure the Base URL first",
+      "missingApiKey": "Configure the API key first",
+      "missingModel": "Configure a default model first",
+      "callFailed": "LLM call failed",
+      "done": "Optimization complete",
+      "failed": "Optimization failed: {{error}}",
+      "noResult": "No optimized result yet"
+    }
+  },
+  "diff": {
+    "title": "Compare changes",
+    "removed": "Removed",
+    "added": "Added",
+    "unchanged": "Unchanged",
+    "oldTitle": "Original",
+    "newTitle": "Optimized",
+    "counts": {
+      "removed": "{{count}} removed",
+      "added": "{{count}} added",
+      "unchanged": "{{count}} unchanged"
+    }
+  },
+  "referenceSelect": {
+    "searchPlaceholder": "Search references...",
+    "noMatch": "No matching references",
+    "noContent": "No content",
+    "libraryPrefix": "Reference {{name}}",
+    "hints": {
+      "leftRight": "← → switch category",
+      "upDown": "↑ ↓ navigate",
+      "enter": "Enter to select",
+      "esc": "Esc to close"
+    }
+  },
+  "referenceTypes": {
+    "agents": "Agent",
+    "nodes": "Node",
+    "workflows": "Workflow",
+    "resources": "Resource File",
+    "skills": "Skill",
+    "knowledges": "Knowledge",
+    "codebases": "Codebase",
+    "resourceShort": "Resource",
+    "referenceShort": "Reference"
+  },
+  "markdownEditor": {
+    "addRelation": "Add relation (optional)",
+    "relationPlaceholder": "Enter a relation name, e.g. parent-child, depends-on, related...",
+    "back": "Back",
+    "confirm": "Confirm",
+    "referenceLabel": "Reference: "
+  },
+  "status": {
+    "pending": "Pending",
+    "running": "Running",
+    "completed": "Completed",
+    "active": "Running",
+    "failed": "Failed",
+    "unknown": "Unknown"
+  }
+}

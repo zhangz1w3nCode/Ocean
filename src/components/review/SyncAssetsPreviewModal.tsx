@@ -1,4 +1,5 @@
 import type { FC, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Modal, Button } from '../ui'
 import { SYNC_KINDS, SYNC_SKIP_LABELS, syncSkipSummary } from '../../utils/reviewSync'
 import type { ReviewSyncPlan } from '../../types'
@@ -28,9 +29,10 @@ const FileList: FC<{ children: ReactNode; muted?: boolean }> = ({ children, mute
 )
 
 /** plan 原始分类（新增/修改）与「补齐审核标记」清单可能重叠的说明 */
-const RawClassificationNote: FC = () => (
-  <span className="text-macos-text-tertiary">（plan 原始分类，可与「将补齐审核标记的文件」重叠）</span>
-)
+const RawClassificationNote: FC = () => {
+  const { t } = useTranslation('review')
+  return <span className="text-macos-text-tertiary">{t('syncPreview.rawNote')}</span>
+}
 
 /**
  * 同步资产确认弹窗：把原先平铺在设置页「同步资产」卡片里的整块预览收进弹窗提示与选择。
@@ -44,6 +46,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
   onCancel,
   onConfirm,
 }) => {
+  const { t } = useTranslation('review')
   // 只列有文件的类型（计数来自 core plan）
   const syncKindRows = plan
     ? SYNC_KINDS
@@ -62,16 +65,16 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
       layoutKey="review-sync-preview"
       isOpen={isOpen && plan !== null}
       onClose={handleClose}
-      title="确认同步资产"
+      title={t('syncPreview.title')}
       size="xl"
       autoHeight
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={handleClose} disabled={syncing}>
-            取消
+            {t('syncPreview.cancel')}
           </Button>
           <Button variant="secondary" size="sm" onClick={onConfirm} disabled={syncing}>
-            {syncing ? '同步中...' : '确认同步'}
+            {syncing ? t('syncPreview.syncing') : t('syncPreview.confirm')}
           </Button>
         </div>
       }
@@ -79,17 +82,17 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
       {plan && (
         <div className="text-xs">
           <div className="font-medium text-macos-text mb-2">
-            确认同步：共 {plan.total} 个资产文件，其中 {plan.normalizeFiles.length} 个将补齐审核标记
+            {t('syncPreview.summary', { total: plan.total, normalize: plan.normalizeFiles.length })}
           </div>
           <div className="space-y-1 text-macos-text-secondary">
             {syncKindRows.map(({ kind, label, count }) => (
               <div key={kind} className="flex flex-wrap gap-x-3">
-                <span className="w-12 text-macos-text">{label}</span>
-                <span>总数 {count.total}</span>
-                <span>新增 {count.untracked}</span>
-                <span>修改 {count.modified}</span>
-                <span>规范化 {count.normalize}</span>
-                <span>无变化 {count.unchanged}</span>
+                <span className="w-12 text-macos-text">{t(label)}</span>
+                <span>{t('syncPreview.counts.total', { count: count.total })}</span>
+                <span>{t('syncPreview.counts.untracked', { count: count.untracked })}</span>
+                <span>{t('syncPreview.counts.modified', { count: count.modified })}</span>
+                <span>{t('syncPreview.counts.normalize', { count: count.normalize })}</span>
+                <span>{t('syncPreview.counts.unchanged', { count: count.unchanged })}</span>
               </div>
             ))}
           </div>
@@ -97,7 +100,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           {plan.normalizeFiles.length > 0 && (
             <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
-                将补齐审核标记的文件: {plan.normalizeFiles.length} 个
+                {t('syncPreview.normalizeFiles', { count: plan.normalizeFiles.length })}
               </div>
               <FileList>
                 {plan.normalizeFiles.map((file) => (
@@ -112,7 +115,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           {plan.untrackedFiles.length > 0 && (
             <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
-                新增（未跟踪）文件: {plan.untrackedFiles.length} 个 <RawClassificationNote />
+                {t('syncPreview.untrackedFiles', { count: plan.untrackedFiles.length })} <RawClassificationNote />
               </div>
               <FileList>
                 {plan.untrackedFiles.map((p) => (
@@ -125,7 +128,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           {plan.modifiedFiles.length > 0 && (
             <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
-                已跟踪的改动文件: {plan.modifiedFiles.length} 个 <RawClassificationNote />
+                {t('syncPreview.modifiedFiles', { count: plan.modifiedFiles.length })} <RawClassificationNote />
               </div>
               <FileList>
                 {plan.modifiedFiles.map((p) => (
@@ -138,7 +141,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           {plan.binaryFiles.length > 0 && (
             <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
-                二进制 / 非 UTF-8 文件（不补审核标记，原样入库）: {plan.binaryFiles.length} 个
+                {t('syncPreview.binaryFiles', { count: plan.binaryFiles.length })}
               </div>
               <FileList>
                 {plan.binaryFiles.map((p) => (
@@ -149,18 +152,18 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           )}
 
           <div className="mt-3 text-macos-text-secondary">
-            受影响的过期待审条目: {plan.stalePending} 条（只统计，不删除、不改写队列条目）
+            {t('syncPreview.stalePending', { count: plan.stalePending })}
           </div>
 
           {plan.skipped.length > 0 && (
             <section className="mt-3">
               <div className="text-macos-text-secondary mb-1">
-                被排除的文件（不写、不提交、不删除）: {plan.skipped.length} 个（{syncSkipSummary(plan.skippedCounts)}）
+                {t('syncPreview.skipped', { count: plan.skipped.length, summary: syncSkipSummary(plan.skippedCounts) })}
               </div>
               <FileList muted>
                 {plan.skipped.map((file) => (
                   <li key={`${file.path}:${file.reason}`} className="break-all">
-                    {file.path}（{SYNC_SKIP_LABELS[file.reason]}）
+                    {t('syncPreview.fileReason', { path: file.path, reason: t(SYNC_SKIP_LABELS[file.reason]) })}
                   </li>
                 ))}
               </FileList>
@@ -168,7 +171,7 @@ export const SyncAssetsPreviewModal: FC<SyncAssetsPreviewModalProps> = ({
           )}
 
           <div className="mt-3 text-amber-600">
-            确认后将直接提交进托管分支（不再逐条审核）。
+            {t('syncPreview.finalHint')}
           </div>
         </div>
       )}

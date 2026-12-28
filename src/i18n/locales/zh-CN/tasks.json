@@ -1,0 +1,196 @@
+{
+  "nav": {
+    "library": "任务库"
+  },
+  "status": {
+    "pending": "等待处理",
+    "processing": "处理中",
+    "completed": "已完成",
+    "cancelled": "已取消"
+  },
+  "page": {
+    "create": "创建任务",
+    "allStatus": "全部状态",
+    "search": "搜索",
+    "table": {
+      "name": "任务名称",
+      "handler": "处理人",
+      "codebases": "关联仓库",
+      "tags": "标签",
+      "status": "状态",
+      "updatedAt": "更新时间"
+    },
+    "empty": {
+      "title": "暂无任务",
+      "hint": "点击右上角「创建任务」开始"
+    },
+    "loading": "加载中...",
+    "unassigned": "未分配",
+    "emptyValue": "（空）",
+    "sections": {
+      "basic": "基本信息",
+      "content": "任务内容",
+      "timeline": "处理时间线",
+      "context": "任务上下文管理"
+    },
+    "detailFields": {
+      "status": "状态",
+      "name": "名称",
+      "handler": "处理人",
+      "codebase": "仓库",
+      "tags": "标签",
+      "related": "关联",
+      "workflow": "工作流",
+      "created": "创建",
+      "updated": "更新"
+    },
+    "noContent": "暂无任务内容",
+    "noContext": "暂无上下文，点击「添加上下文」创建",
+    "loadFailed": "无法加载详情数据",
+    "addContext": "添加上下文",
+    "updateTask": "更新任务信息",
+    "editContent": "编辑任务内容",
+    "viewTimeline": "查看完整时间线",
+    "home": "首页",
+    "toast": {
+      "saveContentFailed": "保存任务内容失败，请重试",
+      "saveContextFailed": "保存上下文失败，请重试",
+      "actionFailed": "{{action}}失败，请重试",
+      "createAction": "创建任务",
+      "updateAction": "更新任务"
+    }
+  },
+  "content": {
+    "toast": {
+      "required": "请输入任务内容",
+      "updated": "任务内容已更新"
+    },
+    "title": "任务内容",
+    "cancel": "取消",
+    "save": "保存",
+    "edit": "编辑",
+    "preview": "预览",
+    "placeholder": "在此输入任务内容，支持 Markdown 格式...",
+    "empty": "暂无内容",
+    "exitTitle": "确认退出",
+    "exitMessage": "当前有未保存的修改，确定要放弃修改吗？",
+    "exitConfirm": "放弃修改",
+    "keepEditing": "继续编辑"
+  },
+  "contextForm": {
+    "toast": {
+      "folderRequired": "请输入上下文文件夹",
+      "folderInvalid": "上下文文件夹不能包含 / \\\\ .. 等非法字符",
+      "topicRequired": "请输入上下文主题",
+      "topicInvalid": "上下文主题不能包含 / \\\\ .. 等非法字符",
+      "contentRequired": "请输入上下文内容",
+      "updated": "上下文更新成功",
+      "added": "上下文添加成功"
+    },
+    "titleEdit": "更新上下文",
+    "titleAdd": "添加上下文",
+    "cancel": "取消",
+    "save": "保存",
+    "folder": "上下文文件夹 *",
+    "folderPlaceholder": "例如：调研",
+    "folderImmutable": "上下文所在文件夹不可修改",
+    "topic": "上下文主题 *",
+    "topicPlaceholder": "例如：需求背景",
+    "topicImmutable": "上下文主题不可修改",
+    "content": "上下文内容 *",
+    "edit": "编辑",
+    "preview": "预览",
+    "contentPlaceholder": "任务的背景、参考资料、约束条件等，支持 Markdown 格式...",
+    "empty": "暂无内容",
+    "exitTitle": "确认退出",
+    "exitMessage": "当前有未保存的修改，确定要退出吗？",
+    "exitConfirm": "退出",
+    "keepEditing": "继续编辑"
+  },
+  "context": {
+    "close": "关闭",
+    "edit": "编辑",
+    "empty": "上下文内容为空"
+  },
+  "timeline": {
+    "title": "处理时间线",
+    "eventType": {
+      "taskCreated": "创建任务",
+      "taskUpdated": "更新字段",
+      "statusChanged": "状态变更",
+      "contextCreated": "新增上下文",
+      "contextUpdated": "更新上下文"
+    },
+    "start": "开始",
+    "end": "结束",
+    "empty": "暂无事件记录",
+    "occurredAt": "发生时间",
+    "description": "说明",
+    "statusChange": "状态变更",
+    "changedFields": "变更字段",
+    "context": "上下文"
+  },
+  "tagChips": {
+    "emptyOption": "暂无可选项",
+    "exists": "{{label}}已存在",
+    "tooLong": "{{label}}长度不能超过{{max}}个字符",
+    "collapse": "收起"
+  },
+  "workflowBinding": {
+    "remove": "移除绑定",
+    "collapse": "收起",
+    "add": "添加工作流",
+    "emptyWorkflows": "暂无工作流，可先在「工作流」页创建",
+    "back": "返回工作流列表",
+    "bindThis": "仅绑定该工作流",
+    "emptyInstances": "该工作流暂无实例"
+  },
+  "form": {
+    "titleCreate": "创建任务",
+    "titleUpdate": "更新任务",
+    "cancel": "取消",
+    "create": "创建",
+    "save": "保存",
+    "name": "任务名称 *",
+    "namePlaceholder": "例如：实现登录功能",
+    "nameImmutable": "任务名称创建后不可修改",
+    "handler": "任务处理人（可选）",
+    "handlerPlaceholder": "例如：张三",
+    "handlerHint": "填写处理人并保存后，状态将自动转为「处理中」",
+    "codebases": "关联仓库（可选）",
+    "addCodebase": "添加仓库",
+    "selectCodebase": "选择代码库",
+    "codebaseItem": "仓库",
+    "noCodebases": "暂无可关联的代码库，可先在「代码库」页添加",
+    "tags": "任务标签（可选）",
+    "addTag": "添加标签",
+    "tagPlaceholder": "输入标签",
+    "tagItem": "标签",
+    "relatedTasks": "关联任务（可选）",
+    "addRelatedTask": "添加任务",
+    "selectTask": "选择任务",
+    "relatedTaskItem": "关联任务",
+    "noTasks": "暂无可关联的任务",
+    "bindWorkflow": "绑定工作流（可选）",
+    "content": "任务内容 *",
+    "edit": "编辑",
+    "preview": "预览",
+    "contentPlaceholder": "描述任务的目标、范围与验收标准，支持 Markdown 格式...",
+    "empty": "暂无内容",
+    "status": "任务状态",
+    "statusHintNoHandler": "不选择时，填写处理人并保存将自动转为「处理中」",
+    "terminalHint": "终态任务不可再变更状态",
+    "exitTitle": "确认退出",
+    "exitMessage": "当前有未保存的修改，确定要退出吗？",
+    "exitConfirm": "退出",
+    "keepEditing": "继续编辑",
+    "toast": {
+      "handlerRequired": "请先填写任务处理人，再推进到「处理中」",
+      "nameRequired": "请输入任务名称",
+      "nameExists": "任务名称已存在，请使用其他名称",
+      "contentRequired": "请输入任务内容",
+      "createSuccess": "任务创建成功",
+      "updateSuccess": "任务更新成功"
+    }
+  }
+}

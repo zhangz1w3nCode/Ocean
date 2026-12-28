@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Modal, MarkdownRenderer, Button } from '../ui'
 import type { TaskContextFile } from '../../types'
 
@@ -12,6 +13,7 @@ interface TaskContextModalProps {
 // 上下文查看弹窗（Markdown 渲染），footer 提供编辑入口
 // 标题展示「文件夹/主题」路径（平铺上下文无文件夹前缀）
 export const TaskContextModal: FC<TaskContextModalProps> = ({ context, onClose, onEdit }) => {
+  const { t } = useTranslation('tasks')
   if (!context) return null
 
   return (
@@ -25,7 +27,7 @@ export const TaskContextModal: FC<TaskContextModalProps> = ({ context, onClose, 
       footer={
         <div className="flex justify-end gap-3">
           <Button variant="ghost" size="sm" onClick={onClose}>
-            关闭
+            {t('context.close')}
           </Button>
           {onEdit && (
             <Button
@@ -34,7 +36,7 @@ export const TaskContextModal: FC<TaskContextModalProps> = ({ context, onClose, 
               onClick={() => onEdit(context)}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              编辑
+              {t('context.edit')}
             </Button>
           )}
         </div>
@@ -44,7 +46,7 @@ export const TaskContextModal: FC<TaskContextModalProps> = ({ context, onClose, 
         {context.content ? (
           <MarkdownRenderer content={context.content} className="text-sm" />
         ) : (
-          <p className="text-sm text-macos-text-tertiary text-center py-8">上下文内容为空</p>
+          <p className="text-sm text-macos-text-tertiary text-center py-8">{t('context.empty')}</p>
         )}
       </div>
     </Modal>

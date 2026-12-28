@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useState, useEffect, useRef } from 'react'
 import { Type, FileText, User, GitBranch, Tags, CircleDot, Edit3, Eye, Link2, Workflow } from 'lucide-react'
 import { Modal, Input, Button, ConfirmModal, Dropdown, MarkdownEditor, MarkdownRenderer } from '../ui'
@@ -47,6 +48,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
   taskOptions = [],
   onConfirm,
 }) => {
+  const { t } = useTranslation('tasks')
   const { addToast } = useToastStore()
   // 「关联仓库」可选项：当前项目 .ocean/codebases/ 下的代码库名称，打开表单时拉取
   const codebases = useCodebaseStore(s => s.codebases)
@@ -81,12 +83,18 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
   const isCreate = mode === 'create'
   const taskStatus = (task?.status || '等待处理') as TaskStatus
   const isTerminal = !isCreate && (taskStatus === '已完成' || taskStatus === '已取消')
+  const statusLabel: Record<TaskStatus, string> = {
+    '等待处理': t('status.pending'),
+    '处理中': t('status.processing'),
+    '已完成': t('status.completed'),
+    '已取消': t('status.cancelled'),
+  }
   // 非终态均可手动选择状态（等待处理含自动流转选项；手动选择优先于自动规则）
   const canSelectStatus = !isCreate && !isTerminal
   // 选项 = 当前状态 + 可手动流转的前进状态
   const statusOptions: { value: TaskStatus; label: string }[] = taskStatus === '等待处理'
-    ? [{ value: '等待处理', label: '等待处理' }, { value: '处理中', label: '处理中' }, { value: '已完成', label: '已完成' }, { value: '已取消', label: '已取消' }]
-    : [{ value: '处理中', label: '处理中' }, { value: '已完成', label: '已完成' }, { value: '已取消', label: '已取消' }]
+    ? [{ value: '等待处理', label: statusLabel['等待处理'] }, { value: '处理中', label: statusLabel['处理中'] }, { value: '已完成', label: statusLabel['已完成'] }, { value: '已取消', label: statusLabel['已取消'] }]
+    : [{ value: '处理中', label: statusLabel['处理中'] }, { value: '已完成', label: statusLabel['已完成'] }, { value: '已取消', label: statusLabel['已取消'] }]
 
   const getSnapshot = () => {
     return JSON.stringify(formStateRef.current)
@@ -153,28 +161,28 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
     // 门禁：等待处理 → 处中 必须先指定处理人（与后端状态机同步）
     if (!isCreate && status === '处理中' && taskStatus === '等待处理' && !handler.trim()) {
       setInvalidFields(new Set(['handler']))
-      addToast('请先填写任务处理人，再推进到「处理中」', 'warning')
+      addToast(t('form.toast.handlerRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (!name.trim()) {
       setInvalidFields(new Set(['name']))
-      addToast('请输入任务名称', 'warning')
+      addToast(t('form.toast.nameRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (isCreate && existingNames.includes(name.trim())) {
       setInvalidFields(new Set(['name']))
-      addToast('任务名称已存在，请使用其他名称', 'warning')
+      addToast(t('form.toast.nameExists'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
 
     if (isCreate && !content.trim()) {
       setInvalidFields(new Set(['content']))
-      addToast('请输入任务内容', 'warning')
+      addToast(t('form.toast.contentRequired'), 'warning')
       setTimeout(() => setInvalidFields(new Set()), 3000)
       return
     }
@@ -194,7 +202,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
         workflow: boundWorkflow,
         workflowInstance: boundWorkflow ? boundInstance : '',
       } as CreateTaskPayload)
-      if (success) addToast('任务创建成功', 'success')
+      if (success) addToast(t('form.toast.createSuccess'), 'success')
     } else {
       success = await onConfirm({
         name: name.trim(),
@@ -207,7 +215,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
         workflowInstance: boundWorkflow ? boundInstance : '',
         status: canSelectStatus ? status : undefined,
       } as UpdateTaskPayload)
-      if (success) addToast('任务更新成功', 'success')
+      if (success) addToast(t('form.toast.updateSuccess'), 'success')
     }
 
     setIsSubmitting(false)
@@ -238,13 +246,13 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
       <Modal
         isOpen={isOpen}
         onClose={() => handleClose()}
-        title={isCreate ? '创建任务' : '更新任务'}
+        title={isCreate ? t('form.titleCreate') : t('form.titleUpdate')}
         size="lg"
         autoHeight
         footer={
           <div className="flex justify-end gap-3">
             <Button variant="ghost" size="sm" onClick={() => handleClose()}>
-              取消
+              {t('form.cancel')}
             </Button>
             <Button
               variant="outline"
@@ -253,7 +261,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
               disabled={isSubmitting}
               className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 hover:border-gray-400 rounded-lg"
             >
-              {isCreate ? '创建' : '保存'}
+              {isCreate ? t('form.create') : t('form.save')}
             </Button>
           </div>
         }
@@ -263,10 +271,10 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Type size={16} className="text-macos-text-secondary" />
-              任务名称 *
+              {t('form.name')}
             </label>
             <Input
-              placeholder="例如：实现登录功能"
+              placeholder={t('form.namePlaceholder')}
               value={name}
               onChange={(e) => {
                 setName(e.target.value)
@@ -277,7 +285,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
               invalid={invalidFields.has('name')}
             />
             {!isCreate && (
-              <p className="text-xs text-macos-text-tertiary mt-1">任务名称创建后不可修改</p>
+              <p className="text-xs text-macos-text-tertiary mt-1">{t('form.nameImmutable')}</p>
             )}
           </div>
 
@@ -285,10 +293,10 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <User size={16} className="text-macos-text-secondary" />
-              任务处理人（可选）
+              {t('form.handler')}
             </label>
             <Input
-              placeholder="例如：张三"
+              placeholder={t('form.handlerPlaceholder')}
               value={handler}
               onChange={(e) => {
                 setHandler(e.target.value)
@@ -297,7 +305,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
               invalid={invalidFields.has('handler')}
             />
             {!isCreate && taskStatus === '等待处理' && !handler.trim() && (
-              <p className="text-xs text-macos-text-tertiary mt-1">填写处理人并保存后，状态将自动转为「处理中」</p>
+              <p className="text-xs text-macos-text-tertiary mt-1">{t('form.handlerHint')}</p>
             )}
           </div>
 
@@ -305,17 +313,17 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <GitBranch size={16} className="text-macos-text-secondary" />
-              关联仓库（可选）
+              {t('form.codebases')}
             </label>
             <TagChipsInput
               items={repoList}
               onChange={setRepoList}
-              addLabel="添加仓库"
-              placeholder="选择代码库"
-              itemLabel="仓库"
+              addLabel={t('form.addCodebase')}
+              placeholder={t('form.selectCodebase')}
+              itemLabel={t('form.codebaseItem')}
               variant="gray"
               options={codebases.map(c => c.name)}
-              emptyOptionHint="暂无可关联的代码库，可先在「代码库」页添加"
+              emptyOptionHint={t('form.noCodebases')}
             />
           </div>
 
@@ -323,14 +331,14 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Tags size={16} className="text-macos-text-secondary" />
-              任务标签（可选）
+              {t('form.tags')}
             </label>
             <TagChipsInput
               items={tagsList}
               onChange={setTagsList}
-              addLabel="添加标签"
-              placeholder="输入标签"
-              itemLabel="标签"
+              addLabel={t('form.addTag')}
+              placeholder={t('form.tagPlaceholder')}
+              itemLabel={t('form.tagItem')}
             />
           </div>
 
@@ -338,17 +346,17 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Link2 size={16} className="text-macos-text-secondary" />
-              关联任务（可选）
+              {t('form.relatedTasks')}
             </label>
             <TagChipsInput
               items={relatedTaskList}
               onChange={setRelatedTaskList}
-              addLabel="添加任务"
-              placeholder="选择任务"
-              itemLabel="关联任务"
+              addLabel={t('form.addRelatedTask')}
+              placeholder={t('form.selectTask')}
+              itemLabel={t('form.relatedTaskItem')}
               variant="gray"
               options={taskOptions.filter(t => t !== name)}
-              emptyOptionHint="暂无可关联的任务"
+              emptyOptionHint={t('form.noTasks')}
             />
           </div>
 
@@ -356,7 +364,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
           <div>
             <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
               <Workflow size={16} className="text-macos-text-secondary" />
-              绑定工作流（可选）
+              {t('form.bindWorkflow')}
             </label>
             <WorkflowBindingPicker
               workflow={boundWorkflow}
@@ -376,7 +384,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
               <div className="flex items-center justify-between mb-1.5">
                 <label className="flex items-center gap-2 text-sm font-medium text-macos-text">
                   <FileText size={16} className="text-macos-text-secondary" />
-                  任务内容 *
+                  {t('form.content')}
                 </label>
                 {/* 编辑/预览切换 */}
                 <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-0.5">
@@ -390,7 +398,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
                     }`}
                   >
                     <Edit3 size={14} />
-                    编辑
+                    {t('form.edit')}
                   </button>
                   <button
                     type="button"
@@ -402,14 +410,14 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
                     }`}
                   >
                     <Eye size={14} />
-                    预览
+                    {t('form.preview')}
                   </button>
                 </div>
               </div>
               {contentPreview === 'edit' ? (
                 <div className="flex-1 min-h-0">
                   <MarkdownEditor
-                    placeholder="描述任务的目标、范围与验收标准，支持 Markdown 格式..."
+                    placeholder={t('form.contentPlaceholder')}
                     value={content}
                     onChange={(e) => {
                       setContent(e.target.value)
@@ -425,7 +433,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
                   {content.trim() ? (
                     <MarkdownRenderer content={content} className="text-sm" />
                   ) : (
-                    <p className="text-sm text-macos-text-tertiary text-center py-8">暂无内容</p>
+                    <p className="text-sm text-macos-text-tertiary text-center py-8">{t('form.empty')}</p>
                   )}
                 </div>
               )}
@@ -437,7 +445,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
             <div>
               <label className="flex items-center gap-2 text-sm font-medium text-macos-text mb-1.5">
                 <CircleDot size={16} className="text-macos-text-secondary" />
-                任务状态
+                {t('form.status')}
               </label>
               {canSelectStatus ? (
                 <div className="flex items-center gap-3">
@@ -449,7 +457,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
                     className="w-48"
                   />
                   {taskStatus === '等待处理' && !handler.trim() && (
-                    <span className="text-xs text-macos-text-tertiary">不选择时，填写处理人并保存将自动转为「处理中」</span>
+                    <span className="text-xs text-macos-text-tertiary">{t('form.statusHintNoHandler')}</span>
                   )}
                 </div>
               ) : (
@@ -457,7 +465,7 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
                   <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${STATUS_BADGE_CLASSES[taskStatus] || STATUS_BADGE_CLASSES['等待处理']}`}>
                     {taskStatus}
                   </span>
-                  <span className="text-xs text-macos-text-tertiary">终态任务不可再变更状态</span>
+                  <span className="text-xs text-macos-text-tertiary">{t('form.terminalHint')}</span>
                 </div>
               )}
             </div>
@@ -468,10 +476,10 @@ export const TaskFormModal: FC<TaskFormModalProps> = ({
       {/* 确认关闭弹窗（有未保存修改时） */}
       <ConfirmModal
         isOpen={showConfirm}
-        title="确认退出"
-        message="当前有未保存的修改，确定要退出吗？"
-        confirmText="退出"
-        cancelText="继续编辑"
+        title={t('form.exitTitle')}
+        message={t('form.exitMessage')}
+        confirmText={t('form.exitConfirm')}
+        cancelText={t('form.keepEditing')}
         onConfirm={handleConfirmClose}
         onCancel={handleCancelClose}
       />

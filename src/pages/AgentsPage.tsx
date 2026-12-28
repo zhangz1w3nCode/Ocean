@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Plus, Search, Bot } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
@@ -17,6 +18,7 @@ const AgentDetailModal = lazy(() => import('../components/agent/AgentDetailModal
 const AssetHistoryModal = lazy(() => import('../components/review/AssetHistoryModal').then((m) => ({ default: m.AssetHistoryModal })))
 
 export const AgentsPage: FC = () => {
+  const { t } = useTranslation('agents')
   const { agentFiles, isLoaded, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
     useAgentStore()
   const { addToast } = useToastStore()
@@ -114,7 +116,7 @@ export const AgentsPage: FC = () => {
   const handleDeleteClick = (agentId: string) => {
     // 托管开启时删除入口关闭（入队模型下做不到「先审后删」），仍按原按钮行为给一句说明
     if (useReviewStore.getState().status.managed) {
-      addToast('审核托管中暂不支持删除', 'warning')
+      addToast(t('page.managedDeleteBlocked'), 'warning')
       return
     }
     setDeletingAgentId(agentId)
@@ -126,9 +128,9 @@ export const AgentsPage: FC = () => {
     if (deletingAgentId) {
       const success = await deleteAgentFile(deletingAgentId)
       if (success) {
-        addToast('智能体删除成功', 'success')
+        addToast(t('page.deleteSuccess'), 'success')
       } else {
-        addToast('智能体删除失败，请重试', 'error')
+        addToast(t('page.deleteFailed'), 'error')
       }
     }
     setDeleteConfirmOpen(false)
@@ -183,7 +185,7 @@ export const AgentsPage: FC = () => {
             >
               <Plus size={16} className="flex-shrink-0" />
               <span className="max-w-0 group-hover:max-w-[80px] overflow-hidden whitespace-nowrap transition-[max-width,margin] duration-500 ease-in-out group-hover:ml-1.5">
-                新建智能体
+                {t('page.create')}
               </span>
             </Button>
           </div>
@@ -234,10 +236,10 @@ export const AgentsPage: FC = () => {
       {/* 删除确认弹窗 */}
       <ConfirmModal
         isOpen={deleteConfirmOpen}
-        title="确认删除"
-        message="确定要删除这个智能体吗？此操作不可恢复。"
-        confirmText="删除"
-        cancelText="取消"
+        title={t('page.deleteTitle')}
+        message={t('page.deleteMessage')}
+        confirmText={t('common:confirm.delete')}
+        cancelText={t('common:confirm.cancel')}
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}
       />
