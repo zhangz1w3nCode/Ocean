@@ -71,7 +71,7 @@ flowchart TB
     cli --> assets
 ```
 
-- **Agent 的入口** —— `ocean` CLI：8 个命名空间覆盖全部资产与工作流执行，输出机器可读
+- **Agent 的入口** —— `ocean` CLI：覆盖全部资产、工作流执行与资产后验强度的命名空间，输出机器可读
 - **人的入口** —— 桌面 GUI（及本机网页端）：可视化编辑、知识图谱、拖拽编排
 - **同一套数据** —— 两个入口操作同一份 Markdown 文件；用任何编辑器直接改，Ocean 照常识别，零数据锁定
 
@@ -205,6 +205,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `task` | 任务增删改查、上下文、trace、检索 |
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
 | `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
+| `eval` | 资产后验强度账本（`strength record` / `list` / `show`） |
 | `config` | 资产来源配置 |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
@@ -215,6 +216,16 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 ocean workflow list --json
 ocean knowledge search "架构设计"
 ocean task read <任务名>
+```
+
+### 资产后验强度（`ocean eval strength`）
+
+`ocean eval strength` 把 ExpeL 式规则强度事件追加到文件账本 `.ocean/eval/strength.jsonl`，不改资产 frontmatter，也不改任何资产文件。默认分值为 `create +2`、`agree +1`、`edit +1`、`disagree -1`；当活跃条目数达到 `strength.maxEntries` 时，`agree` / `disagree` 使用 `strength.listFullPenalty`（默认 `-3`）。配置位于 `.ocean/setting/eval.json`，不存在时使用内置默认值。重复的 `--id` 是幂等的（省略 `--id` 会生成新的事件 id）；`score <= retireThreshold`（默认 `0`）只给出 `retired` 退役建议，不删除也不修改资产。
+
+```bash
+ocean eval strength record nodes/example --event create --id review-123 --json
+ocean eval strength list --json
+ocean eval strength show nodes/example --json
 ```
 
 ### 引用图与 `--reference`

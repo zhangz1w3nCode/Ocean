@@ -21,6 +21,7 @@ import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
+import { handleEval, evalHelp } from '../source/cli/eval'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
@@ -281,6 +282,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   reference   资产引用图查询与自检
+  eval        资产后验评估（strength 强度账本）
   config      配置管理
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
@@ -961,10 +963,13 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
     case 'reference':
       out(referenceHelp())
       break
+    case 'eval':
+      out(evalHelp(subcommand))
+      break
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | eval | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -1058,6 +1063,14 @@ async function main(): Promise<void> {
           break
         }
         handleReference(root, args)
+        break
+
+      case 'eval':
+        if (!args.subcommand) {
+          printHelp('eval')
+          break
+        }
+        handleEval(root, args)
         break
 
       // === config ===
