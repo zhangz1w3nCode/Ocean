@@ -17,7 +17,8 @@
     "web:serve": "node electron/server/index.cjs",
     "web:dev": "node scripts/dev-web.mjs",
     "i18n:main-errors": "node scripts/i18n/build-main-error-dictionaries.mjs",
-    "e2e:error-messages": "node scripts/e2e/error-messages.mjs"
+    "e2e:error-messages": "node scripts/e2e/error-messages.mjs",
+    "verify:packaging": "node scripts/e2e/verify-packaging.mjs"
   },
   "build": {
     "appId": "com.ocean.app",
@@ -41,6 +42,7 @@
       "electron/i18n.cjs",
       "electron/dialogOptions.cjs",
       "electron/i18n/**/*.json",
+      "electron/i18n/**/*.cjs",
       "electron/server/**/*.cjs",
       "electron/tools/**/*.cjs",
       "electron/dist/core/**/*.js",

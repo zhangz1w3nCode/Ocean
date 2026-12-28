@@ -26,25 +26,77 @@ const zhMessages = zhSnapshot.messages as Record<string, string>
 const enMessages = (enSnapshot as { messages: Record<string, string> }).messages
 const fragments = (fragmentSnapshot as { fragments: Record<string, string> }).fragments
 
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 interface CompiledEntry {
-  regex: RegExp
+  segments: string[]
+  names: string[]
+  trailingWhitespaceTolerant: boolean
   en: string
   staticLength: number
 }
 
-function compileTemplate(template: string): RegExp {
-  let pattern = ''
+// 单条文案的匹配上限：超过直接不翻译（保证线性匹配的总耗时有上界，与主进程实现一致）。
+const MAX_MATCH_LENGTH = 16 * 1024
+
+function compileTemplate(template: string): { segments: string[]; names: string[]; trailingWhitespaceTolerant: boolean } {
+  const segments: string[] = []
+  const names: string[] = []
   let last = 0
   for (const match of template.matchAll(PLACEHOLDER)) {
-    pattern += escapeRegExp(template.slice(last, match.index))
-    pattern += `(?<${match[1]}>[\\s\\S]*?)`
+    segments.push(template.slice(last, match.index))
+    names.push(match[1])
     last = match.index + match[0].length
   }
-  pattern += escapeRegExp(template.slice(last))
-  const tail = /\s$/.test(template) ? '$' : '\\s*$'
-  return new RegExp(`^${pattern}${tail}`)
+  segments.push(template.slice(last))
+  return { segments, names, trailingWhitespaceTolerant: !/\s$/.test(template) }
+}
+
+const isWhitespaceChar = (c: string): boolean =>
+  c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v'
+
+const isWhitespaceOnly = (value: string): boolean => {
+  for (let i = 0; i < value.length; i++) {
+    if (!isWhitespaceChar(value[i])) return false
+  }
+  return true
+}
+
+/** 线性匹配单个已编译模板；命中返回占位符参数，未命中返回 null（与主进程实现同语义、零回溯）。 */
+function matchCompiled(entry: CompiledEntry, candidate: string): Record<string, string> | null {
+  const { segments, names, trailingWhitespaceTolerant } = entry
+  const first = segments[0]
+  const last = segments[segments.length - 1]
+  if (names.length === 0) {
+    if (candidate === first) return {}
+    if (trailingWhitespaceTolerant && candidate.length > first.length
+      && candidate.startsWith(first) && isWhitespaceOnly(candidate.slice(first.length))) return {}
+    return null
+  }
+  if (first && !candidate.startsWith(first)) return null
+  let end = candidate.length
+  if (trailingWhitespaceTolerant) {
+    while (end > first.length && isWhitespaceChar(candidate[end - 1])) end--
+  }
+  if (last) {
+    const lastStart = end - last.length
+    if (lastStart < first.length) return null
+    if (!candidate.startsWith(last, lastStart)) return null
+    end = lastStart
+  }
+  const values: Record<string, string> = {}
+  let pos = first.length
+  for (let i = 1; i <= names.length; i++) {
+    if (i === names.length) {
+      if (end < pos) return null
+      values[names[i - 1]] = candidate.slice(pos, end)
+      break
+    }
+    const sep = segments[i]
+    const idx = candidate.indexOf(sep, pos)
+    if (idx < 0 || idx > end) return null
+    values[names[i - 1]] = candidate.slice(pos, idx)
+    pos = idx + sep.length
+  }
+  return values
 }
 
 let compiled: CompiledEntry[] | null = null
@@ -52,7 +104,7 @@ let compiled: CompiledEntry[] | null = null
 function compiledEntries(): CompiledEntry[] {
   if (compiled) return compiled
   compiled = Object.entries(zhMessages)
-    .map(([id, zh]) => ({ regex: compileTemplate(zh), en: enMessages[id], staticLength: zh.replace(PLACEHOLDER, '').length }))
+    .map(([id, zh]) => ({ ...compileTemplate(zh), en: enMessages[id], staticLength: zh.replace(PLACEHOLDER, '').length }))
     .filter((entry) => typeof entry.en === 'string' && entry.en.length > 0)
     .sort((a, b) => b.staticLength - a.staticLength)
   return compiled
@@ -79,6 +131,7 @@ function interpolate(template: string, groups: Record<string, string> | undefine
 /** 静态文案 / 带参数模板统一匹配；命中返回英文，未命中返回 null（与主进程实现同名同语义）。 */
 export function matchMainErrorMessage(message: string, depth = 0): string | null {
   if (typeof message !== 'string' || message.length === 0) return null
+  if (message.length > MAX_MATCH_LENGTH) return null
   const candidates = [message]
   let current = message.trim()
   if (current !== message) candidates.push(current)
@@ -91,8 +144,8 @@ export function matchMainErrorMessage(message: string, depth = 0): string | null
   }
   for (const candidate of candidates) {
     for (const entry of compiledEntries()) {
-      const hit = entry.regex.exec(candidate)
-      if (hit) return interpolate(entry.en, hit.groups as Record<string, string>, depth)
+      const groups = matchCompiled(entry, candidate)
+      if (groups) return interpolate(entry.en, groups, depth)
     }
   }
   return null

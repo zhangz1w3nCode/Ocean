@@ -279,8 +279,101 @@ describe('launch.cjs 接线顺序', () => {
     expect(launchSrc).toContain('getLanguage: () => mainLanguage()')
   })
 
-  it('打包清单包含错误文案字典（否则 dmg 里会退化成不翻译）', () => {
+  // P1 打包回归：build.files 曾漏掉 electron/i18n/**/*.cjs，asar 里缺 errors.cjs，
+  // launch.cjs 的 try/catch 静默降级 → 打包版 100 个 handler 全部不翻译。
+  // 这里用 electron-builder 真实的 FileMatcher 断言 loader 与 JSON 都进 asar。
+  const buildFilter = (patterns: string[]) => {
+    const fileMatcherPath = req.resolve('app-builder-lib/out/fileMatcher', {
+      paths: [path.dirname(req.resolve('electron-builder'))],
+    })
+    const { FileMatcher } = req(fileMatcherPath) as {
+      FileMatcher: new (from: string, to: string, expand: (p: string) => string, patterns: string[]) => {
+        createFilter: () => (file: string, stat: unknown) => boolean
+      }
+    }
+    const filter = new FileMatcher(REPO_ROOT, REPO_ROOT, (p) => p, patterns).createFilter()
+    const stat = { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false }
+    return (rel: string) => filter(path.join(REPO_ROOT, rel), stat)
+  }
+
+  it('打包文件匹配器（FileMatcher）：loader 与字典 JSON 都进 asar', () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
-    expect(pkg.build.files).toContain('electron/i18n/**/*.json')
+    const included = buildFilter(pkg.build.files)
+    expect(included('electron/i18n/errors.cjs'), 'errors.cjs 必须在 build.files 内').toBe(true)
+    expect(included('electron/i18n/errors/zh.json')).toBe(true)
+    expect(included('electron/i18n/errors/en.json')).toBe(true)
+    expect(included('electron/i18n/errors/fragments.json')).toBe(true)
+    expect(included('electron/i18n.cjs')).toBe(true)
+  })
+
+  it('FileMatcher 能识别原始 P1 遗漏：去掉 *.cjs 规则时 loader 被排除', () => {
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
+    const withoutCjs = pkg.build.files.filter((f: string) => f !== 'electron/i18n/**/*.cjs')
+    expect(buildFilter(withoutCjs)('electron/i18n/errors.cjs')).toBe(false)
+  })
+})
+
+describe('P2-3：多占位符匹配改为线性、无回溯', () => {
+  const adversarial = (n: number) =>
+    '资产 ' + 'a/'.repeat(n) + ' 在 ' + 'b 在 '.repeat(n) + ' 与 ' + 'c 与 '.repeat(n) + 'ZZZ'
+
+  it('2.4KB 对抗输入 < 20ms 且原样返回（不再 2.5s 回溯）', () => {
+    const input = adversarial(240)
+    expect(input.length).toBeGreaterThanOrEqual(2400)
+    let best = Infinity
+    let out = ''
+    for (let i = 0; i < 5; i++) {
+      const t = process.hrtime.bigint()
+      out = errors.localizeMessage(input, 'en-US')
+      best = Math.min(best, Number(process.hrtime.bigint() - t) / 1e6)
+    }
+    expect(out).toBe(input)
+    expect(best).toBeLessThan(20)
+  })
+
+  it('4 占位符真实模板仍正确命中并还原参数（线性匹配不误伤）', () => {
+    const message = '资产 a/b 在 v1 与 v2 两个版本里都不存在（可用 ocean review list --status approved 查看已通过资产）'
+    // 模板：资产 {{p1}}/{{p2}} 在 {{p3}} 与 {{p4}} 两个版本里都不存在（...）
+    const translated = errors.localizeMessage(message, 'en-US')
+    expect(translated).toContain('a')
+    expect(translated).toContain('v1')
+    expect(translated).toContain('v2')
+    expect(translated).not.toMatch(/[\u3400-\u9fff]/)
+  })
+
+  it('超过长度上限的输入直接返回原文（有上界，不放大耗时）', () => {
+    const huge = '文件不存在: ' + 'x'.repeat(20 * 1024)
+    expect(errors.localizeMessage(huge, 'en-US')).toBe(huge)
+  })
+})
+
+describe('P2-2：推送事件（绕过 ipcMain.handle 的 webContents.send）本地化', () => {
+  it('en：error / result 走同一字典，其余字段与结构保留，且不改原对象', () => {
+    const event = { type: 'error', data: { error: '执行超时', turn: 3 } }
+    const out = errors.localizePushEvent(event, 'en-US') as any
+    expect(out).not.toBe(event)
+    expect(out.data.error).toBe('Execution timed out')
+    expect(out.data.turn).toBe(3)
+    expect(event.data.error).toBe('执行超时')
+  })
+
+  it('en：agent_end 的失败 result 翻译', () => {
+    const out = errors.localizePushEvent({ type: 'agent_end', data: { success: false, result: '用户中止' } }, 'en-US') as any
+    expect(out.data.result).toBe('Aborted by user')
+  })
+
+  it('en：未命中的自由文本原样保留（模型输出不会被误翻）', () => {
+    const out = errors.localizePushEvent({ type: 'agent_end', data: { result: '这是模型的自定义回答' } }, 'en-US') as any
+    expect(out.data.result).toBe('这是模型的自定义回答')
+  })
+
+  it('zh：原样返回同一对象（中文项目零改动）', () => {
+    const event = { type: 'error', data: { error: '执行超时' } }
+    expect(errors.localizePushEvent(event, 'zh-CN')).toBe(event)
+  })
+
+  it('无 data / 非对象输入安全返回', () => {
+    expect(errors.localizePushEvent(null, 'en-US')).toBeNull()
+    expect(errors.localizePushEvent({ type: 'x' }, 'en-US')).toEqual({ type: 'x' })
   })
 })
