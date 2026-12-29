@@ -19,6 +19,7 @@
     "i18n:main-errors": "node scripts/i18n/build-main-error-dictionaries.mjs",
     "e2e:error-messages": "node scripts/e2e/error-messages.mjs",
     "e2e:asset-index-git-source": "node scripts/e2e/asset-index-git-source.mjs",
+    "e2e:index-config-sync": "node scripts/e2e/index-config-sync.mjs",
     "verify:packaging": "node scripts/e2e/verify-packaging.mjs"
   },
   "build": {

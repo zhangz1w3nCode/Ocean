@@ -82,7 +82,7 @@ export const INVOKE_METHODS = [
   'saveSkillTemplateFile', 'loadSkillTemplateFile',
   'saveKnowledgeTemplateFile', 'loadKnowledgeTemplateFile',
   'referenceIn', 'referenceOut', 'referenceGraph', 'referenceImpact', 'referenceInit',
-  'indexGetStatus', 'indexSetEnabled', 'indexRebuild',
+  'indexGetStatus', 'indexSetEnabled', 'indexRebuild', 'indexSetAutoSync',
   'assetsListByKind', 'assetsSearch',
 ]
 
@@ -128,6 +128,7 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   indexGetStatus: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
   indexSetEnabled: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
   indexRebuild: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
+  indexSetAutoSync: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
   // 网页端没有本地索引：明确返回 unavailable，页面回落既有 loader
   assetsListByKind: () => ({ success: true, source: 'unavailable', reason: 'web', items: [], nextCursor: null, total: 0 }),
   assetsSearch: () => ({ success: true, source: 'unavailable', reason: 'web', items: [], nextCursor: null, total: 0 }),

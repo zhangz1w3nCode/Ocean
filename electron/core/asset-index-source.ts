@@ -33,6 +33,8 @@ export interface AssetIndexSourceBuildOptions {
 export interface AssetIndexSourceBuildResult extends AssetIndexBuildResult {
   source: AssetIndexGitSource
   skipped: boolean
+  // fetch/远端解析失败且旧索引优于本次回落源：调用方应把它当同步失败，保留旧库。
+  fetchFailed: boolean
 }
 
 export interface AssetIndexWorktreeState {
@@ -301,6 +303,25 @@ export function buildAssetIndexFromSource(
   if (
     current &&
     current.schemaVersion === 3 &&
+    current.sourceMode === 'remote-ref' &&
+    source.mode !== 'remote-ref' &&
+    source.fetchError
+  ) {
+    return {
+      dbPath: options.dbPath,
+      assetCount: current.assetCount,
+      edgeCount: current.edgeCount,
+      dbSizeBytes: current.sizeBytes,
+      durationMs: Date.now() - startedAt,
+      source,
+      skipped: true,
+      fetchFailed: true,
+    }
+  }
+
+  if (
+    current &&
+    current.schemaVersion === 3 &&
     current.sourceMode &&
     current.sourceMode !== 'worktree' &&
     source.mode !== 'worktree' &&
@@ -319,6 +340,7 @@ export function buildAssetIndexFromSource(
       durationMs: Date.now() - startedAt,
       source,
       skipped: true,
+      fetchFailed: false,
     }
   }
 
@@ -332,5 +354,5 @@ export function buildAssetIndexFromSource(
       })
     : buildFromSnapshot(options.root, options.dbPath, source, options)
 
-  return { ...result, source, skipped: false }
+  return { ...result, source, skipped: false, fetchFailed: false }
 }

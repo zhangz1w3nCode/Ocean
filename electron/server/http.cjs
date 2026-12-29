@@ -74,6 +74,7 @@ const HTTP_ALLOWED_CHANNELS = new Set([
   // 资产索引（设置 → 索引）：网页端只能读状态/开关/重建，索引本身由桌面主进程构建
   'index-get-status',
   'index-rebuild',
+  'index-set-auto-sync',
   'index-set-enabled',
   'install-cli',
   'list-knowledge-folders',

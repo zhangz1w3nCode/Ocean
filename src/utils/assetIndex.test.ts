@@ -6,9 +6,7 @@ import {
   assetIndexSourceLine,
   assetIndexStatusLine,
   formatIndexTimestamp,
-  mergeAssetIndexEnabled,
   parseAssetIndexStatus,
-  readAssetIndexEnabled,
   type AssetIndexTranslate,
 } from './assetIndex'
 
@@ -43,40 +41,15 @@ const status = (patch: Partial<ReturnType<typeof parseAssetIndexStatus>>) => ({
   sizeBytes: 0,
   errorCode: null,
   errorDetail: null,
+  warning: null,
   sourceCommit: null,
   sourceBranch: null,
   sourceFetchedAt: null,
   sourceMode: null,
   dirtyWorktreeCount: 0,
+  autoSync: { enabled: false, intervalMinutes: 15 },
+  lastSync: { branch: null, commit: null, syncedAt: null, mode: null },
   ...patch,
-})
-
-describe('general.json 的 assetIndex 开关', () => {
-  it('缺失/畸形按关闭处理，只有 enabled===true 才算开启', () => {
-    expect(readAssetIndexEnabled(undefined)).toBe(false)
-    expect(readAssetIndexEnabled({})).toBe(false)
-    expect(readAssetIndexEnabled({ assetIndex: null })).toBe(false)
-    expect(readAssetIndexEnabled({ assetIndex: { enabled: 'true' } })).toBe(false)
-    expect(readAssetIndexEnabled({ assetIndex: { enabled: true } })).toBe(true)
-  })
-
-  it('merge 保留 language / webServerEnabled / reference.* / assetIndex 兄弟键', () => {
-    const before = {
-      language: 'en-US',
-      webServerEnabled: true,
-      reference: { graphDepth: 2, index: { lastRunAt: '2026-12-28T00:00:00.000Z' } },
-      assetIndex: { enabled: false, extra: 1 },
-    }
-    const merged = mergeAssetIndexEnabled(before, true)
-    expect(merged).toEqual({
-      language: 'en-US',
-      webServerEnabled: true,
-      reference: { graphDepth: 2, index: { lastRunAt: '2026-12-28T00:00:00.000Z' } },
-      assetIndex: { enabled: true, extra: 1 },
-    })
-    expect(before.assetIndex.enabled).toBe(false)
-    expect(mergeAssetIndexEnabled(null, false)).toEqual({ assetIndex: { enabled: false } })
-  })
 })
 
 describe('parseAssetIndexStatus', () => {
@@ -101,6 +74,24 @@ describe('parseAssetIndexStatus', () => {
     expect(parseAssetIndexStatus(null)).toBeNull()
     expect(parseAssetIndexStatus({ state: 'ready', assetCount: -5, builtAt: 'nope' }))
       .toMatchObject({ assetCount: 0, builtAt: null })
+    expect(parseAssetIndexStatus({
+      state: 'ready',
+      autoSync: { enabled: true, intervalMinutes: 15.9 },
+      lastSync: {
+        branch: 'main',
+        commit: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01',
+        syncedAt: '2026-12-29T01:02:03.000Z',
+        mode: 'remote-ref',
+      },
+    })).toMatchObject({
+      autoSync: { enabled: true, intervalMinutes: 15 },
+      lastSync: {
+        branch: 'main',
+        commit: 'abcdef0123456789abcdef0123456789abcdef01',
+        syncedAt: '2026-12-29T01:02:03.000Z',
+        mode: 'remote-ref',
+      },
+    })
   })
 })
 

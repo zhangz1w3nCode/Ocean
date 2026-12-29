@@ -322,9 +322,22 @@
     "processedUnknown": "{{processed}} processed",
     "readyDetail": "{{count}} assets · {{time}}",
     "readyDetailNoTime": "{{count}} assets",
-    "rebuild": "Rebuild",
-    "rebuilding": "Rebuilding…",
+    "rebuild": "Sync now",
+    "rebuilding": "Syncing…",
     "progressLabel": "Build progress",
+    "branch": "Branch",
+    "commit": "Commit",
+    "lastSync": "Last sync",
+    "mode": "Source mode",
+    "autoSync": {
+      "title": "Automatic sync",
+      "description": "Sync the tracked branch while Ocean is in the foreground or background; duplicate builds are prevented.",
+      "interval": "Frequency",
+      "minutes": "Every {{count}} min"
+    },
+    "warning": {
+      "syncDegraded": "The last sync fell back to a local source; check Source mode and the CLI stderr details."
+    },
     "source": {
       "remote": "Based on {{commit}} · {{branch}} · synced {{time}}",
       "remoteNoTime": "Based on {{commit}} · {{branch}} · remote synced",
@@ -336,7 +349,7 @@
       "dirty": "{{count}} uncommitted worktree changes were not indexed"
     },
     "toast": {
-      "rebuildStarted": "Rebuilding the index"
+      "rebuildStarted": "Syncing the index"
     },
     "error": {
       "no-project": "No project is open",
@@ -344,6 +357,7 @@
       "unavailable": "Index service is unavailable (rebuild the desktop app)",
       "build-failed": "Build failed",
       "corrupt": "Index file is corrupt, rebuild it",
+      "invalid-config": "index.json is invalid; fix it and try again",
       "withDetail": "{{detail}}",
       "unknown": "Unknown error",
       "toast": "Index operation failed: {{detail}}"

@@ -79,6 +79,7 @@
     "err.5583a9aa22": "该待审快照入队时基于 {{p1}}，线上当前已是 {{p2}}，通过它会把线上内容回退到旧版本。请基于最新线上内容重新编辑后再提交审核；确认要以该旧快照为准时可用 CLI 的 --force 强制通过",
     "err.5623ee34b8": "拒绝原因不能为空",
     "err.5655265b9f": "读取产物文件失败 {{p1}}: {{p2}}",
+    "err.5707113337": "等待文件锁超时: {{p1}}",
     "err.57a1112ca0": "未找到节点: {{p1}}",
     "err.58619b4e03": "当前节点未完成，先 complete/choose",
     "err.58b8f82ad7": "分支 {{p1}} 不存在，可选: {{p2}}",
@@ -154,6 +155,7 @@
     "err.974d93d38c": "解析 flow.json 失败: {{p1}}",
     "err.99647f1e7e": "搜索关键词不能为空",
     "err.9b0221edcb": "工作流不存在: {{p1}}（没有可派生的已通过版本），请先执行 ocean workflow create {{p2}}",
+    "err.9b06071725": "索引已关闭",
     "err.9b0dbecdcb": "URL 添加方式必须提供仓库地址",
     "err.9cf290ad52": "未找到执行ID: {{p1}}",
     "err.9e7d29caa1": "meta-data/flow.json 不是合法 JSON: {{p1}}",
@@ -209,6 +211,7 @@
     "err.c49364a9ea": "导出包版本 {{p1}} 高于当前支持的版本 {{p2}}，请升级 Ocean",
     "err.c49f08b5e7": "写入初始上下文时必须提供合法文件夹（不能为空、不能以 . 开头、不能包含 / \\ .. 等非法字符）",
     "err.c4c44197dd": "更新参数无效",
+    "err.c549e911cc": "同步失败，已保留现有索引: {{p1}}",
     "err.c593061fa3": "写入 reference.graphDepth 失败: {{p1}}",
     "err.c64e7f4cfa": "没有可写入的文件",
     "err.c65e7b82ad": "工作流名称不能包含路径分隔符: {{p1}}",
@@ -826,6 +829,13 @@
       ],
       "occurrences": 1
     },
+    "err.5707113337": {
+      "source": "electron/core/asset-index-config.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
     "err.57a1112ca0": {
       "source": "electron/core/artifact_query.ts",
       "categories": [
@@ -1352,6 +1362,13 @@
       ],
       "occurrences": 1
     },
+    "err.9b06071725": {
+      "source": "electron/core/asset-index-sync.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
     "err.9b0dbecdcb": {
       "source": "electron/core/codebases.ts",
       "categories": [
@@ -1734,6 +1751,13 @@
       "source": "electron/source/desktop/task.ts",
       "categories": [
         "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c549e911cc": {
+      "source": "electron/core/asset-index-sync.ts",
+      "categories": [
+        "throw"
       ],
       "occurrences": 1
     },

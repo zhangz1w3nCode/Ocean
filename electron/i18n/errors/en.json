@@ -285,5 +285,8 @@
     "err.fe484e4599": "Asset management repository is unavailable; references cannot be filled: {{p1}}",
     "err.fefb0f8c16": "Invalid domain path: {{p1}}",
     "err.ff69e51997": "Workflow name is too long (limit: 100 characters)"
+    ,"err.5707113337": "Timed out waiting for the file lock: {{p1}}"
+    ,"err.9b06071725": "The index is disabled"
+    ,"err.c549e911cc": "Sync failed; the existing index was kept: {{p1}}"
   }
 }

@@ -322,9 +322,22 @@
     "processedUnknown": "已处理 {{processed}}",
     "readyDetail": "{{count}} 个资产 · {{time}}",
     "readyDetailNoTime": "{{count}} 个资产",
-    "rebuild": "重新构建",
-    "rebuilding": "重建中…",
+    "rebuild": "重新同步",
+    "rebuilding": "同步中…",
     "progressLabel": "构建进度",
+    "branch": "分支",
+    "commit": "Commit",
+    "lastSync": "最近同步",
+    "mode": "数据源模式",
+    "autoSync": {
+      "title": "自动同步",
+      "description": "应用在前台或后台都按频率同步被跟踪分支，且不会并发多份构建。",
+      "interval": "频率",
+      "minutes": "每 {{count}} 分钟"
+    },
+    "warning": {
+      "syncDegraded": "最近一次同步回落到本地数据源，请查看数据源模式与 CLI stderr 详情。"
+    },
     "source": {
       "remote": "基于 {{commit}} · {{branch}} · 同步 {{time}}",
       "remoteNoTime": "基于 {{commit}} · {{branch}} · 已同步远端",
@@ -336,7 +349,7 @@
       "dirty": "工作树有 {{count}} 处未提交改动，未进入索引"
     },
     "toast": {
-      "rebuildStarted": "已开始重新构建索引"
+      "rebuildStarted": "已开始重新同步索引"
     },
     "error": {
       "no-project": "未打开项目",
@@ -344,6 +357,7 @@
       "unavailable": "索引服务不可用（请重新构建桌面端）",
       "build-failed": "构建失败",
       "corrupt": "索引文件损坏，请重新构建",
+      "invalid-config": "index.json 配置无效，请修复后重试",
       "withDetail": "{{detail}}",
       "unknown": "未知错误",
       "toast": "索引操作失败：{{detail}}"

@@ -1,11 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as crypto from 'node:crypto'
-import { createRequire } from 'node:module'
 import { parse as parseYaml } from 'yaml'
 import { scanAssets, walkAssetFiles } from './asset-scan'
 import { buildReferenceGraph } from './reference-graph'
 import { buildIndexedAssetView } from './asset-index-parse'
+import { loadSqlite, type Database, type SqliteStatement } from './sqlite-adapter'
 
 /**
  * 资产索引（设置 → 索引）的 core 实现。
@@ -75,33 +75,6 @@ export interface AssetIndexFileState {
   sourceBranch: string | null
   sourceFetchedAt: string | null
   sourceMode: AssetIndexSourceMode | null
-}
-
-// 只声明我们用到的 node:sqlite 形状：避免把 @types/node 的实验性声明绑进公共类型。
-interface SqliteStatement {
-  run(...params: any[]): { lastInsertRowid: number | bigint; changes: number | bigint }
-  get(...params: any[]): any
-  all(...params: any[]): any[]
-}
-interface Database {
-  exec(sql: string): void
-  prepare(sql: string): SqliteStatement
-  close(): void
-}
-interface SqliteModule {
-  DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => Database
-}
-
-// node:sqlite 是 Node 24 内置模块，但 Vite 5 的内置模块表里没有 sqlite：静态 import 会在
-// vitest 里被改写成 import('sqlite') 并解析失败。这里用 createRequire 在运行时取，
-// tsc 编译成 CJS 与 vitest 的 ESM 两种形态都能工作。
-let sqliteModule: SqliteModule | null = null
-const loadSqlite = (): SqliteModule => {
-  if (!sqliteModule) {
-    const requireFromCwd = createRequire(`${process.cwd()}/package.json`)
-    sqliteModule = requireFromCwd('node:sqlite') as SqliteModule
-  }
-  return sqliteModule
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

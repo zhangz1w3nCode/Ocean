@@ -1,11 +1,20 @@
-// 设置 → 索引 卡片的纯函数：general.json 的开关读写、IPC 状态整形、状态行/错误文案。
-//
-// 持久化：<项目>/.ocean/setting/general.json 的 assetIndex = { enabled }。
-// 写入沿用语言设置同一套 read-merge-write（load-general-settings → save-general-settings），
-// language / webServerEnabled / reference.* / 未知键一律保留。
+// 设置 → 索引 卡片的纯函数：index.json 状态整形、状态行/错误文案。
+// 配置持久化由主进程 core/asset-index-config 负责；渲染层只经 IPC 读改写。
 
 export type AssetIndexState = 'idle' | 'building' | 'ready' | 'failed'
 export type AssetIndexSourceMode = 'remote-ref' | 'local-head' | 'worktree'
+
+export interface AssetIndexAutoSyncConfig {
+  enabled: boolean
+  intervalMinutes: number
+}
+
+export interface AssetIndexLastSync {
+  branch: string | null
+  commit: string | null
+  syncedAt: string | null
+  mode: AssetIndexSourceMode | null
+}
 
 export interface AssetIndexStatus {
   enabled: boolean
@@ -18,11 +27,14 @@ export interface AssetIndexStatus {
   sizeBytes: number
   errorCode: string | null
   errorDetail: string | null
+  warning: string | null
   sourceCommit: string | null
   sourceBranch: string | null
   sourceFetchedAt: string | null
   sourceMode: AssetIndexSourceMode | null
   dirtyWorktreeCount: number
+  autoSync: AssetIndexAutoSyncConfig
+  lastSync: AssetIndexLastSync
 }
 
 export interface AssetIndexStatusResponse {
@@ -38,6 +50,7 @@ export interface AssetIndexApi {
   indexGetStatus?: () => Promise<AssetIndexStatusResponse>
   indexSetEnabled?: (enabled: boolean) => Promise<AssetIndexStatusResponse>
   indexRebuild?: () => Promise<AssetIndexStatusResponse>
+  indexSetAutoSync?: (enabled: boolean, intervalMinutes?: number) => Promise<AssetIndexStatusResponse>
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -52,33 +65,15 @@ const toIsoOrNull = (value: unknown): string | null => {
   return Number.isNaN(time.getTime()) ? null : time.toISOString()
 }
 
-/** general.json → assetIndex.enabled；缺失/畸形按关闭处理。 */
-export const readAssetIndexEnabled = (settings: unknown): boolean => {
-  if (!isRecord(settings)) return false
-  const section = settings.assetIndex
-  if (!isRecord(section)) return false
-  return section.enabled === true
-}
-
-/** read-merge-write 的纯函数部分：只覆盖 assetIndex.enabled。 */
-export const mergeAssetIndexEnabled = (
-  settings: unknown,
-  enabled: boolean,
-): Record<string, unknown> => {
-  const base = isRecord(settings) ? settings : {}
-  const section = isRecord(base.assetIndex) ? base.assetIndex : {}
-  return {
-    ...base,
-    assetIndex: { ...section, enabled },
-  }
-}
-
 /** IPC 返回的状态整形；形状不合法返回 null（页面显示不可用，不崩）。 */
 export const parseAssetIndexStatus = (raw: unknown): AssetIndexStatus | null => {
   if (!isRecord(raw)) return null
   const state = raw.state
   if (state !== 'idle' && state !== 'building' && state !== 'ready' && state !== 'failed') return null
   const sourceMode = raw.sourceMode
+  const autoSync = isRecord(raw.autoSync) ? raw.autoSync : {}
+  const lastSync = isRecord(raw.lastSync) ? raw.lastSync : {}
+  const lastMode = lastSync.mode
   return {
     enabled: raw.enabled === true,
     state,
@@ -90,6 +85,7 @@ export const parseAssetIndexStatus = (raw: unknown): AssetIndexStatus | null => 
     sizeBytes: toCount(raw.sizeBytes),
     errorCode: typeof raw.errorCode === 'string' && raw.errorCode ? raw.errorCode : null,
     errorDetail: typeof raw.errorDetail === 'string' && raw.errorDetail ? raw.errorDetail : null,
+    warning: typeof raw.warning === 'string' && raw.warning ? raw.warning : null,
     sourceCommit: typeof raw.sourceCommit === 'string' && /^[0-9a-f]{40}$/i.test(raw.sourceCommit)
       ? raw.sourceCommit.toLowerCase()
       : null,
@@ -99,6 +95,20 @@ export const parseAssetIndexStatus = (raw: unknown): AssetIndexStatus | null => 
       ? sourceMode
       : null,
     dirtyWorktreeCount: toCount(raw.dirtyWorktreeCount),
+    autoSync: {
+      enabled: autoSync.enabled === true,
+      intervalMinutes: typeof autoSync.intervalMinutes === 'number' && Number.isFinite(autoSync.intervalMinutes)
+        ? Math.min(7 * 24 * 60, Math.max(1, Math.floor(autoSync.intervalMinutes)))
+        : 15,
+    },
+    lastSync: {
+      branch: typeof lastSync.branch === 'string' && lastSync.branch ? lastSync.branch : null,
+      commit: typeof lastSync.commit === 'string' && /^[0-9a-f]{40}$/i.test(lastSync.commit)
+        ? lastSync.commit.toLowerCase()
+        : null,
+      syncedAt: toIsoOrNull(lastSync.syncedAt),
+      mode: lastMode === 'remote-ref' || lastMode === 'local-head' || lastMode === 'worktree' ? lastMode : null,
+    },
   }
 }
 
@@ -121,20 +131,21 @@ export const assetIndexSourceLine = (
   t: AssetIndexTranslate,
   status: AssetIndexStatus,
 ): string | null => {
-  const commit = shortIndexCommit(status.sourceCommit)
-  const branch = status.sourceBranch
-  if (status.sourceMode === 'remote-ref' && commit) {
-    const time = formatIndexTimestamp(status.sourceFetchedAt)
+  const commit = shortIndexCommit(status.lastSync.commit ?? status.sourceCommit)
+  const branch = status.lastSync.branch ?? status.sourceBranch
+  const mode = status.lastSync.mode ?? status.sourceMode
+  if (mode === 'remote-ref' && commit) {
+    const time = formatIndexTimestamp(status.lastSync.syncedAt ?? status.sourceFetchedAt)
     return time
       ? t('index.source.remote', { commit, branch: branch ?? '—', time })
       : t('index.source.remoteNoTime', { commit, branch: branch ?? '—' })
   }
-  if (status.sourceMode === 'local-head') {
+  if (mode === 'local-head') {
     return commit
       ? t('index.source.localHead', { commit, branch: branch ?? '—' })
       : t('index.source.localHeadNoCommit')
   }
-  if (status.sourceMode === 'worktree') {
+  if (mode === 'worktree') {
     return commit
       ? t('index.source.worktreeAt', { commit, branch: branch ?? '—' })
       : t('index.source.worktree')
@@ -147,7 +158,7 @@ export const assetIndexDirtyLine = (
   t: AssetIndexTranslate,
   status: AssetIndexStatus,
 ): string | null => {
-  if (status.sourceMode === 'worktree') {
+  if ((status.lastSync.mode ?? status.sourceMode) === 'worktree') {
     return t('index.source.worktreeIncludesChanges')
   }
   if (status.dirtyWorktreeCount > 0 && (status.state === 'ready' || status.state === 'failed')) {

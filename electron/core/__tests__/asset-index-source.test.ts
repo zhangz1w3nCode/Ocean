@@ -153,22 +153,24 @@ describe('Git 数据源索引同步', () => {
     expect(readAssetIndexWorktreeState(fixture.projectRoot).dirtyCount).toBeGreaterThanOrEqual(2)
   })
 
-  it('fetch 失败：回落本地 HEAD 并记录 local-head 状态', () => {
+  it('fetch 失败：保留旧 remote-ref 索引并标记同步失败，不静默回落覆盖', () => {
     const fixture = makeFixture()
-    buildAssetIndexFromSource({ root: fixture.projectRoot, dbPath: fixture.dbPath })
+    const first = buildAssetIndexFromSource({ root: fixture.projectRoot, dbPath: fixture.dbPath })
     const localHead = git(fixture.oceanDir, 'rev-parse', 'HEAD')
     git(fixture.oceanDir, 'remote', 'set-url', 'origin', path.join(path.dirname(fixture.remoteDir), 'missing.git'))
 
     const result = buildAssetIndexFromSource({ root: fixture.projectRoot, dbPath: fixture.dbPath })
     expect(result.skipped).toBe(true)
+    expect(result.fetchFailed).toBe(true)
     expect(result.source.mode).toBe('local-head')
     expect(result.source.fetchError).toBeTruthy()
     expect(readAssetIndexFileState(fixture.dbPath)).toMatchObject({
-      sourceMode: 'local-head',
-      sourceCommit: localHead,
+      sourceMode: 'remote-ref',
+      sourceCommit: first.source.commit,
       sourceBranch: 'main',
-      sourceFetchedAt: null,
+      sourceFetchedAt: first.source.fetchedAt,
     })
+    expect(first.source.commit).toBe(localHead)
   })
 
   it('commit 未变：第二次构建跳过且不改写索引文件', () => {

@@ -2,20 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { createRequire } from 'node:module'
 import {
   createAssetIndexManager,
   type AssetIndexBuildRequest,
-  type AssetIndexBuildResult,
   type AssetIndexManagerDeps,
 } from '../../source/desktop/assetIndex'
 import { ASSET_INDEX_SCHEMA_VERSION, type AssetIndexFileState } from '../asset-index'
-
-const requireCjs = createRequire(import.meta.url)
-const generalSettings = requireCjs('../../server/generalSettings.cjs') as {
-  readGeneralSettings: (root: string) => Record<string, unknown>
-  updateGeneralSettings: (root: string, patch: unknown) => Record<string, unknown>
-}
+import {
+  defaultAssetIndexConfig,
+  mergeAssetIndexConfig,
+  parseAssetIndexConfig,
+  type AssetIndexConfig,
+  type AssetIndexConfigPatch,
+} from '../asset-index-config'
+import type { SyncAssetIndexResult } from '../asset-index-sync'
 
 const dirs: string[] = []
 const tmpDir = (prefix: string): string => {
@@ -28,24 +28,37 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 
-const buildResult = (assetCount = 5): AssetIndexBuildResult => ({
-  dbPath: '/tmp/whatever/index.sqlite',
-  assetCount,
-  edgeCount: 2,
-  dbSizeBytes: 1024,
-  durationMs: 12,
-})
+const buildResult = (assetCount = 5): SyncAssetIndexResult => {
+  const config = { ...defaultAssetIndexConfig(), enabled: true }
+  return {
+    dbPath: '/tmp/whatever/index.sqlite',
+    assetCount,
+    edgeCount: 2,
+    dbSizeBytes: 1024,
+    durationMs: 12,
+    source: {
+      mode: 'remote-ref',
+      commit: 'abcdef0123456789abcdef0123456789abcdef02',
+      branch: 'ocean-assets',
+      fetchedAt: '2026-12-29T01:55:00.000Z',
+    },
+    skipped: false,
+    fetchFailed: false,
+    config,
+    warning: null,
+  }
+}
 
 interface Harness {
   deps: AssetIndexManagerDeps
   fileState: { value: AssetIndexFileState | null }
-  settings: Record<string, unknown>
+  config: AssetIndexConfig
   pending: Array<{
     request: AssetIndexBuildRequest
-    resolve: (result: AssetIndexBuildResult) => void
+    resolve: (result: SyncAssetIndexResult) => void
     reject: (error: Error) => void
   }>
-  writes: boolean[]
+  writes: Array<boolean | undefined>
   worktreeState: {
     value: {
       repositoryAvailable: boolean
@@ -58,7 +71,7 @@ interface Harness {
 }
 
 const makeHarness = (opts: { withFile?: boolean } = {}): Harness => {
-  const settings: Record<string, unknown> = {}
+  const config = defaultAssetIndexConfig()
   const fileState = {
     value: opts.withFile
       ? {
@@ -75,26 +88,29 @@ const makeHarness = (opts: { withFile?: boolean } = {}): Harness => {
       : null,
   }
   const pending: Harness['pending'] = []
-  const writes: boolean[] = []
+  const writes: Harness['writes'] = []
   const worktreeState: Harness['worktreeState'] = {
     value: { repositoryAvailable: true, branch: 'ocean-assets', commit: null, dirtyCount: 0, error: null },
   }
   const deps: AssetIndexManagerDeps = {
     getProjectRoot: () => '/tmp/fake-project',
     getUserDataDir: () => '/tmp/fake-userdata',
-    readSetting: () => settings,
-    writeSetting: (_root, enabled) => {
-      writes.push(enabled)
-      settings.assetIndex = { enabled }
+    readConfig: () => structuredClone(config),
+    updateConfig: (_root, patch: AssetIndexConfigPatch) => {
+      writes.push(patch.enabled)
+      const merged = mergeAssetIndexConfig(config, patch)
+      Object.assign(config, parseAssetIndexConfig(merged))
+      return structuredClone(config)
     },
     runBuild: (request) =>
-      new Promise<AssetIndexBuildResult>((resolve, reject) => {
+      new Promise<SyncAssetIndexResult>((resolve, reject) => {
         pending.push({ request, resolve, reject })
       }),
     readFileState: () => fileState.value,
     readWorktreeState: () => worktreeState.value,
+    scheduleIntervalMs: 60_000,
   }
-  return { deps, fileState, settings, pending, writes, worktreeState }
+  return { deps, fileState, config, pending, writes, worktreeState }
 }
 
 const flush = async (): Promise<void> => {
@@ -146,7 +162,7 @@ describe('assetIndexManager 状态机', () => {
 
   it('构建失败：state=failed + errorCode，旧库的资产数仍然透出', async () => {
     const h = makeHarness({ withFile: true })
-    h.settings.assetIndex = { enabled: true }
+    h.config.enabled = true
     const manager = createAssetIndexManager(h.deps)
 
     const status = manager.rebuild()
@@ -165,7 +181,7 @@ describe('assetIndexManager 状态机', () => {
 
   it('关闭开关：不触发构建、不删文件；rebuild 在关闭时拒绝', async () => {
     const h = makeHarness({ withFile: true })
-    h.settings.assetIndex = { enabled: true }
+    h.config.enabled = true
     const manager = createAssetIndexManager(h.deps)
 
     expect(manager.setEnabled(false)).toMatchObject({ enabled: false, state: 'ready', assetCount: 4 })
@@ -176,7 +192,7 @@ describe('assetIndexManager 状态机', () => {
 
   it('构建中再点重建不会并发起第二个 worker', () => {
     const h = makeHarness()
-    h.settings.assetIndex = { enabled: true }
+    h.config.enabled = true
     const manager = createAssetIndexManager(h.deps)
 
     manager.rebuild()
@@ -187,7 +203,7 @@ describe('assetIndexManager 状态机', () => {
 
   it('开启且无索引时，getStatus 会补一次首建（重启后自愈）', () => {
     const h = makeHarness()
-    h.settings.assetIndex = { enabled: true }
+    h.config.enabled = true
     const manager = createAssetIndexManager(h.deps)
 
     const status = manager.getStatus()
@@ -197,7 +213,7 @@ describe('assetIndexManager 状态机', () => {
 
   it('schema 版本不符：按整库重建处理，而不是 failed/corrupt', () => {
     const h = makeHarness({ withFile: true })
-    h.settings.assetIndex = { enabled: true }
+    h.config.enabled = true
     h.fileState.value = { ...h.fileState.value!, schemaVersion: ASSET_INDEX_SCHEMA_VERSION - 1 }
     const manager = createAssetIndexManager(h.deps)
 
@@ -209,7 +225,7 @@ describe('assetIndexManager 状态机', () => {
 
   it('dispose 之后迟到的构建结果被丢弃（不会把新项目的状态改成 ready）', async () => {
     const h = makeHarness()
-    h.settings.assetIndex = { enabled: true }
+    h.config.enabled = true
     const manager = createAssetIndexManager(h.deps)
     manager.rebuild()
     expect(h.pending).toHaveLength(1)
@@ -227,39 +243,5 @@ describe('assetIndexManager 状态机', () => {
     const status = manager.getStatus()
     expect(status.state).toBe('building')
     expect(status.assetCount).toBe(0)
-  })
-})
-
-describe('开关持久化：read-merge-write 不丢既有字段', () => {
-  it('只覆盖 assetIndex.enabled，language / webServerEnabled / reference.* 原样保留', () => {
-    const root = tmpDir('ocean-index-settings-')
-    const settingsFile = path.join(root, '.ocean', 'setting', 'general.json')
-    fs.mkdirSync(path.dirname(settingsFile), { recursive: true })
-    fs.writeFileSync(
-      settingsFile,
-      JSON.stringify({
-        language: 'en-US',
-        webServerEnabled: true,
-        reference: { graphDepth: 3, index: { lastRunAt: '2026-12-28T00:00:00.000Z', counts: { upToDate: 4 } } },
-        assetIndex: { enabled: false, note: 'keep' },
-        future: { a: 1 },
-      }, null, 2),
-      'utf-8',
-    )
-
-    generalSettings.updateGeneralSettings(root, { assetIndex: { enabled: true } })
-    const after = generalSettings.readGeneralSettings(root) as any
-
-    expect(after.assetIndex).toEqual({ enabled: true, note: 'keep' })
-    expect(after.language).toBe('en-US')
-    expect(after.webServerEnabled).toBe(true)
-    expect(after.reference).toEqual({ graphDepth: 3, index: { lastRunAt: '2026-12-28T00:00:00.000Z', counts: { upToDate: 4 } } })
-    expect(after.future).toEqual({ a: 1 })
-
-    // 再关一次：仍然只动 enabled
-    generalSettings.updateGeneralSettings(root, { assetIndex: { enabled: false } })
-    const back = generalSettings.readGeneralSettings(root) as any
-    expect(back.assetIndex).toEqual({ enabled: false, note: 'keep' })
-    expect(back.language).toBe('en-US')
   })
 })

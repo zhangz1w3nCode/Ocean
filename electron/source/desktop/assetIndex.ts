@@ -2,9 +2,6 @@ import * as path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import {
   ASSET_INDEX_SCHEMA_VERSION,
-  buildAssetIndex,
-  mergeAssetIndexSetting,
-  parseAssetIndexSetting,
   readAssetIndexFileState,
   resolveAssetIndexDbPath,
   type AssetIndexBuildProgress,
@@ -13,18 +10,27 @@ import {
   type AssetIndexSourceMode,
 } from '../../core/asset-index'
 import {
+  buildAssetIndexFromSource,
   readAssetIndexWorktreeState,
   type AssetIndexWorktreeState,
 } from '../../core/asset-index-source'
+import {
+  isAssetIndexAutoSyncDue,
+  readAssetIndexConfig,
+  updateAssetIndexConfig,
+  type AssetIndexAutoSyncConfig,
+  type AssetIndexConfig,
+  type AssetIndexLastSync,
+} from '../../core/asset-index-config'
+import type { SyncAssetIndexResult } from '../../core/asset-index-sync'
 
 /**
- * 主进程的资产索引管理器：状态机 + 开关持久化 + worker 构建调度。
+ * 主进程资产索引管理器：状态机、index.json 配置、worker 构建调度与自动同步。
  *
- * 设计要点：
- * - 构建走 worker_threads（runBuild 可注入，单测用假实现覆盖状态机）；
- * - 关闭开关只写 general.json，不删索引、不构建；
- * - 状态查询按需读盘（COUNT(*) 在 1 万量级是毫秒级），不在内存里伪造数量；
- * - 项目切换通过 dispose() 重置，迟到的 worker 结果按 generation 丢弃。
+ * - index.json 是唯一开关/同步事实源；general.json 的 legacy enabled 只在首次读取时迁移；
+ * - 构建与最后一次成功同步都走 syncAssetIndex（与 CLI 同一 core、同一跨进程锁）；
+ * - 自动同步每 5 秒检查一次配置/到期时间，应用在前台或后台都由主进程定时器驱动；
+ * - 同一时刻只允许一个 worker；自动同步失败后至少等到下一个 interval 才重试，不做紧凑重试。
  */
 
 export type AssetIndexState = 'idle' | 'building' | 'ready' | 'failed'
@@ -32,49 +38,49 @@ export type AssetIndexState = 'idle' | 'building' | 'ready' | 'failed'
 export interface AssetIndexStatus {
   enabled: boolean
   state: AssetIndexState
-  // 构建中：已处理数量；其余状态为 0
   processed: number
-  // 构建中：总数量（scan 完成前为 0）；其余状态为已建索引的资产数
   total: number
   assetCount: number
   edgeCount: number
-  // ISO 时间；未构建为 null
   builtAt: string | null
   sizeBytes: number
-  // 稳定的错误码，渲染层据此做本地化文案
   errorCode: string | null
-  // 技术细节（英文/系统原文），仅用于「失败（错误摘要）」的补充
   errorDetail: string | null
-  // 本份索引对应的 Git 数据源；旧版/不可用索引为 null。
+  warning: string | null
   sourceCommit: string | null
   sourceBranch: string | null
   sourceFetchedAt: string | null
   sourceMode: AssetIndexSourceMode | null
-  // 当前工作树未提交项数量（-uall），只用于提示，不影响 Git commit 索引内容。
   dirtyWorktreeCount: number
+  autoSync: AssetIndexAutoSyncConfig
+  lastSync: AssetIndexLastSync
 }
 
 export interface AssetIndexBuildRequest {
   root: string
   dbPath: string
+  userDataDir: string
   onProgress: (progress: AssetIndexBuildProgress) => void
 }
 
-export type AssetIndexBuildRunner = (request: AssetIndexBuildRequest) => Promise<AssetIndexBuildResult>
+export type AssetIndexBuildRunner = (request: AssetIndexBuildRequest) => Promise<SyncAssetIndexResult>
 
 export interface AssetIndexManagerDeps {
   getProjectRoot: () => string | null
   getUserDataDir: () => string
-  readSetting: (root: string) => unknown
-  writeSetting: (root: string, enabled: boolean) => void
+  readConfig?: (root: string) => AssetIndexConfig
+  updateConfig?: typeof updateAssetIndexConfig
   runBuild: AssetIndexBuildRunner
   readFileState?: (dbPath: string) => AssetIndexFileState | null
   readWorktreeState?: (root: string) => AssetIndexWorktreeState
+  now?: () => Date
+  scheduleIntervalMs?: number
 }
 
 export interface AssetIndexManager {
   getStatus: () => AssetIndexStatus
   setEnabled: (enabled: boolean) => AssetIndexStatus
+  setAutoSync: (enabled: boolean, intervalMinutes?: number) => AssetIndexStatus
   rebuild: () => AssetIndexStatus
   isBuilding: () => boolean
   dispose: () => void
@@ -91,25 +97,31 @@ const IDLE_STATUS: AssetIndexStatus = {
   sizeBytes: 0,
   errorCode: null,
   errorDetail: null,
+  warning: null,
   sourceCommit: null,
   sourceBranch: null,
   sourceFetchedAt: null,
   sourceMode: null,
   dirtyWorktreeCount: 0,
+  autoSync: { enabled: false, intervalMinutes: 15 },
+  lastSync: { branch: null, commit: null, syncedAt: null, mode: null },
 }
 
 export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndexManager {
+  const readConfig = deps.readConfig ?? readAssetIndexConfig
+  const updateConfig = deps.updateConfig ?? updateAssetIndexConfig
   const readFileState = deps.readFileState ?? readAssetIndexFileState
   const readWorktreeState = deps.readWorktreeState ?? readAssetIndexWorktreeState
-  let building: { processed: number; total: number } | null = null
+  const now = deps.now ?? (() => new Date())
+  let building: { reason: 'initial' | 'manual' | 'auto'; processed: number; total: number } | null = null
   let lastError: { code: string; detail: string | null } | null = null
+  let lastWarning: string | null = null
   let generation = 0
+  let autoRetryAt = 0
 
-  const statusOf = (enabled: boolean): AssetIndexStatus => {
+  const statusOf = (config: AssetIndexConfig): AssetIndexStatus => {
     const root = deps.getProjectRoot()
-    if (!root) {
-      return { ...IDLE_STATUS, enabled, errorCode: 'no-project' }
-    }
+    if (!root) return { ...IDLE_STATUS, enabled: config.enabled, autoSync: config.autoSync, lastSync: config.lastSync, errorCode: 'no-project' }
     const dbPath = resolveAssetIndexDbPath(deps.getUserDataDir(), root)
     let fileState: AssetIndexFileState | null = null
     let corrupt = false
@@ -130,6 +142,12 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
         error: 'worktree status unavailable',
       }
     }
+    const common = {
+      enabled: config.enabled,
+      autoSync: config.autoSync,
+      lastSync: config.lastSync,
+      warning: lastWarning,
+    }
     const sourceFields = (source: AssetIndexFileState | null) => ({
       sourceCommit: source?.sourceCommit ?? null,
       sourceBranch: source?.sourceBranch ?? null,
@@ -137,34 +155,31 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
       sourceMode: source?.sourceMode ?? null,
       dirtyWorktreeCount: worktreeState.dirtyCount,
     })
-    // schema 版本不符：整库重建（v1 没有 body 列，不能当作可用索引；也不是损坏）
-    if (fileState && fileState.schemaVersion !== ASSET_INDEX_SCHEMA_VERSION) {
-      fileState = null
-    }
+    if (fileState && fileState.schemaVersion !== ASSET_INDEX_SCHEMA_VERSION) fileState = null
     if (building) {
       return {
-        enabled,
+        ...IDLE_STATUS,
+        ...common,
         state: 'building',
         processed: building.processed,
         total: building.total,
-        assetCount: 0,
-        edgeCount: 0,
-        builtAt: null,
-        sizeBytes: 0,
-        errorCode: null,
-        errorDetail: null,
         ...sourceFields(fileState),
       }
     }
     if (corrupt) {
-      return { ...IDLE_STATUS, enabled, state: 'failed', errorCode: 'corrupt', ...sourceFields(null) }
+      return {
+        ...IDLE_STATUS,
+        ...common,
+        state: 'failed',
+        errorCode: 'corrupt',
+        ...sourceFields(null),
+      }
     }
     if (lastError) {
       return {
         ...IDLE_STATUS,
-        enabled,
+        ...common,
         state: 'failed',
-        // 失败但旧库仍可用时，仍然把旧库的资产数/时间透出，便于判断当前搜索走的是哪份数据
         assetCount: fileState?.assetCount ?? 0,
         edgeCount: fileState?.edgeCount ?? 0,
         builtAt: fileState ? new Date(fileState.builtAtMs).toISOString() : null,
@@ -176,7 +191,7 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
     }
     if (fileState) {
       return {
-        enabled,
+        ...common,
         state: 'ready',
         processed: fileState.assetCount,
         total: fileState.assetCount,
@@ -189,94 +204,133 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
         ...sourceFields(fileState),
       }
     }
-    return { ...IDLE_STATUS, enabled, ...sourceFields(null) }
+    return { ...IDLE_STATUS, ...common, ...sourceFields(null) }
   }
 
-  const startBuild = (): void => {
+  const startBuild = (reason: 'initial' | 'manual' | 'auto'): void => {
     const root = deps.getProjectRoot()
     if (!root) {
       lastError = { code: 'no-project', detail: null }
       return
     }
+    if (building) return
     const dbPath = resolveAssetIndexDbPath(deps.getUserDataDir(), root)
     const current = ++generation
-    building = { processed: 0, total: 0 }
+    building = { reason, processed: 0, total: 0 }
     lastError = null
+    lastWarning = null
     void deps
       .runBuild({
         root,
         dbPath,
+        userDataDir: deps.getUserDataDir(),
         onProgress: (progress) => {
-          if (current !== generation) return
-          building = { processed: progress.processed, total: progress.total }
+          if (current !== generation || !building) return
+          building = { ...building, processed: progress.processed, total: progress.total }
         },
       })
-      .then(() => {
+      .then((result) => {
         if (current !== generation) return
         building = null
         lastError = null
+        lastWarning = result.warning
+        autoRetryAt = 0
       })
       .catch((error: any) => {
         if (current !== generation) return
         building = null
-        lastError = { code: 'build-failed', detail: error?.message ? String(error.message) : String(error) }
+        lastError = {
+          code: typeof error?.code === 'string' ? error.code : 'build-failed',
+          detail: error?.message ? String(error.message) : String(error),
+        }
+        lastWarning = null
+        if (reason === 'auto') {
+          const interval = readConfig(root).autoSync.intervalMinutes
+          autoRetryAt = now().getTime() + interval * 60_000
+        }
       })
+  }
+
+  const maybeAutoSync = (): void => {
+    const root = deps.getProjectRoot()
+    if (!root || building) return
+    const config = readConfig(root)
+    if (!isAssetIndexAutoSyncDue(config, now())) return
+    if (now().getTime() < autoRetryAt) return
+    startBuild('auto')
   }
 
   const getStatus = (): AssetIndexStatus => {
     const root = deps.getProjectRoot()
     if (!root) return { ...IDLE_STATUS, errorCode: 'no-project' }
-    const enabled = parseAssetIndexSetting(deps.readSetting(root)).enabled
-    const status = statusOf(enabled)
-    // 开启后第一次查询：没有索引且没有在构建，就补一次首建（崩溃/重启后能自愈）
+    const config = readConfig(root)
+    const status = statusOf(config)
     if (status.enabled && status.state === 'idle') {
-      startBuild()
-      return statusOf(enabled)
+      startBuild('initial')
+      return statusOf(config)
     }
     return status
   }
+
+  const timer = setInterval(() => {
+    try {
+      maybeAutoSync()
+    } catch (error) {
+      lastError = { code: 'config-read-failed', detail: error instanceof Error ? error.message : String(error) }
+    }
+  }, deps.scheduleIntervalMs ?? 5_000)
+  ;(timer as any).unref?.()
 
   return {
     getStatus,
     setEnabled: (enabled: boolean) => {
       const root = deps.getProjectRoot()
       if (!root) throw new Error('no-project')
-      deps.writeSetting(root, enabled)
-      // 关闭：不删文件、不构建；进行中的构建允许跑完（它写的是同一份缓存）
-      if (enabled) {
-        const status = statusOf(true)
-        if (status.state === 'idle') {
-          startBuild()
-          return statusOf(true)
-        }
-        return status
+      const config = updateConfig(root, { enabled })
+      if (!enabled) return statusOf(config)
+      const status = statusOf(config)
+      if (status.state === 'idle') {
+        startBuild('initial')
+        return statusOf(config)
       }
-      return statusOf(false)
+      return status
+    },
+    setAutoSync: (enabled: boolean, intervalMinutes?: number) => {
+      const root = deps.getProjectRoot()
+      if (!root) throw new Error('no-project')
+      const config = updateConfig(root, {
+        autoSync: {
+          enabled,
+          ...(intervalMinutes === undefined ? {} : { intervalMinutes }),
+        },
+      })
+      if (enabled) maybeAutoSync()
+      return statusOf(config)
     },
     rebuild: () => {
       const root = deps.getProjectRoot()
       if (!root) throw new Error('no-project')
-      const enabled = parseAssetIndexSetting(deps.readSetting(root)).enabled
-      if (!enabled) {
-        throw new Error('disabled')
-      }
-      if (building) return statusOf(true)
-      startBuild()
-      return statusOf(true)
+      const config = readConfig(root)
+      if (!config.enabled) throw new Error('disabled')
+      startBuild('manual')
+      return statusOf(config)
     },
     isBuilding: () => building !== null,
     dispose: () => {
       generation += 1
       building = null
       lastError = null
+      lastWarning = null
+      autoRetryAt = 0
+      clearInterval(timer)
     },
   }
 }
 
-/** 真实构建入口：worker_threads 里跑 buildAssetIndex，主进程只收进度消息。 */
+/** worker 内执行与 CLI 相同的 syncAssetIndex；主进程只收进度和结果。 */
 export function createWorkerBuildRunner(workerPath: string): AssetIndexBuildRunner {
   return (request) =>
-    new Promise<AssetIndexBuildResult>((resolve, reject) => {
+    new Promise<SyncAssetIndexResult>((resolve, reject) => {
       let settled = false
       const finish = (fn: () => void) => {
         if (settled) return
@@ -285,7 +339,11 @@ export function createWorkerBuildRunner(workerPath: string): AssetIndexBuildRunn
         void worker.terminate()
       }
       const worker = new Worker(workerPath, {
-        workerData: { root: request.root, dbPath: request.dbPath },
+        workerData: {
+          root: request.root,
+          dbPath: request.dbPath,
+          userDataDir: request.userDataDir,
+        },
       })
       worker.on('message', (message: any) => {
         if (!message || typeof message !== 'object') return
@@ -294,7 +352,7 @@ export function createWorkerBuildRunner(workerPath: string): AssetIndexBuildRunn
           return
         }
         if (message.type === 'done') {
-          finish(() => resolve(message.result as AssetIndexBuildResult))
+          finish(() => resolve(message.result as SyncAssetIndexResult))
           return
         }
         if (message.type === 'error') {
@@ -311,15 +369,10 @@ export function createWorkerBuildRunner(workerPath: string): AssetIndexBuildRunn
     })
 }
 
-/**
- * 直接在主线程同步构建（供 CLI/测试/降级使用）。主进程 IPC 不要走这条路径，
- * 桌面端统一用 createWorkerBuildRunner。
- */
+/** 直接在主线程同步构建（供测试/降级使用；不写 index.json）。 */
 export function buildAssetIndexDirect(root: string, dbPath: string): AssetIndexBuildResult {
-  return buildAssetIndex({ root, dbPath })
+  return buildAssetIndexFromSource({ root, dbPath })
 }
 
-export { mergeAssetIndexSetting, parseAssetIndexSetting, resolveAssetIndexDbPath }
-export type { AssetIndexBuildResult, AssetIndexFileState }
 export const ASSET_INDEX_WORKER_SCHEMA_VERSION = ASSET_INDEX_SCHEMA_VERSION
 export const ASSET_INDEX_WORKER_PATH_HINT = path.join('dist', 'core', 'asset-index-worker.js')
