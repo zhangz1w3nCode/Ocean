@@ -20,7 +20,7 @@ import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
-import { handleEval } from '../source/cli/eval'
+import { evalStrengthHelp, handleEval } from '../source/cli/eval'
 import { handleSetting, settingHelp } from '../source/cli/setting'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
 import { structuralWriteBlock } from '../core/asset-write'
@@ -283,7 +283,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   reference   资产引用图查询与自检
-  eval        评估数据：trace 采集 / 打锚 / 抽取 / 候选 / 批次（trace | candidate | batches）
+  eval        评估数据：trace 采集 / 打锚 / 抽取 / 候选 / 批次 / 强度账本（trace | candidate | batches | strength）
   setting     项目级设置：LLM 模型查看 / 资产来源（llm | source）
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
@@ -1079,6 +1079,10 @@ flag:
   --root <path>                覆盖项目根目录`)
         break
       }
+      if (subcommand === 'strength') {
+        out(evalStrengthHelp())
+        break
+      }
       out(`ocean eval — 评估数据：会话 trace 采集、打锚、事实抽取、候选、批次与评测定义
 
 用法:
@@ -1092,6 +1096,7 @@ flag:
   ocean eval batches [--trace <id>] [--limit N] [--json]
   ocean eval batch <batch_id> [--json]
   ocean eval compare <batch_a> <batch_b> [--json]
+  ocean eval strength <record|list|show> ...
 
 trace — 会话采集、打锚与事实抽取:
   ocean eval trace ingest <file|-> [--harness codex|pi|auto] [--json]
@@ -1125,13 +1130,21 @@ batches / batch — 抽取批次账本:
 compare — 批次成本与产出对比（只读）:
   ocean eval compare <batch_a> <batch_b> [--json]
 
+strength — 资产后验评估（后验强度账本，append-only）:
+  ocean eval strength record <kind>/<name> --event <create|agree|edit|disagree> [--id <id>] [--commit <sha>] [--actor human|agent:<id>] [--note <text>] [--json]
+  ocean eval strength list [--json]
+  ocean eval strength show <kind>/<name> [--json]
+  账本 .ocean/eval/strength.jsonl，配置 .ocean/setting/eval.json（缺省内置默认值）；
+  create +2 / agree +1 / edit +1 / disagree -1，活跃条目满 maxEntries 时 agree/disagree 记 listFullPenalty（默认 -3）；
+  score <= retireThreshold（默认 0）只给 retired 退役建议，不改任何资产文件。
+
 说明:
   ingest 写入 .ocean/traces/<trace_id>/；extract 写 .ocean/candidates/<id>.json 与
   .ocean/eval/batches/<batch_id>.json（append-only，同 id 不覆盖）。
   batches 按 finishedAt 倒序；坏文件跳过不影响其它批次。
   compare 只读批次文件，不新增采集、不调用模型；成本对比不包含质量判断。
 
-运行 'ocean eval trace --help'、'ocean eval candidate --help' 或 'ocean eval compare --help' 查看分组用法。`)
+运行 'ocean eval trace --help'、'ocean eval candidate --help'、'ocean eval compare --help' 或 'ocean eval strength --help' 查看分组用法。`)
       break
     default:
       out(`未知命名空间: ${namespace}

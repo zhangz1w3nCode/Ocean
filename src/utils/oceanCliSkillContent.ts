@@ -241,6 +241,20 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean task context list/read/save <name>\` | 任务上下文（save 同名覆盖） |
 | \`ocean task trace <name>\` | 处理时间线事件流（同一轮更新内字段变更事件在状态变更事件之前） |
 
+### 评估强度（eval strength）：资产后验强度账本
+
+强度事件追加到 \`.ocean/eval/strength.jsonl\`（append-only），不改资产 frontmatter，也不改任何资产文件。配置在 \`.ocean/setting/eval.json\`（不存在时用内置默认值）。
+
+| 命令 | 作用 |
+|------|------|
+| \`ocean eval strength record <kind>/<name> --event <create\|agree\|edit\|disagree> [--id <id>] [--commit <sha>] [--actor human\|agent:<id>] [--note <text>] [--json]\` | 追加一条强度事件；默认 create +2 / agree +1 / edit +1 / disagree -1；活跃条目满 maxEntries 时 agree / disagree 记 listFullPenalty（默认 -3） |
+| \`ocean eval strength list [--json]\` | 列出各资产的 score / 事件数 / status（active / retired） |
+| \`ocean eval strength show <kind>/<name> [--json]\` | 查看单个资产的分值与全部事件 |
+
+- 同一 \`--id\` 幂等：重复 id 不重复计分；省略 \`--id\` 自动生成
+- \`score <= retireThreshold\`（默认 0）只输出 retired 退役建议，不删除、不修改资产文件
+- \`record\` 只写账本；\`review approve\` / \`reject\` 不会自动记分（避免隐式副作用）
+
 ### 配置
 
 | 命令 | 作用 |
@@ -513,6 +527,20 @@ Tasks live in \`.ocean/tasks/\` (same storage and state machine as the desktop t
 | \`ocean task update <name>\` | Update a task (including status transitions; omitted fields keep their previous values) |
 | \`ocean task context list/read/save <name>\` | Task contexts (save overwrites by name) |
 | \`ocean task trace <name>\` | Timeline event stream (within one update, field-change events precede the status-change event) |
+
+### Eval posterior strength (eval strength): asset strength ledger
+
+Strength events are appended to \`.ocean/eval/strength.jsonl\` (append-only); asset frontmatter and every asset file are left untouched. Configuration lives in \`.ocean/setting/eval.json\` (built-in defaults when absent).
+
+| Command | Purpose |
+|---------|---------|
+| \`ocean eval strength record <kind>/<name> --event <create\|agree\|edit\|disagree> [--id <id>] [--commit <sha>] [--actor human\|agent:<id>] [--note <text>] [--json]\` | Append one strength event; defaults create +2 / agree +1 / edit +1 / disagree -1; when active entries reach maxEntries, agree / disagree use listFullPenalty (default -3) |
+| \`ocean eval strength list [--json]\` | List each asset score / event count / status (active / retired) |
+| \`ocean eval strength show <kind>/<name> [--json]\` | Show one asset score and full event history |
+
+- The same \`--id\` is idempotent (a repeated id never double-counts); omitting \`--id\` generates one
+- \`score <= retireThreshold\` (default 0) only yields a retired recommendation; no asset file is deleted or modified
+- \`record\` only appends to the ledger; \`review approve\` / \`reject\` never auto-score (no implicit side effects)
 
 ### Configuration
 
