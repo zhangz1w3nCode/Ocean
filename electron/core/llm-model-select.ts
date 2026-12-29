@@ -2,7 +2,7 @@
 //
 // 优先级（高 → 低）：
 //   1. --model 命令行
-//   2. 评测定义里的 model（PR9 预留；本模块接受 task* 入参，CLI 暂不接线）
+//   2. 评测定义里的 model（ocean eval run 传入 task* 入参）
 //   3. .ocean/setting/extract.json 的 providerId / model
 //   4. .ocean/llm-config.json 的默认 provider 的 defaultModel
 //
@@ -17,7 +17,7 @@ import * as path from 'node:path'
 /** 错误提示里必须出现的固定引导语（评测/测试按此断言）。 */
 export const MODEL_HINT = '输入 ocean setting llm 查看可用模型'
 
-/** 模型来源；task 预留给 PR9（评测定义里的 model），CLI 目前不会产出 task。 */
+/** 模型来源；task 表示 ocean eval run 使用评测定义里的 model。 */
 export type ModelSource = 'cli' | 'task' | 'setting' | 'default'
 
 /** .ocean/llm-config.json 中单个 provider 的只读投影（不含密钥外的其它字段）。 */
@@ -52,7 +52,7 @@ export class ModelSelectError extends Error {
 export interface SelectModelRequest {
   /** 命令行 --model 原值（未提供时为 undefined）。 */
   cliModel?: string
-  /** 评测定义里的 provider / model（PR9 预留）。 */
+  /** 评测定义里的 provider / model。 */
   taskProviderId?: string
   taskModel?: string
   /** .ocean/setting/extract.json 的 providerId / model。 */
@@ -271,7 +271,7 @@ export function selectModel(root: string, request: SelectModelRequest = {}): Mod
     return fromResolved('cli', resolveSpec(providers, request.cliModel))
   }
 
-  // 2. 评测定义里的 model（PR9 预留）
+  // 2. 评测定义里的 model（ocean eval run）
   const taskProviderId = (request.taskProviderId ?? '').trim()
   const taskModel = (request.taskModel ?? '').trim()
   if (taskProviderId !== '' || taskModel !== '') {

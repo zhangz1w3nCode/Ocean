@@ -10,6 +10,7 @@
     "err.0363e5220b": "尚未开启资产托管（.ocean/.git 不存在）；请先运行 ocean review init 再补齐引用",
     "err.041e6e8d05": "非法局部节点名: {{p1}}（不能包含 / 或越界路径）",
     "err.052bd283af": "topic 不能为空",
+    "err.06e16ebb35": "升级 .ocean/.gitignore 失败: {{p1}}",
     "err.06f0aec588": "资源不存在: {{p1}}",
     "err.070c32038e": "单文件资产只接受 {{p1}}",
     "err.09b180b6c0": "请求超时（{{p1}}ms）",
@@ -22,6 +23,7 @@
     "err.11238118d0": "技能描述为必填项（与 GUI ApplyModal.tsx:148 验证一致）",
     "err.124029692d": "未找到节点 {{p1}} ({{p2}}) 的产物",
     "err.139ad99cc2": "文件不存在: {{p1}}",
+    "err.15a4f4802e": "写入 .ocean/.gitignore 失败: {{p1}}",
     "err.15ffba6353": "上下文内容不能为空",
     "err.1612ed0a04": "入队失败: {{p1}}",
     "err.16ab42dacd": "工作流已存在: {{p1}}；编辑已通过版本直接 add-node/connect（会自动派生草稿），提交用 ocean workflow save {{p2}}",
@@ -66,6 +68,7 @@
     "err.4285309fa6": "读取 {{p1}} 的资产目录树失败: {{p2}}",
     "err.42f2628132": "压缩包含未预期的条目: {{p1}}",
     "err.4388790d2d": "请求超时（{{p1}}ms，可在工作流设置「审核超时」中调整）",
+    "err.43f4d4fa1c": "trace 不存在",
     "err.44d05a0754": "新 domain 不能是旧 domain 的子路径",
     "err.46c2613085": "写入 status.json 失败: {{p1}}",
     "err.47b9a1d5a1": "目标名不能以 . 开头",
@@ -137,6 +140,7 @@
     "err.7b34f17bb6": "非法的局部节点文件名: {{p1}}",
     "err.7beadfc6b7": "git clone 超时（{{p1}}s）已中止",
     "err.7c13c75534": "不是有效的 Ocean 工作流导出包：格式标识不匹配",
+    "err.7c997c1f6d": "批次已存在: {{p1}}",
     "err.7d2c1bd1d0": "请通过 --node 指定节点",
     "err.7dc7d1cc80": "trace {{p1}} 的 seq 不连续：第 {{p2}} 条是 {{p3}}",
     "err.7e5fedf0f8": "reference.graphDepth 必须为正整数",
@@ -177,6 +181,7 @@
     "err.9e88d833f7": "代码库已存在: {{p1}}",
     "err.9ee3a03793": "检测到资产目录内的旧 git 仓库: {{p1}}；请先删除这些 .git 再同步资产",
     "err.9ef5864ceb": "写入 detail.md 失败: {{p1}}",
+    "err.9f5fe23a3b": "抽取已在 .ocean/setting/extract.json 中禁用",
     "err.a0cd9de205": "installIpcErrorLocalization: ipcMain.handle 不可写，无法安装错误文案映射",
     "err.a344a96822": "非法的文件路径: {{p1}}",
     "err.a7509c7213": "目录型资产快照缺少主文件 {{p1}}（线上也不存在），拒绝入队",
@@ -232,6 +237,7 @@
     "err.c49f08b5e7": "写入初始上下文时必须提供合法文件夹（不能为空、不能以 . 开头、不能包含 / \\ .. 等非法字符）",
     "err.c4c44197dd": "更新参数无效",
     "err.c593061fa3": "写入 reference.graphDepth 失败: {{p1}}",
+    "err.c5da519e62": "读取 .ocean/.gitignore 失败: {{p1}}",
     "err.c64e7f4cfa": "没有可写入的文件",
     "err.c65e7b82ad": "工作流名称不能包含路径分隔符: {{p1}}",
     "err.c738c4fd8d": "无法启动 git: {{p1}}",
@@ -372,6 +378,13 @@
       ],
       "occurrences": 1
     },
+    "err.06e16ebb35": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.06f0aec588": {
       "source": "electron/core/resource.ts",
       "categories": [
@@ -455,6 +468,13 @@
         "ipc-error"
       ],
       "occurrences": 2
+    },
+    "err.15a4f4802e": {
+      "source": "electron/core/review-git.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
     },
     "err.15ffba6353": {
       "source": "electron/core/task.ts",
@@ -761,6 +781,13 @@
       "source": "electron/core/llm_review.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.43f4d4fa1c": {
+      "source": "electron/core/run-eval-task.ts",
+      "categories": [
+        "reason"
       ],
       "occurrences": 1
     },
@@ -1261,6 +1288,13 @@
       ],
       "occurrences": 1
     },
+    "err.7c997c1f6d": {
+      "source": "electron/core/run-eval-task.ts",
+      "categories": [
+        "reason"
+      ],
+      "occurrences": 1
+    },
     "err.7d2c1bd1d0": {
       "source": "electron/core/artifact_query.ts",
       "categories": [
@@ -1539,6 +1573,13 @@
       "source": "electron/core/artifact.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.9f5fe23a3b": {
+      "source": "electron/core/run-eval-task.ts",
+      "categories": [
+        "reason"
       ],
       "occurrences": 1
     },
@@ -1922,6 +1963,13 @@
     },
     "err.c593061fa3": {
       "source": "electron/core/reference-graph.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.c5da519e62": {
+      "source": "electron/core/review-git.ts",
       "categories": [
         "ipc-error"
       ],

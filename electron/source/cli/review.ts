@@ -20,7 +20,15 @@ import {
   reviewerInvalidMessage,
   reviewerRequiredMessage,
 } from '../../core/review-approver'
-import { gitStatus, initReviewGit, readReviewConfig, setBranch, type SyncGateState } from '../../core/review-git'
+import {
+  ensureGitignore,
+  gitStatus,
+  initReviewGit,
+  readReviewConfig,
+  setBranch,
+  type EnsureGitignoreResult,
+  type SyncGateState,
+} from '../../core/review-git'
 import {
   ASSET_SYNC_SKIP_LABELS,
   ASSET_SYNC_SKIP_REASONS,
@@ -319,6 +327,8 @@ export function handleReview(root: string, args: Args): void {
       const st = gitStatus(root)
       const pendingReviews = listQueue(root, 'pending').length
       const config = readReviewConfig(root)
+      // 顺带幂等校验/升级 .ocean/.gitignore，并把「是否已升级 / 是否自定义」打出来
+      const gitignore = ensureGitignore(root)
       if (json) {
         printJson({
           managed: st.managed,
@@ -327,6 +337,7 @@ export function handleReview(root: string, args: Args): void {
           pendingCommits: st.uncommitted,
           pendingReviews,
           configBranch: config.branch,
+          gitignore: gitignoreJson(gitignore),
           syncState: st.syncState,
           syncBranch: st.syncBranch,
           ...(st.syncError ? { syncError: st.syncError } : {}),
@@ -341,6 +352,7 @@ export function handleReview(root: string, args: Args): void {
         ['已有提交', st.hasCommits ? '是' : '否'],
         ['未提交变更', String(st.uncommitted)],
         ['待审条数', String(pendingReviews)],
+        ['gitignore', gitignoreSummary(gitignore)],
         ...(st.error ? [['错误', st.error] as string[]] : []),
       ])
       break
@@ -356,6 +368,7 @@ export function handleReview(root: string, args: Args): void {
           branch: res.branch,
           hasCommits: !!res.hasCommits,
           initialCommit: res.initialCommit ?? null,
+          ...(res.gitignore ? { gitignore: gitignoreJson(res.gitignore) } : {}),
         })
         break
       }
@@ -363,6 +376,7 @@ export function handleReview(root: string, args: Args): void {
         branch: res.branch || '-',
         'has-commits': res.hasCommits ? 'true' : 'false',
         'initial-commit': res.initialCommit || '-',
+        ...(res.gitignore ? { gitignore: gitignoreSummary(res.gitignore) } : {}),
       })
       break
     }
@@ -400,6 +414,29 @@ function syncStateSummary(state: SyncGateState, error?: string): string {
       return '未开启资产托管'
     default:
       return `同步状态校验失败${error ? `: ${error}` : ''}`
+  }
+}
+
+// .ocean/.gitignore 幂等校验结果（status / init 共用）
+function gitignoreSummary(res: EnsureGitignoreResult | undefined): string {
+  if (!res) return '-'
+  if (res.error) return `校验失败: ${res.error}`
+  if (res.custom) {
+    return res.hasEvalTasksWhitelist
+      ? '含自定义规则（已手动放行 eval/tasks）'
+      : '含自定义规则，未自动升级（请手动加入 !eval/tasks/**）'
+  }
+  if (res.updated) return '已升级（补入 !eval/tasks/**）'
+  return '已是最新'
+}
+
+function gitignoreJson(res: EnsureGitignoreResult | undefined) {
+  if (!res) return null
+  return {
+    updated: res.updated,
+    custom: !!res.custom,
+    hasEvalTasksWhitelist: res.hasEvalTasksWhitelist ?? false,
+    ...(res.error ? { error: res.error } : {}),
   }
 }
 

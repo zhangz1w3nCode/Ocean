@@ -1079,11 +1079,16 @@ flag:
   --root <path>                覆盖项目根目录`)
         break
       }
-      out(`ocean eval — 评估数据：会话 trace 采集、打锚、事实抽取、候选与批次
+      out(`ocean eval — 评估数据：会话 trace 采集、打锚、事实抽取、候选、批次与评测定义
 
 用法:
   ocean eval trace <ingest|scan|list|show|anchor|anchors|extract> ...
   ocean eval candidate <list|show|promote> ...
+  ocean eval create <name> --from-trace <id> [--from-trace <id>]... [--window N] [--limit N] [--model <p/m>] [--json]
+  ocean eval list [--json]
+  ocean eval show <name> [--json]
+  ocean eval search <keyword> [--json]
+  ocean eval run <name> [--dry-run] [--limit N] [--json]
   ocean eval batches [--trace <id>] [--limit N] [--json]
   ocean eval batch <batch_id> [--json]
   ocean eval compare <batch_a> <batch_b> [--json]
@@ -1102,6 +1107,16 @@ candidate — 候选查看与物化:
   ocean eval candidate list [--trace <id>] [--include-discarded] [--include-ephemeral] [--json]
   ocean eval candidate show <candidate_id> [--json]
   ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
+
+tasks — 评测定义（<root>/.ocean/eval/tasks/<name>.md，frontmatter + 人读正文）:
+  ocean eval create <name> --from-trace <id> [--from-trace <id>]... [--window N] [--limit N] [--model <p/m>] [--json]
+  ocean eval list [--json]                  name / traces 数 / updatedAt，按 updatedAt 倒序
+  ocean eval show <name> [--json]          原样打印 frontmatter + 正文
+  ocean eval search <keyword> [--json]     name 与正文子串匹配（大小写不敏感）
+  ocean eval run <name> [--dry-run] [--limit N] [--json]
+              逐 trace 复用 extract 逻辑产批次（batch 带 eval / taskHash）；
+              缺 trace 记 skipped 继续，全部失败 exit 1；--dry-run 不调用模型
+  model 优先级：任务 model > setting/extract.json > llm-config defaultModel
 
 batches / batch — 抽取批次账本:
   ocean eval batches [--trace <id>] [--limit N] [--json]

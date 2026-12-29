@@ -5,9 +5,12 @@ import * as path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import {
   DEFAULT_BRANCH,
+  GITIGNORE_CONTENT,
+  LEGACY_GITIGNORE_CONTENTS,
   assetCommitDiff,
   assetHistory,
   commitPaths,
+  ensureGitignore,
   gitStatus,
   hasLegacyKnowledgeRepo,
   headAssetFiles,
@@ -262,5 +265,76 @@ describe('review-git', () => {
     initReviewGit(root)
     expect(headAssetFiles(root, 'skills', 'none')).toEqual([])
     expect(gitStatus(root).uncommitted).toBe(0)
+  })
+})
+
+describe('ensureGitignore：幂等白名单升级', () => {
+  function gitignoreFile(root: string): string {
+    return path.join(root, '.ocean', '.gitignore')
+  }
+
+  it('不存在 .gitignore → 写入当前白名单（updated:true）', () => {
+    const root = tmpRoot()
+    expect(fs.existsSync(gitignoreFile(root))).toBe(false)
+    const res = ensureGitignore(root)
+    expect(res.updated).toBe(true)
+    expect(res.custom).toBeUndefined()
+    expect(fs.readFileSync(gitignoreFile(root), 'utf-8')).toBe(GITIGNORE_CONTENT)
+  })
+
+  it('旧版 .gitignore → 升级为当前白名单且含 !eval/tasks/**（updated:true）', () => {
+    const root = tmpRoot()
+    fs.writeFileSync(gitignoreFile(root), LEGACY_GITIGNORE_CONTENTS[0])
+    const res = ensureGitignore(root)
+    expect(res.updated).toBe(true)
+    const content = fs.readFileSync(gitignoreFile(root), 'utf-8')
+    expect(content).toBe(GITIGNORE_CONTENT)
+    expect(content.split('\n')).toContain('!eval/tasks/**')
+  })
+
+  it('自定义 .gitignore → 不被覆盖，返回 custom 且未自动升级', () => {
+    const root = tmpRoot()
+    const custom = '*\n!*/\n!.gitignore\n!my-own-rule/**\n'
+    fs.writeFileSync(gitignoreFile(root), custom)
+    const res = ensureGitignore(root)
+    expect(res.updated).toBe(false)
+    expect(res.custom).toBe(true)
+    expect(res.hasEvalTasksWhitelist).toBe(false)
+    expect(fs.readFileSync(gitignoreFile(root), 'utf-8')).toBe(custom)
+  })
+
+  it('自定义但已含 !eval/tasks/** → 不覆盖，custom:true 且 hasEvalTasksWhitelist:true', () => {
+    const root = tmpRoot()
+    const custom = '*\n!*/\n!.gitignore\n!my-own-rule/**\n!eval/tasks/**\n'
+    fs.writeFileSync(gitignoreFile(root), custom)
+    const res = ensureGitignore(root)
+    expect(res.updated).toBe(false)
+    expect(res.custom).toBe(true)
+    expect(res.hasEvalTasksWhitelist).toBe(true)
+    expect(fs.readFileSync(gitignoreFile(root), 'utf-8')).toBe(custom)
+  })
+
+  it('与当前白名单一致 → 不写盘（mtime 不变）', () => {
+    const root = tmpRoot()
+    fs.writeFileSync(gitignoreFile(root), GITIGNORE_CONTENT)
+    const past = new Date(Date.now() - 60_000)
+    fs.utimesSync(gitignoreFile(root), past, past)
+    const before = fs.statSync(gitignoreFile(root)).mtimeMs
+    const res = ensureGitignore(root)
+    expect(res.updated).toBe(false)
+    expect(res.custom).toBeUndefined()
+    expect(fs.statSync(gitignoreFile(root)).mtimeMs).toBe(before)
+  })
+
+  it('已托管仓库被降级成旧版后，initReviewGit 复用 ensure 升级（alreadyManaged + updated）', () => {
+    const root = tmpRoot()
+    expect(initReviewGit(root).success).toBe(true)
+    // 模拟早于 eval/tasks 白名单的旧托管仓库
+    fs.writeFileSync(gitignoreFile(root), LEGACY_GITIGNORE_CONTENTS[0])
+    const res = initReviewGit(root)
+    expect(res.success).toBe(true)
+    expect(res.alreadyManaged).toBe(true)
+    expect(res.gitignore?.updated).toBe(true)
+    expect(fs.readFileSync(gitignoreFile(root), 'utf-8')).toBe(GITIGNORE_CONTENT)
   })
 })

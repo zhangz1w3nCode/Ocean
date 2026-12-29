@@ -39,6 +39,20 @@ import {
   type CompareMetric,
 } from '../../core/run-compare'
 import {
+  EvalTaskConflictError,
+  EvalTaskValidationError,
+  createEvalTask,
+  evalTaskPublic,
+  evalTaskSummary,
+  listEvalTasks,
+  readEvalTask,
+  runEvalTask,
+  searchEvalTasks,
+  type EvalRunDryRunResult,
+  type EvalRunResult,
+} from '../../core/run-eval-task'
+import { ensureGitignore } from '../../core/review-git'
+import {
   type CliArgs,
   printAction,
   printDataTable,
@@ -965,6 +979,178 @@ function handleCandidateGroup(root: string, args: CliArgs): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// tasks：评测定义（PR9）
+// ---------------------------------------------------------------------------
+
+const EVAL_TASKS_USAGE = 'ocean eval create <name> --from-trace <id> [--from-trace <id>]... [--window N] [--limit N] [--model <provider>/<model>] [--json]'
+
+function parseNonNegativeInt(value: string, label: string): number {
+  const trimmed = value.trim()
+  if (!/^\d+$/.test(trimmed)) throw new UsageError(`${label} 需要非负整数（如 --window 3）`)
+  return Number(trimmed)
+}
+
+function evalTaskTableHeaders(): string[] {
+  return ['NAME', 'TRACES', 'UPDATED_AT']
+}
+
+function handleEvalTaskCreate(root: string, args: CliArgs): void {
+  const name = requirePositional(args, 0, '<name>', EVAL_TASKS_USAGE)
+  const rawTraces = args.flagsMulti?.['from-trace'] ?? []
+  if (rawTraces.some((value) => value === '')) {
+    throw new UsageError('--from-trace 缺少值：ocean eval create <name> --from-trace <trace_id>')
+  }
+  if (rawTraces.length === 0) {
+    throw new UsageError('至少需要一个 --from-trace <trace_id>')
+  }
+  const windowRaw = strFlag('window', args)
+  const windowValue = windowRaw === undefined ? undefined : parseNonNegativeInt(windowRaw, '--window')
+  const limit = parseLimit(args)
+  const model = strFlag('model', args)
+  // 写定义前先确保 .ocean/.gitignore 放行 eval/tasks；自定义规则只警告不改
+  const gitignore = ensureGitignore(root)
+  if (gitignore.custom && !gitignore.hasEvalTasksWhitelist) {
+    process.stderr.write('警告: .ocean/.gitignore 含自定义规则，未自动升级，请手动加入 !eval/tasks/**\n')
+  } else if (gitignore.error) {
+    process.stderr.write(`警告: ${gitignore.error}\n`)
+  }
+  let task
+  try {
+    task = createEvalTask(root, name, { traces: rawTraces, window: windowValue, limit, model })
+  } catch (error: any) {
+    if (error instanceof EvalTaskConflictError || error instanceof EvalTaskValidationError) {
+      throw new UsageError(error.message)
+    }
+    throw error
+  }
+  if (args.flags.json) {
+    printJson(evalTaskPublic(task))
+    return
+  }
+  printDataTable(['Field', 'Value'], [
+    ['name', task.name],
+    ['traces', task.traces.join(', ')],
+    ['author', task.author],
+    ['path', path.join('.ocean', 'eval', 'tasks', `${task.name}.md`)],
+  ])
+}
+
+function handleEvalTaskList(root: string, args: CliArgs): void {
+  const tasks = listEvalTasks(root)
+  if (args.flags.json) {
+    printJson(tasks.map(evalTaskSummary))
+    return
+  }
+  printDataTable(
+    evalTaskTableHeaders(),
+    tasks.map((task) => [task.name, String(task.traces.length), task.updatedAt]),
+  )
+}
+
+function readEvalTaskForCli(root: string, name: string) {
+  try {
+    return readEvalTask(root, name)
+  } catch (error: any) {
+    if (error instanceof EvalTaskValidationError) throw new Error(error.message)
+    throw error
+  }
+}
+
+function handleEvalTaskShow(root: string, args: CliArgs): void {
+  const name = requirePositional(args, 0, '<name>', 'ocean eval show <name> [--json]')
+  const task = readEvalTaskForCli(root, name)
+  if (!task) throw new Error(`评测定义不存在: ${name}`)
+  if (args.flags.json) {
+    printJson(evalTaskPublic(task))
+    return
+  }
+  // show 原样输出文件：frontmatter 与正文都不做二次排版。
+  rawOut(task.raw.endsWith('\n') ? task.raw.slice(0, -1) : task.raw)
+}
+
+function handleEvalTaskSearch(root: string, args: CliArgs): void {
+  const keyword = requirePositional(args, 0, '<keyword>', 'ocean eval search <keyword> [--json]')
+  const matched = searchEvalTasks(root, keyword)
+  if (args.flags.json) {
+    printJson(matched.map(evalTaskPublic))
+    return
+  }
+  printDataTable(
+    evalTaskTableHeaders(),
+    matched.map((task) => [task.name, String(task.traces.length), task.updatedAt]),
+  )
+}
+
+function printEvalRunSkipped(skipped: { trace_id: string; reason: string }[]): void {
+  if (skipped.length === 0) return
+  rawOut('')
+  rawOut('skipped:')
+  printDataTable(['TRACE_ID', 'REASON'], skipped.map((item) => [item.trace_id, item.reason]))
+}
+
+function printEvalTaskDryRun(result: EvalRunDryRunResult): void {
+  rawOut(`eval: ${result.eval}`)
+  rawOut(`taskHash: ${result.taskHash}`)
+  rawOut('dry-run：只展示计划，不调用模型、不写候选与批次')
+  printDataTable(
+    ['TRACE_ID', 'ANCHORS', 'TOTAL_ANCHORS', 'MODEL', 'MODEL_SOURCE'],
+    result.planned.map((item) => [
+      item.trace_id,
+      String(item.anchors),
+      String(item.totalAnchors),
+      item.model || '(未配置)',
+      item.modelSource,
+    ]),
+  )
+  printEvalRunSkipped(result.skipped)
+}
+
+function printEvalRunResult(result: EvalRunResult): void {
+  rawOut(`eval: ${result.eval}`)
+  rawOut(`taskHash: ${result.taskHash}`)
+  if (result.batches.length === 0) {
+    rawOut('（没有生成批次）')
+  } else {
+    printDataTable(
+      ['TRACE_ID', 'BATCH_ID', 'PROPOSED', 'DISCARDED', 'TOKENS'],
+      result.batches.map((batch) => [
+        batch.trace_id,
+        batch.batch_id,
+        String(batch.proposed),
+        String(batch.discarded),
+        String(batch.tokens),
+      ]),
+    )
+  }
+  printEvalRunSkipped(result.skipped)
+}
+
+async function handleEvalTaskRun(root: string, args: CliArgs): Promise<void> {
+  const name = requirePositional(args, 0, '<name>', 'ocean eval run <name> [--dry-run] [--limit N] [--json]')
+  const dryRun = switchFlag('dry-run', args)
+  const limit = parseLimit(args)
+  let result: EvalRunResult | EvalRunDryRunResult
+  try {
+    result = await runEvalTask(root, name, { dryRun, limit })
+  } catch (error: any) {
+    if (error instanceof ModelSelectError) throw new UsageError(error.message)
+    if (error instanceof EvalTaskValidationError) throw new Error(error.message)
+    throw error
+  }
+  const dryRunResult = 'dryRun' in result
+  if (args.flags.json) {
+    printJson(result)
+  } else if (dryRunResult) {
+    printEvalTaskDryRun(result as EvalRunDryRunResult)
+  } else {
+    printEvalRunResult(result as EvalRunResult)
+  }
+  if (!dryRunResult && (result as EvalRunResult).batches.length === 0 && result.skipped.length > 0) {
+    process.exitCode = 1
+  }
+}
+
 export async function handleEval(root: string, args: CliArgs): Promise<void> {
   switch (args.subcommand) {
     case 'trace':
@@ -982,7 +1168,22 @@ export async function handleEval(root: string, args: CliArgs): Promise<void> {
     case 'compare':
       handleCompare(root, args)
       break
+    case 'create':
+      handleEvalTaskCreate(root, args)
+      break
+    case 'list':
+      handleEvalTaskList(root, args)
+      break
+    case 'show':
+      handleEvalTaskShow(root, args)
+      break
+    case 'search':
+      handleEvalTaskSearch(root, args)
+      break
+    case 'run':
+      await handleEvalTaskRun(root, args)
+      break
     default:
-      throw new UsageError(`未知的 eval 子命令: ${args.subcommand || '(缺少)'}\n可用：trace | candidate | batches | batch | compare\n运行 'ocean eval --help' 查看详细用法。`)
+      throw new UsageError(`未知的 eval 子命令: ${args.subcommand || '(缺少)'}\n可用：trace | candidate | batches | batch | compare | create | list | show | search | run\n运行 'ocean eval --help' 查看详细用法。`)
   }
 }

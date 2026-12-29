@@ -99,6 +99,9 @@
     "err.65aecb4c19": "Failed to create instance directory: {{p1}}",
     "err.65e4af5a5b": "Failed to read status.json {{p1}}: {{p2}}",
     "err.669db6faf1": "Failed to write .gitignore: {{p1}}",
+    "err.06e16ebb35": "Failed to upgrade .ocean/.gitignore: {{p1}}",
+    "err.15a4f4802e": "Failed to write .ocean/.gitignore: {{p1}}",
+    "err.c5da519e62": "Failed to read .ocean/.gitignore: {{p1}}",
     "err.669fe70ece": "Source directory does not exist: {{p1}}",
     "err.68919de7ad": "Archive entry contains a parent directory reference: {{p1}}",
     "err.6be7fa6e35": "Workflow does not exist: {{p1}}",
@@ -313,6 +316,9 @@
     "err.caad15127f": "Unresolved reference: {{p1}}",
     "err.d182a80e4c": "Target name is too long (limit: {{p1}} characters)",
     "err.ef363d1bdb": "Target name does not follow the naming rule for this asset kind",
-    "err.f97509bcfa": "Target name must not contain .."
+    "err.f97509bcfa": "Target name must not contain ..",
+    "err.43f4d4fa1c": "trace does not exist",
+    "err.7c997c1f6d": "Batch already exists: {{p1}}",
+    "err.9f5fe23a3b": "Extraction is disabled in .ocean/setting/extract.json"
   }
 }

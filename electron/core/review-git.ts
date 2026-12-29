@@ -20,9 +20,26 @@ import {
 // 托管仓库根 = <project>/.ocean，默认托管分支
 export const DEFAULT_BRANCH = 'ocean-assets'
 
-// 白名单：* 先全忽略，!*/ 放开目录遍历，再放行六类；instance 在放行之后再次忽略。
-// tasks/、codebases/、reviewQueue/、setting/、template/、agent-review-sessions/、*.json 全部落在 * 之下。
+// 白名单：* 先全忽略，!*/ 放开目录遍历，再放行六类与 eval/tasks；instance 在放行之后再次忽略。
+// eval/batches、candidates、traces、codebases/、reviewQueue/、setting/、template/、agent-review-sessions/、*.json 全部落在 * 之下。
 export const GITIGNORE_CONTENT = `*
+!*/
+!.gitignore
+!nodes/**
+!resources/**
+!agents/**
+!knowledges/**
+!skills/**
+!workflows/**
+!eval/tasks/**
+workflows/*/instance/
+**/.DS_Store
+`
+
+// 历史自动生成的版本：仅当 .ocean/.gitignore 与其中某个版本逐字节一致时才自动升级，
+// 避免覆盖用户自定义规则。11b1d8b 起的旧版缺少 !eval/tasks/**，会让 .ocean/eval/tasks 被 * 忽略。
+export const LEGACY_GITIGNORE_CONTENTS: readonly string[] = [
+  `*
 !*/
 !.gitignore
 !nodes/**
@@ -33,7 +50,24 @@ export const GITIGNORE_CONTENT = `*
 !workflows/**
 workflows/*/instance/
 **/.DS_Store
-`
+`,
+]
+
+const EVAL_TASKS_WHITELIST_LINE = '!eval/tasks/**'
+
+function gitignoreHasEvalTasksWhitelist(content: string): boolean {
+  return content.split('\n').some((line) => line.trim() === EVAL_TASKS_WHITELIST_LINE)
+}
+
+export interface EnsureGitignoreResult {
+  // 是否写入/升级了文件
+  updated: boolean
+  // 文件含用户自定义规则（未自动改动）
+  custom?: boolean
+  // 自定义文件里是否已手动放行 eval/tasks（决定是否还要提示用户手动添加）
+  hasEvalTasksWhitelist?: boolean
+  error?: string
+}
 
 export interface ReviewGitConfig {
   branch: string
@@ -66,6 +100,44 @@ function normalizeFullSha(value: unknown): string {
 
 function repoDir(root: string): string {
   return path.join(root, '.ocean')
+}
+
+// 幂等确保 .ocean/.gitignore 放行 eval/tasks：
+// - 不存在 → 写当前白名单
+// - 与当前白名单完全一致 → 不动
+// - 与某个已知历史版本完全一致 → 升级为当前白名单（updated:true）
+// - 其它（用户改过）→ 不动，返回 custom:true，绝不覆盖用户规则
+export function ensureGitignore(root: string): EnsureGitignoreResult {
+  const file = path.join(repoDir(root), '.gitignore')
+  let content: string | null = null
+  try {
+    if (fs.existsSync(file)) content = fs.readFileSync(file, 'utf-8')
+  } catch (e: any) {
+    return { updated: false, error: `读取 .ocean/.gitignore 失败: ${e?.message ?? String(e)}` }
+  }
+  if (content === null) {
+    try {
+      fs.mkdirSync(repoDir(root), { recursive: true })
+      fs.writeFileSync(file, GITIGNORE_CONTENT, 'utf-8')
+      return { updated: true, hasEvalTasksWhitelist: true }
+    } catch (e: any) {
+      return { updated: false, error: `写入 .ocean/.gitignore 失败: ${e?.message ?? String(e)}` }
+    }
+  }
+  if (content === GITIGNORE_CONTENT) return { updated: false, hasEvalTasksWhitelist: true }
+  if (LEGACY_GITIGNORE_CONTENTS.includes(content)) {
+    try {
+      fs.writeFileSync(file, GITIGNORE_CONTENT, 'utf-8')
+      return { updated: true, hasEvalTasksWhitelist: true }
+    } catch (e: any) {
+      return { updated: false, error: `升级 .ocean/.gitignore 失败: ${e?.message ?? String(e)}` }
+    }
+  }
+  return {
+    updated: false,
+    custom: true,
+    hasEvalTasksWhitelist: gitignoreHasEvalTasksWhitelist(content),
+  }
 }
 
 function realPath(p: string): string {
@@ -709,12 +781,16 @@ export function initReviewGit(root: string): {
   referenceIgnored?: IgnoredReferenceLink[]
   referenceUnresolved?: UnresolvedReferenceLink[]
   scanIgnored?: AssetScanIgnored[]
+  // .ocean/.gitignore 的幂等校验结果（是否升级 / 是否用户自定义）
+  gitignore?: EnsureGitignoreResult
   error?: string
 } {
   const config = readReviewConfig(root)
   if (isManaged(root)) {
     const ensured = ensureBranch(root)
     if (!ensured.success) return { success: false, error: ensured.error }
+    // 已托管仓库不再走 init，但白名单可能落后：这里补一次幂等升级（自定义规则不动）
+    const gitignore = ensureGitignore(root)
     // 不覆盖已有的 initialCommit；旧项目缺失且有提交时顺手回填（取选中分支的根提交）
     let latest = readReviewConfig(root)
     if (!normalizeFullSha(latest.initialCommit) && hasCommits(root)) {
@@ -736,6 +812,7 @@ export function initReviewGit(root: string): {
       referenceIgnored: [],
       referenceUnresolved: [],
       scanIgnored: [],
+      gitignore,
       ...(initialCommit ? { initialCommit } : {}),
     }
   }
@@ -755,9 +832,12 @@ export function initReviewGit(root: string): {
   if (!isValidBranchName(config.branch)) {
     return { success: false, error: `非法的分支名: ${config.branch}` }
   }
+  let gitignore: EnsureGitignoreResult
   try {
     fs.mkdirSync(repoDir(root), { recursive: true })
-    fs.writeFileSync(path.join(repoDir(root), '.gitignore'), GITIGNORE_CONTENT, 'utf-8')
+    // 与已托管路径共用同一套幂等逻辑：不存在则写、旧版升级、自定义不动
+    gitignore = ensureGitignore(root)
+    if (gitignore.error) return { success: false, error: gitignore.error }
     // 初始化时把配置（含旧 knowledge-git.json 的一次性迁移结果）落盘
     const written = writeReviewConfig(root, config)
     if (!written.success) return { success: false, error: written.error }
@@ -833,6 +913,7 @@ export function initReviewGit(root: string): {
     referenceIgnored,
     referenceUnresolved,
     scanIgnored: scan.ignored,
+    gitignore,
     ...(initialCommit ? { initialCommit } : {}),
   }
 }
