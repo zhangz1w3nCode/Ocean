@@ -231,6 +231,8 @@ function pruneLiveToSnapshot(
 
 // 通过：先重解析校验 reference → 快照写 approved → 按相对路径落盘（目录型资产与快照对齐）
 // → 该资产一条提交 → 删快照
+// TODO(eval-strength): 若后续要把 review approve 接入资产后验强度，自动记分钩子应放在这里
+// （成功落盘 + 提交之后），记 agree +1；本切片不接入，避免审核动作产生隐式副作用。
 export function approveEntry(
   root: string,
   kind: AssetKind,
@@ -567,6 +569,8 @@ export function reviewEntryDiff(
 }
 
 // 拒绝：原因必填，只改队列快照，不产生 git 动作
+// TODO(eval-strength): 若后续要把 review reject 接入资产后验强度，自动记分钩子应放在这里
+// （setEntryStatus 成功之后），记 disagree -1；本切片不接入，避免审核动作产生隐式副作用。
 export function rejectEntry(
   root: string,
   kind: AssetKind,

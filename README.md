@@ -71,7 +71,7 @@ flowchart TB
     cli --> assets
 ```
 
-- **For agents** -- the `ocean` CLI: 8 namespaces covering every asset type and workflow execution, machine-readable output
+- **For agents** -- the `ocean` CLI: namespaces covering every asset type, workflow execution, and posterior asset strength, with machine-readable output
 - **For humans** -- the desktop GUI (and local web): visual editing, knowledge graph, drag-and-drop orchestration
 - **One set of data** -- both entries operate on the same Markdown files; edit them with any text editor and Ocean picks them up. Zero data lock-in.
 
@@ -205,6 +205,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
 | `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
+| `eval` | Posterior asset strength ledger (`strength record` / `list` / `show`) |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -215,6 +216,16 @@ Installation: one click in the desktop app (Settings > CLI Agent) -- writes an `
 ocean workflow list --json
 ocean knowledge search "architecture"
 ocean task read <task-name>
+```
+
+### Asset posterior strength (`ocean eval strength`)
+
+`ocean eval strength` appends ExpeL-style rule-strength events to the file ledger `.ocean/eval/strength.jsonl`; it never edits asset frontmatter or asset files. Defaults are `create +2`, `agree +1`, `edit +1`, `disagree -1`; when the number of active entries reaches `strength.maxEntries`, `agree` / `disagree` use `strength.listFullPenalty` (default `-3`). Configuration lives in `.ocean/setting/eval.json` and falls back to built-in defaults when absent. A repeated `--id` is idempotent (omitting `--id` generates a new event id), and `score <= retireThreshold` (default `0`) only produces a `retired` recommendation — no asset is deleted or modified.
+
+```bash
+ocean eval strength record nodes/example --event create --id review-123 --json
+ocean eval strength list --json
+ocean eval strength show nodes/example --json
 ```
 
 ### Reference graph and `--reference`
