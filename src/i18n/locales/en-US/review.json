@@ -153,7 +153,24 @@
     "staleHint": "Outdated: approving will be rejected (it would roll live content back to an older version). Re-edit based on the latest live content and submit again.",
     "diffTitle": "Diff",
     "loading": "Loading…",
-    "emptySnapshot": "Snapshot is empty"
+    "emptySnapshot": "Snapshot is empty",
+    "fileViewMode": "File view",
+    "tree": "Tree",
+    "list": "List",
+    "filesButton": "Files ({{count}})",
+    "singleFileMode": "Single-file mode",
+    "continuousFileLimit": "There are more than {{count}} files, so the view fell back to a single-file diff to avoid lag; the file navigator remains available.",
+    "continuousSizeLimit": "The text total exceeds 2 MiB, so the view fell back to a single-file diff to avoid lag; the file navigator remains available.",
+    "binaryPreviewTitle": "Binary file; no text preview",
+    "binaryPreviewHint": "This file is excluded from text diff and will not be rewritten or deleted on approval.",
+    "fileStatus": {
+      "added": "Added",
+      "modified": "Modified",
+      "deleted": "Deleted",
+      "renamed": "Renamed",
+      "unchanged": "Unchanged",
+      "binary": "Binary"
+    }
   },
   "settings": {
     "title": "Asset git management",

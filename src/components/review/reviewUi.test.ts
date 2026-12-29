@@ -12,6 +12,8 @@ vi.mock('react-diff-viewer-continued', async () => {
     oldValue?: string
     newValue?: string
     splitView?: boolean
+    hideSummary?: boolean
+    showDiffOnly?: boolean
     styles?: { diffContainer?: { minWidth?: string | number } }
   }
   return {
@@ -22,6 +24,8 @@ vi.mock('react-diff-viewer-continued', async () => {
           'data-review-diff': 'stub',
           'data-split-view': String(props.splitView),
           'data-diff-container-min-width': String(props.styles?.diffContainer?.minWidth ?? ''),
+          'data-hide-summary': String(props.hideSummary),
+          'data-show-diff-only': String(props.showDiffOnly),
         },
         `${props.oldValue ?? ''}<<<DIFF>>>${props.newValue ?? ''}`,
       ),
@@ -35,6 +39,7 @@ import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
 import { AssetHistorySection } from './AssetHistorySection'
+import { Modal, setLayout } from '../ui/Modal'
 
 // Modal 用 window.innerWidth 计算初始尺寸（SSR 无 DOM），这里给最小桩
 ;(globalThis as unknown as { window: unknown }).window = { innerWidth: 1200, innerHeight: 800 }
@@ -83,7 +88,7 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     const detail = renderToString(createElement(ReviewDetailModal, {
       isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
     }))
-    expect(detail).toContain('变更对比')
+    expect(detail).toContain('快照文件为空')
     const reject = renderToString(createElement(ReviewRejectModal, {
       isOpen: true, onClose: () => {}, onConfirm: () => {},
     }))
@@ -98,7 +103,7 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
     }))
     expect(detail).not.toContain('h-[420px]')
-    expect(detail).toContain('flex-1 min-h-[120px] max-h-fit overflow-auto')
+    expect(detail).toContain('relative flex min-h-[120px] flex-1 overflow-hidden')
     // Modal body：定高 + 可滚（overflow-y-auto），不是 overflow-hidden
     expect(detail).toContain('overflow-y-auto')
     expect(detail).not.toMatch(/flex-1 min-h-0 flex flex-col select-text overflow-hidden/)
@@ -112,12 +117,49 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     }))
     // 800 - 80 = 720，且小于 760 上限
     expect(detail).toContain('height:720px')
+    // 没有用户持久化尺寸时，审核详情的新默认宽度是 1160（旧 xl 是 672）
+    expect(detail).toContain('width:1160px')
     // 没改 size 档位，也没打开 autoHeight（autoHeight 会改 body overflow 语义）
     const reject = renderToString(createElement(ReviewRejectModal, {
       isOpen: true, onClose: () => {}, onConfirm: () => {},
     }))
     expect(reject).toContain('height:280px')
     expect(reject).not.toContain('height:720px')
+  })
+
+  it('初始宽度升级只命中旧默认 672，不覆盖用户手动宽度', () => {
+    setLayout('review-width-legacy-test', {
+      pos: { x: 10, y: 40 },
+      dim: { width: 672, height: 720 },
+    })
+    const upgraded = renderToString(createElement(Modal, {
+      isOpen: true,
+      onClose: () => {},
+      title: '',
+      layoutKey: 'review-width-legacy-test',
+      size: 'xl',
+      initialWidth: 1160,
+      initialMaxHeight: 760,
+      children: createElement('div', null, 'content'),
+    }))
+    expect(upgraded).toContain('width:1160px')
+
+    setLayout('review-width-manual-test', {
+      pos: { x: 10, y: 40 },
+      dim: { width: 900, height: 720 },
+    })
+    const preserved = renderToString(createElement(Modal, {
+      isOpen: true,
+      onClose: () => {},
+      title: '',
+      layoutKey: 'review-width-manual-test',
+      size: 'xl',
+      initialWidth: 1160,
+      initialMaxHeight: 760,
+      children: createElement('div', null, 'content'),
+    }))
+    expect(preserved).toContain('width:900px')
+    expect(preserved).not.toContain('width:1160px')
   })
 
   it('基线已过时（stale）：卡片与详情都标「已过时」并给原因（不是静默禁用通过）', () => {    const staleEntry = { ...entry, stale: true }
@@ -202,6 +244,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: '巡检.md',
       liveContent: '---\nname: 巡检\ndescription: 旧描述\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
       snapshotContent: '---\nname: 巡检\ndescription: 新描述\nreviewStatus: pending\n---\n\n正文\n',
+      status: 'modified' as const,
+      adds: 1,
+      dels: 1,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     // 审核字段不能出现在 diff 输入里（否则 pending → approved 会淹没真实变更）
@@ -217,6 +262,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: '巡检.md',
       liveContent: '---\nname: 巡检\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
       snapshotContent: '---\nname: 巡检\nreviewStatus: pending\n---\n\n正文\n',
+      status: 'unchanged' as const,
+      adds: 0,
+      dels: 0,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     expect(html).toContain('无内容变化（仅审核字段变化）')
@@ -228,6 +276,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: '巡检.md',
       liveContent: '---\nname: 巡检\nreviewStatus: approved\n---\n\n旧正文\n',
       snapshotContent: '---\nname: 巡检\nreviewStatus: pending\n---\n\n新正文\n',
+      status: 'modified' as const,
+      adds: 1,
+      dels: 1,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     expect(html).toContain('新正文')
@@ -255,10 +306,16 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: 'meta-data/flow.json',
       liveContent: '{\n  "nodes": []\n}\n',
       snapshotContent: '{\n  "nodes": [\n    { "id": "n1" }\n  ]\n}\n',
+      status: 'modified' as const,
+      adds: 2,
+      dels: 1,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     expect(html).toContain('data-split-view="false"')
     // 覆盖 diffContainer.minWidth —— 库默认 1000px 是本次溢出的直接原因
     expect(html).toContain('data-diff-container-min-width="unset"')
+    // owner 要求：不要库自带变更统计条（绿色方块），也不要折叠块的 @@ 行。
+    expect(html).toContain('data-hide-summary="true"')
+    expect(html).toContain('data-show-diff-only="false"')
   })
 })

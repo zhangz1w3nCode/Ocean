@@ -25,6 +25,12 @@ interface ModalProps {
   initialMaxHeight?: number
   /** 请求初始高度时与视口上下各留出的合计边距（px，默认 96）；只有给 initialMaxHeight 时生效 */
   initialViewportGap?: number
+  /**
+   * 该弹窗请求的新默认宽度（px）。只在用户没有手动 resize / maximize 时生效。
+   * 为兼容旧 xl 默认值：若持久化宽度恰等于 size 的旧默认宽度（672），也视为旧默认并升级；
+   * 用户手动拖到其它宽度时绝不覆盖。
+   */
+  initialWidth?: number
 }
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -89,10 +95,12 @@ export const Modal: FC<ModalProps> = ({
   bodyScroll = false,
   initialMaxHeight,
   initialViewportGap,
+  initialWidth,
 }) => {
   const _layoutKey = layoutKey || title
   const shouldPersist = persistLayout !== false
   const hasPreferredHeight = typeof initialMaxHeight === 'number' && initialMaxHeight > 0
+  const hasPreferredWidth = typeof initialWidth === 'number' && initialWidth > 0
 
   // 初始高度：给了 initialMaxHeight 的弹窗按 min(视口 - 边距, 上限) 取，确保开窗即有足够内容高度；
   // 没给的弹窗保持原来的 size 档位公式（行为一字未变）
@@ -110,8 +118,13 @@ export const Modal: FC<ModalProps> = ({
     const pl = shouldPersist ? persistedLayoutMap.get(_layoutKey) : undefined
     const userDimPinned = userAdjustedHeights.has(_layoutKey)
     if (pl && (!hasPreferredHeight || userDimPinned)) return { pos: pl.pos, dim: pl.dim }
+    const legacyWidthUpgrade = !!pl && hasPreferredWidth && !userDimPinned && pl.dim.width === sizeWidths[size]
+    const preserveStoredWidth = !!pl && !legacyWidthUpgrade && (
+      !hasPreferredHeight || userDimPinned || hasPreferredWidth
+    )
+    const requestedWidth = hasPreferredWidth ? initialWidth as number : sizeWidths[size]
     const w = shouldPersist
-      ? Math.min(sizeWidths[size], window.innerWidth - 32)
+      ? Math.min(preserveStoredWidth ? pl!.dim.width : requestedWidth, window.innerWidth - 32)
       : Math.max(360, Math.min(500, Math.round(window.innerWidth * 0.35)))
     const h = shouldPersist
       ? defaultHeight(window.innerHeight)
@@ -122,7 +135,10 @@ export const Modal: FC<ModalProps> = ({
       ? Math.min(Math.max(40, pl.pos.y), Math.max(40, window.innerHeight - h - 16))
       : autoHeight ? 40 : Math.max(16, Math.round((window.innerHeight - h) / 2))
     return {
-      pos: { x: pl ? pl.pos.x : Math.max(16, Math.round((window.innerWidth - w) / 2)), y },
+      pos: {
+        x: pl && preserveStoredWidth ? pl.pos.x : Math.max(16, Math.round((window.innerWidth - w) / 2)),
+        y,
+      },
       dim: { width: w, height: h },
     }
   }
@@ -377,6 +393,7 @@ export const Modal: FC<ModalProps> = ({
                 onMouseDown={handleDragStart}
                 onDoubleClick={handleDoubleClick}
                 className={`px-6 py-4 flex items-center justify-between flex-shrink-0 ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+                data-modal-header
               >
                 <div className="flex items-center gap-3 pointer-events-none">
                   {headerLeft}
@@ -392,7 +409,10 @@ export const Modal: FC<ModalProps> = ({
               </div>
 
               {/* 内容 — 自适应高度 / bodyScroll 模式下超出时整体滚动，否则固定高度靠子元素自滚动 */}
-              <div className={`px-6 py-5 flex-1 min-h-0 flex flex-col select-text ${autoHeight || bodyScroll ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+              <div
+                className={`px-6 py-5 flex-1 min-h-0 flex flex-col select-text ${autoHeight || bodyScroll ? 'overflow-y-auto' : 'overflow-hidden'}`}
+                data-modal-body
+              >
                 {children}
               </div>
 
@@ -407,36 +427,44 @@ export const Modal: FC<ModalProps> = ({
               <div
                 onMouseDown={handleResizeStart('n')}
                 className="absolute top-0 left-3 right-3 h-1.5 cursor-ns-resize z-20"
+                data-modal-resize="n"
               />
               <div
                 onMouseDown={handleResizeStart('s')}
                 className="absolute bottom-0 left-3 right-3 h-1.5 cursor-ns-resize z-20"
+                data-modal-resize="s"
               />
               <div
                 onMouseDown={handleResizeStart('w')}
                 className="absolute left-0 top-3 bottom-3 w-1.5 cursor-ew-resize z-20"
+                data-modal-resize="w"
               />
               <div
                 onMouseDown={handleResizeStart('e')}
                 className="absolute right-0 top-3 bottom-3 w-1.5 cursor-ew-resize z-20"
+                data-modal-resize="e"
               />
 
               {/* 缩放手柄 — 四角 */}
               <div
                 onMouseDown={handleResizeStart('nw')}
                 className="absolute top-0 left-0 w-3 h-3 cursor-nwse-resize z-30"
+                data-modal-resize="nw"
               />
               <div
                 onMouseDown={handleResizeStart('ne')}
                 className="absolute top-0 right-0 w-3 h-3 cursor-nesw-resize z-30"
+                data-modal-resize="ne"
               />
               <div
                 onMouseDown={handleResizeStart('sw')}
                 className="absolute bottom-0 left-0 w-3 h-3 cursor-nesw-resize z-30"
+                data-modal-resize="sw"
               />
               <div
                 onMouseDown={handleResizeStart('se')}
                 className="absolute bottom-0 right-0 w-3 h-3 cursor-nwse-resize z-30"
+                data-modal-resize="se"
               />
             </motion.div>
           </div>

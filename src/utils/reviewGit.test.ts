@@ -37,8 +37,18 @@ describe('reviewGit', () => {
         path: 'WORKFLOW.md',
         liveContent: '---\nreviewStatus: approved\n---\n旧正文',
         snapshotContent: '---\nreviewStatus: pending\n---\n新正文',
+        status: 'modified' as const,
+        adds: 1,
+        dels: 1,
       },
-      { path: 'meta-data/flow.json', liveContent: null, snapshotContent: '{"nodes":[]}' },
+      {
+        path: 'meta-data/flow.json',
+        liveContent: null,
+        snapshotContent: '{"nodes":[]}',
+        status: 'added' as const,
+        adds: 1,
+        dels: 0,
+      },
     ])
     expect(diff).toContain('WORKFLOW.md（线上）')
     expect(diff).toContain('meta-data/flow.json（线上）')

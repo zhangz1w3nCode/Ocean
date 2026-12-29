@@ -666,12 +666,19 @@ export interface ReviewCommitEntry {
 }
 
 // 审核详情：同一文件的线上内容与快照内容（新建资产 liveContent 为 null）
+export type ReviewFileStatus = 'added' | 'modified' | 'deleted' | 'renamed' | 'unchanged'
+
 export interface ReviewFileDiff {
   path: string
+  // 仅重命名文件：路径变更前的旧路径
+  oldPath?: string
   liveContent: string | null
   snapshotContent: string
   // 快照内容不是合法 UTF-8 时置 true（正常链路不会出现：二进制不进快照）
   binary?: boolean
+  status: ReviewFileStatus
+  adds: number
+  dels: number
 }
 
 // 审核详情：逐文件 diff + 线上被排除在 diff 之外的二进制文件

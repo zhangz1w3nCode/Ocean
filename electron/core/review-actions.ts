@@ -25,7 +25,12 @@ import {
 } from './review-git'
 import { type QueueFile, newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { setFrontmatterFields } from './review-frontmatter'
-import { type DiffFileResult, diffReviewFiles } from './review-diff'
+import {
+  type DiffFileResult,
+  type ReviewFileStatus,
+  diffReviewDetailFiles,
+  diffReviewFiles,
+} from './review-diff'
 import { generateKnowledgeIndex } from './knowledge-index'
 import { assetNameIndex, scanAssets } from './asset-scan'
 import {
@@ -83,6 +88,11 @@ export interface ReviewDetailFile {
   snapshotContent: string
   // 快照内容不是合法 UTF-8 时置 true（正常链路不会出现：二进制不进快照）
   binary?: boolean
+  status: ReviewFileStatus
+  adds: number
+  dels: number
+  // 仅 renamed：重命名前的路径
+  oldPath?: string
 }
 
 interface AtomicWriteOps {
@@ -472,6 +482,11 @@ export function getEntryDetail(
   kind: AssetKind,
   name: string,
   ts: string,
+  opts?: {
+    // 桌面审核详情需要把「快照外但线上存在」的删除/二进制文件也作为文件节点返回；
+    // CLI show 默认不打开，保持既有输出与调用口径不变。
+    includeNonSnapshotFiles?: boolean
+  },
 ): {
   success: boolean
   error?: string
@@ -491,7 +506,7 @@ export function getEntryDetail(
   if (!entry) return { success: false, error: '待审条目不存在', stale: false }
 
   const snapshotRelPaths = new Set(entry.files.map((f) => f.relPath))
-  const files = entry.files.map((file) => {
+  const files: Array<Omit<ReviewDetailFile, 'status' | 'adds' | 'dels' | 'oldPath'>> = entry.files.map((file) => {
     const headBuf = readHeadAssetBytes(root, kind, norm, file.relPath)
     const liveContent = headBuf === null ? null : decodeSnapshotTextBuffer(file.relPath, headBuf)
     return {
@@ -512,10 +527,51 @@ export function getEntryDetail(
   // 删除清单是按当前线上（HEAD）算的；这条快照能不能通过是另一件事（基线闸）
   const stale = checkBaseRef(root, entry).stale
 
+  const auxiliaryBinaryPaths = new Set<string>()
+  const deletedAuxiliaryPaths = new Set<string>()
+  if (opts?.includeNonSnapshotFiles) {
+    // 删除文件必须有 HEAD 旧内容，才能渲染完整 deletion diff。这里只读已经由 prune 分类器
+    // 认定为可删的文本文件；读取失败时 classify 不会把它放进 deletable，不会伪造删除。
+    for (const relPath of outside.deletable) {
+      const headBuf = readHeadAssetBytes(root, kind, norm, relPath)
+      const liveContent = headBuf === null ? null : decodeSnapshotTextBuffer(relPath, headBuf)
+      if (liveContent === null) continue
+      deletedAuxiliaryPaths.add(relPath)
+      files.push({ path: relPath, liveContent, snapshotContent: '', binary: false })
+    }
+    // 二进制不进快照、也不会被通过操作改写或删除。仍然给它一个文件节点，让树里显示 B，
+    // 正文显示不可文本预览占位；binaryFiles 旧字段继续保留供旧客户端兼容。
+    for (const relPath of outside.binary) {
+      auxiliaryBinaryPaths.add(relPath)
+      files.push({ path: relPath, liveContent: null, snapshotContent: '', binary: true })
+    }
+  }
+
+  const detailed = diffReviewDetailFiles(
+    files.map((file) => ({
+      relPath: file.path,
+      before: file.liveContent,
+      after: deletedAuxiliaryPaths.has(file.path) ? null : file.snapshotContent,
+      binary: file.binary,
+    })),
+  )
+  const detailsByPath = new Map(detailed.files.map((file) => [file.relPath, file]))
+  const filesWithDiff: ReviewDetailFile[] = files.flatMap((file) => {
+    const diff = detailsByPath.get(file.path)
+    if (!diff) return []
+    return [{
+      ...file,
+      status: auxiliaryBinaryPaths.has(file.path) ? 'unchanged' : diff.status,
+      adds: diff.adds,
+      dels: diff.dels,
+      ...(diff.oldPath ? { oldPath: diff.oldPath } : {}),
+    }]
+  })
+
   return {
     success: true,
     stale,
-    files,
+    files: filesWithDiff,
     binaryFiles: outside.binary,
     ...(outside.deletable.length > 0 ? { deletedFiles: outside.deletable } : {}),
     ...(outside.preserved.length > 0 ? { skippedPruneFiles: outside.preserved } : {}),
