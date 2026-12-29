@@ -2,7 +2,7 @@
 // ocean CLI — Ocean 命令行工具（workflow CLI 改造为 ocean 命名空间）
 // Usage: ocean [--root <path>] <namespace> [subcommand] [positional...] [--flags...]
 
-import { resolveRoot, resolveAssetDir, instanceWorkflow, readOutput, logTraceCommand, listWorkflows, listInstances, next, complete, fail, choose, status } from '../core/executor'
+import { resolveRoot, instanceWorkflow, readOutput, logTraceCommand, listWorkflows, listInstances, next, complete, fail, choose, status } from '../core/executor'
 import { create } from '../core/instance'
 import { list, view, search, timeline, diff, update, contextSet, contextGet } from '../core/artifact_query'
 import { genId } from '../core/state'
@@ -21,6 +21,7 @@ import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
 import { handleEval } from '../source/cli/eval'
+import { handleSetting, settingHelp } from '../source/cli/setting'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
@@ -283,7 +284,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   task        任务库 CRUD
   reference   资产引用图查询与自检
   eval        评估数据：trace 采集 / 打锚 / 抽取 / 候选 / 批次（trace | candidate | batches）
-  config      配置管理
+  setting     项目级设置：LLM 模型查看 / 资产来源（llm | source）
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
     return
@@ -638,7 +639,7 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
   delete <name>                删除智能体
 
 说明：同一份 md 文件同时承载 pi / claude / codex 三侧配置，展示哪些字段取决于当前资产来源
-      （ocean config asset-root）。pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块；
+      （ocean setting source）。pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块；
       扁平存量文件在 pi/codex 侧展示专有字段，claude 侧不展示——写入与读取保持对称。
       codex 侧支持 --description、--model 与正文；--color/--tools/--system-prompt-mode 等仅适用于 pi/claude。
 
@@ -962,13 +963,8 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   - 未开启托管 / ref 非法 / 资产在两个版本里都不存在 → 退出码非 0；
     --json 下错误也是合法 JSON（{ success: false, error }）`)
       break
-    case 'config':
-      out(`ocean config — 配置管理
-
-用法: ocean config <subcommand>
-
-子命令:
-  asset-root                   查询当前资产来源（pi、claude 或 codex）`)
+    case 'setting':
+      out(settingHelp())
       break
     case 'reference':
       out(referenceHelp())
@@ -985,7 +981,7 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   ocean eval trace anchor <trace_id> [--force] [--json]
   ocean eval trace anchor --all [--since YYYY-MM-DD] [--force] [--json]
   ocean eval trace anchors [trace_id] [--json]
-  ocean eval trace extract <trace_id> [--anchor <id>] [--limit N] [--dry-run] [--json]
+  ocean eval trace extract <trace_id> [--anchor <id>] [--limit N] [--model <provider>/<model>|--model <model>] [--dry-run] [--json]
 
 子命令:
   ingest                       把单个 Codex/Pi 会话 JSONL 归一后写入 .ocean/traces/<trace_id>/
@@ -1001,6 +997,9 @@ flag:
   --dir <path>                 scan 的根目录（必填）
   --since YYYY-MM-DD           scan 按文件 mtime 过滤；anchor --all 按 trace 的 last_ts 过滤
   --limit N                    show 只显示最近 N 条事件；extract 限制本次处理的锚点数
+  --model <provider>/<model>    extract 指定本次模型；也接受裸 <model>（在当前 provider 唯一命中时）
+                                优先级：--model > 评测定义 model（PR9 预留）> setting/extract.json > llm-config defaultModel
+                                未知模型或裸名歧义 → exit 2（提示 ocean setting llm 查看可用模型）
   --force                      anchor 已有 anchors.jsonl 也重算覆盖
   --all                        anchor 处理所有 trace
   --anchor <id>                extract 只处理指定锚点
@@ -1097,7 +1096,7 @@ trace — 会话采集、打锚与事实抽取:
   ocean eval trace anchor <trace_id> [--force] [--json]
   ocean eval trace anchor --all [--since YYYY-MM-DD] [--force] [--json]
   ocean eval trace anchors [trace_id] [--json]
-  ocean eval trace extract <trace_id> [--anchor <id>] [--limit N] [--dry-run] [--json]
+  ocean eval trace extract <trace_id> [--anchor <id>] [--limit N] [--model <provider>/<model>|--model <model>] [--dry-run] [--json]
 
 candidate — 候选查看与物化:
   ocean eval candidate list [--trace <id>] [--include-discarded] [--include-ephemeral] [--json]
@@ -1122,7 +1121,7 @@ compare — 批次成本与产出对比（只读）:
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | eval | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | eval | setting
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -1226,9 +1225,13 @@ async function main(): Promise<void> {
         await handleEval(root, args)
         break
 
-      // === config ===
-      case 'config':
-        handleConfig(root, args)
+      // === setting ===
+      case 'setting':
+        if (!args.subcommand) {
+          printHelp('setting')
+          break
+        }
+        handleSetting(root, args)
         break
 
       default:
@@ -2176,25 +2179,6 @@ function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
         return
       }
       throw new UsageError(`未知的 skill 子命令: ${cmd}\n运行 'ocean skill --help' 查看详细用法。`)
-  }
-}
-
-// ---------------------------------------------------------------------------
-// config
-// ---------------------------------------------------------------------------
-
-function handleConfig(root: string, args: ReturnType<typeof parseArgs>): void {
-  const cmd = args.subcommand
-  switch (cmd) {
-    case 'asset-root':
-      args.flags.json ? printJson({ action: 'queried', 'asset-root': resolveAssetDir(root) }) : printAction('queried', { 'asset-root': resolveAssetDir(root) })
-      break
-    default:
-      if (!cmd) {
-        printHelp('config')
-        return
-      }
-      throw new UsageError(`未知的 config 子命令: ${cmd}\n运行 'ocean config --help' 查看详细用法。`)
   }
 }
 

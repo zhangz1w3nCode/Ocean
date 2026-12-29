@@ -9,6 +9,7 @@ import { buildAnchors, type AnchorKind, type TraceAnchor } from '../../core/run-
 import { readAnchorVocabulary } from '../../core/run-anchor-config'
 import { listCandidates, readCandidate, type Candidate } from '../../core/run-candidate'
 import { extractTrace, type ExtractTraceResult } from '../../core/run-extract'
+import { ModelSelectError } from '../../core/llm-model-select'
 import { promoteCandidate, type PromoteResult } from '../../core/run-promote'
 import { readExtractConfig } from '../../core/run-extract-config'
 import {
@@ -449,6 +450,7 @@ function printExtractSummary(result: ExtractTraceResult): void {
     ['dry_run', String(result.dry_run)],
     ['providerId', result.providerId || '(未配置)'],
     ['model', result.model || '(未配置)'],
+    ['model.source', result.modelSource],
     ['promptVersion', result.promptVersion],
     ['temperature', String(result.temperature)],
     ['window', `${result.window.before} before / ${result.window.after} after`],
@@ -510,9 +512,17 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
   const anchorId = strFlag('anchor', args)
   const limit = parseLimit(args)
   const dryRun = switchFlag('dry-run', args)
+  const model = strFlag('model', args)
   const startedAt = new Date().toISOString()
   const startedMs = Date.now()
-  const result = await extractTrace(root, traceId, { anchorId, limit, dryRun })
+  let result: ExtractTraceResult
+  try {
+    result = await extractTrace(root, traceId, { anchorId, limit, dryRun, model })
+  } catch (error) {
+    // 模型选择失败属于用法错误（未知模型 / 歧义裸名 / 无 provider），CLI 统一走 exit 2。
+    if (error instanceof ModelSelectError) throw new UsageError(error.message)
+    throw error
+  }
   const finishedAt = new Date().toISOString()
   const durationMs = Date.now() - startedMs
 
@@ -533,6 +543,10 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
   } else if (!result.enabled) {
     rawOut('（抽取已在 .ocean/setting/extract.json 中禁用：enabled=false）')
   } else {
+    // 命中高优先级（--model / setting）时明确告知本次用什么、配置默认是什么，避免误判。
+    if (result.modelSource !== 'default' && result.providerName !== '') {
+      rawOut(`本次使用 ${result.providerName}/${result.model}（配置默认 ${result.providerDefaultModel}）`)
+    }
     printExtractSummary(result)
     if (result.dry_run) printPayloadSummaries(result)
     else {
@@ -728,6 +742,7 @@ function handleBatch(root: string, args: CliArgs): void {
     ['configHash', batch.configHash],
     ['model.providerId', batch.model.providerId],
     ['model.model', batch.model.model],
+    ['model.source', batch.model.source ?? '(未记录)'],
     ['model.promptVersion', batch.model.promptVersion],
     ['anchors.considered', String(batch.anchors.considered)],
     ['anchors.attempted', String(batch.anchors.attempted)],
