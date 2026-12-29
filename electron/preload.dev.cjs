@@ -183,10 +183,11 @@ const electronAPI = {
   // 引用索引初始化（core 只入审核队列；结果 { success, data: { total, counts, results }, error? }）
   referenceInit: () => ipcRenderer.invoke('reference-init'),
 
-  // 资产索引（设置 → 索引）：开关持久化在 general.json 的 assetIndex.enabled
+  // 资产索引（设置 → 索引）：开关与同步状态持久化在 .ocean/setting/index.json
   indexGetStatus: () => ipcRenderer.invoke('index-get-status'),
   indexSetEnabled: (enabled) => ipcRenderer.invoke('index-set-enabled', enabled),
   indexRebuild: () => ipcRenderer.invoke('index-rebuild'),
+  indexSetAutoSync: (enabled, intervalMinutes) => ipcRenderer.invoke('index-set-auto-sync', enabled, intervalMinutes),
   // 六类列表/搜索的索引取数；source='unavailable' 时渲染层回落旧 loader
   assetsListByKind: (kind, options) => ipcRenderer.invoke('assets-list-by-kind', kind, options),
   assetsSearch: (kind, query, options) => ipcRenderer.invoke('assets-search', kind, query, options),

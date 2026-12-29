@@ -21,6 +21,8 @@ import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
+import { handleIndex } from '../source/cli/index'
+import { handleAssetSearch } from '../source/cli/assetSearch'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
@@ -280,6 +282,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   review      资产审核队列与本地托管（list | show [--diff] | diff | approve | reject | sync）
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
+  index       索引配置与同步（status | enable | disable | sync | auto）
   reference   资产引用图查询与自检
   config      配置管理
 
@@ -291,6 +294,14 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
     case 'workflow':
       if (subcommand) {
         switch (subcommand) {
+          case 'search':
+            out(`ocean workflow search — 在现有资产索引中搜索工作流
+
+用法: ocean workflow search <keyword> [--top N] [--context N] [--json] [--no-sync]
+
+搜索范围与桌面工作流列表一致：名称、摘要/描述，不检索节点正文。
+索引关闭或不可用时回落直读工作树，并在 stderr 提示。`)
+            break
           case 'instance':
             out(`ocean workflow instance — 创建工作流实例 / 列出实例
 
@@ -493,6 +504,7 @@ flag:
 
 执行子命令:
   list                          列出可用工作流（有草稿的名字后加 *；--json 为 { name, draft, id }，id 取自 WORKFLOW.md）
+  search <keyword>              在工作流资产索引中搜索（--top/--context/--json/--no-sync）
   instance <name>              创建工作流实例，返回 instance-id
   instance list                 列出实例（--workflow 按工作流名过滤，--keyword 支持逗号分隔多关键词 AND 搜索）
   next                          拉取下一个节点内容
@@ -548,6 +560,7 @@ flag:
 
 子命令:
   list                          列出所有节点
+  search <keyword>              在工作流节点资产索引中搜索
   read <name>                  读取节点内容
   create <name>                创建节点
   update <name>                更新节点
@@ -595,6 +608,8 @@ update: 三项均可选（缺省保留原值），至少一项有效:
 search flag:
   --top N                       返回条数（默认 5）
   --context N                   命中上下文行数（默认 2）
+  --json                        JSON 格式输出
+  --no-sync                     跳过自动同步检查
 
 domain 说明:
   domain = 知识所在文件夹（相对 .ocean/knowledges）；create/update 知识时
@@ -609,6 +624,7 @@ domain 说明:
 
 子命令:
   list                          列出所有资源
+  search <keyword>              在资源资产索引中搜索
   read <name>                  读取资源内容
   create <name>                创建资源
   update <name>                更新资源
@@ -630,6 +646,7 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
 
 子命令:
   list                          列出所有智能体
+  search <keyword>              在智能体资产索引中搜索
   read <name>                  读取智能体（按当前资产来源展示：公共的 name/description/正文 + 该侧专有字段）
   create <name>                创建智能体
   update <name>                更新智能体
@@ -661,6 +678,7 @@ update 必须提供正文（三选一，缺省报错）；只修改元信息请�
 
 子命令:
   list                          列出所有技能
+  search <keyword>              在技能资产索引中搜索
   read <name>                  读取技能内容
   create <name>                创建技能
   update <name>                更新技能
@@ -958,13 +976,28 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
 子命令:
   asset-root                   查询当前资产来源（pi、claude 或 codex）`)
       break
+    case 'index':
+      out(`ocean index — 索引配置与同步
+
+用法: ocean index <status|enable|disable|sync|auto> [--flags...]
+
+子命令:
+  status [--json] [--no-sync]   查看配置、分支、commit、同步时间、数据源和 dirty 状态
+  enable                        开启索引并立即执行一次 fetch + 重建
+  disable                       关闭索引；不删除现有索引缓存
+  sync                          手动重新同步（fetch + 重建）
+  auto on|off [--interval N]    开关自动同步；N 为 1–10080 分钟，默认 15
+
+配置: <project>/.ocean/setting/index.json
+search/status 前若自动同步到期会先同步；失败不阻断查询，stderr 提示并标记 stale。`)
+      break
     case 'reference':
       out(referenceHelp())
       break
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | index | reference | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -1064,6 +1097,9 @@ async function main(): Promise<void> {
       case 'config':
         handleConfig(root, args)
         break
+      case 'index':
+        handleIndex(root, args)
+        break
 
       default:
         throw new UsageError(`未知的命令: ${args.namespace}\n运行 'ocean --help' 查看可用命令。`)
@@ -1085,6 +1121,10 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
   const cmd = args.subcommand
 
   switch (cmd) {
+    case 'search':
+      handleAssetSearch(root, 'workflows', 'workflow', args)
+      break
+
     // --- execution commands (ported from workflow.ts) ---
     case 'list': {
       // 草稿也是一条真实存在的工作流（create 后尚未 save）：线上列表 + 草稿的并集
@@ -1524,6 +1564,9 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
 function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
   const cmd = args.subcommand
   switch (cmd) {
+    case 'search':
+      handleAssetSearch(root, 'nodes', 'node', args)
+      break
     case 'list':
       if (args.flags.json) printJson(nodeCrud.list(root))
       else printList(nodeCrud.list(root), '节点')
@@ -1740,35 +1783,7 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
       break
     }
     case 'search': {
-      const keyword = args.positional[0]
-      if (!keyword) throw new UsageError('用法: ocean knowledge search <keyword> [--top N] [--context N]')
-      const top = getLimit(args.flags, 'top', 5)
-      const context = getLimit(args.flags, 'context', 2)
-      const results = knowledgeCrud.search(root, keyword, { top, context })
-      if (args.flags.json) {
-        printJson(results)
-      } else if (results.length === 0) {
-        rawOut('未找到匹配的知识')
-      } else {
-        const lines: string[] = []
-        for (const r of results) {
-          const meta = Object.entries(r.metadata)
-            .filter(([k]) => k !== 'name' && k !== 'summary')
-            .map(([k, v]) => `${k}: ${v}`)
-            .join('  |  ')
-          lines.push(`# ${r.name}  (${r.path})`)
-          if (meta) lines.push(meta)
-          if (r.summary) lines.push(`summary: ${r.summary}`)
-          for (const m of r.matches) {
-            for (const b of m.before) lines.push(`    ${b}`)
-            lines.push(`  > (L${m.line}) ${m.text}`)
-            for (const a of m.after) lines.push(`    ${a}`)
-            lines.push('')
-          }
-          lines.push('')
-        }
-        rawOut(wrapBlock(lines.join('\n')).join('\n'))
-      }
+      handleAssetSearch(root, 'knowledges', 'knowledge', args)
       break
     }
     default:
@@ -1787,6 +1802,9 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
 function handleResource(root: string, args: ReturnType<typeof parseArgs>): void {
   const cmd = args.subcommand
   switch (cmd) {
+    case 'search':
+      handleAssetSearch(root, 'resources', 'resource', args)
+      break
     case 'list':
       if (args.flags.json) printJson(resourceCrud.list(root))
       else printList(resourceCrud.list(root), '资源')
@@ -1856,6 +1874,9 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     }
   }
   switch (cmd) {
+    case 'search':
+      handleAssetSearch(root, 'agents', 'agent', args)
+      break
     case 'list':
       if (args.flags.json) printJson(agentCrud.list(root))
       else printList(agentCrud.list(root), '智能体')
@@ -1970,6 +1991,9 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
 function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
   const cmd = args.subcommand
   switch (cmd) {
+    case 'search':
+      handleAssetSearch(root, 'skills', 'skill', args)
+      break
     case 'list':
       if (args.flags.json) printJson(skillCrud.list(root))
       else printList(skillCrud.list(root), '技能')

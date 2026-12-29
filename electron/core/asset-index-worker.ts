@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import type { AssetIndexBuildProgress } from './asset-index'
-import { buildAssetIndexFromSource } from './asset-index-source'
+import { syncAssetIndex } from './asset-index-sync'
 
 /**
  * 索引构建 worker 入口：只在 worker_threads 里跑，避免阻塞主进程 IPC。
@@ -9,6 +9,7 @@ import { buildAssetIndexFromSource } from './asset-index-source'
 interface WorkerInput {
   root: string
   dbPath: string
+  userDataDir: string
   progressInterval?: number
 }
 
@@ -20,10 +21,9 @@ if (!port) {
 }
 
 try {
-  const result = buildAssetIndexFromSource({
+  const result = syncAssetIndex({
     root: input.root,
-    dbPath: input.dbPath,
-    progressInterval: input.progressInterval,
+    userDataDir: input.userDataDir,
     onProgress: (progress: AssetIndexBuildProgress) => {
       port.postMessage({ type: 'progress', progress })
     },

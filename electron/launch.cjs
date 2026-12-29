@@ -3335,12 +3335,12 @@ ipcMain.handle('reference-init', () => runReferenceInit(getProjectRoot()))
 const getAssetIndexManager = () => {
   if (assetIndexManager) return assetIndexManager
   const { createAssetIndexManager, createWorkerBuildRunner } = require('./dist/source/desktop/assetIndex.js')
+  const indexConfig = require('./dist/core/asset-index-config.js')
   assetIndexManager = createAssetIndexManager({
     getProjectRoot: () => (currentProjectPath || getProjectRoot()),
     getUserDataDir: () => app.getPath('userData'),
-    readSetting: (root) => generalSettings.readGeneralSettings(root),
-    // read-merge-write：只覆盖 assetIndex.enabled，其它字段由 updateGeneralSettings 深合并保留
-    writeSetting: (root, enabled) => generalSettings.updateGeneralSettings(root, { assetIndex: { enabled } }),
+    readConfig: (root) => indexConfig.readAssetIndexConfig(root),
+    updateConfig: (root, patch) => indexConfig.updateAssetIndexConfig(root, patch),
     // 构建在 worker_threads 里跑，主进程只收进度消息
     runBuild: createWorkerBuildRunner(path.join(__dirname, 'dist', 'core', 'asset-index-worker.js')),
   })
@@ -3351,6 +3351,7 @@ const assetIndexErrorCode = (error) => {
   const message = String(error && error.message ? error.message : error)
   if (message === 'no-project') return 'no-project'
   if (message === 'disabled') return 'disabled'
+  if (message.includes('index.json')) return 'invalid-config'
   if (message.includes("Cannot find module")) return 'unavailable'
   return 'build-failed'
 }
@@ -3379,6 +3380,11 @@ ipcMain.handle('index-rebuild', () => {
   return withAssetIndex((manager) => manager.rebuild())
 })
 
+ipcMain.handle('index-set-auto-sync', (_event, enabled, intervalMinutes) => {
+  if (!currentProjectPath) return { success: false, error: 'no-project', status: null }
+  return withAssetIndex((manager) => manager.setAutoSync(enabled === true, Number(intervalMinutes)))
+})
+
 // ===== 六类列表/搜索的索引取数 IPC =====
 // 成功且索引可用：source='index'；关闭/构建中/schema 不符：source='unavailable'，
 // 渲染层收到 unavailable 时回落到既有 loader（页面视觉不变）。
@@ -3405,8 +3411,8 @@ const withIndexQuery = (kind, run) => {
   }
   let enabled = false
   try {
-    const setting = generalSettings.readGeneralSettings(currentProjectPath)
-    enabled = !!(setting && setting.assetIndex && setting.assetIndex.enabled === true)
+    const indexConfig = require('./dist/core/asset-index-config.js')
+    enabled = indexConfig.readAssetIndexConfig(currentProjectPath).enabled
   } catch {
     enabled = false
   }

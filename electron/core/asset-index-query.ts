@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
-import { createRequire } from 'node:module'
 import type { AssetKind } from './review-paths'
 import { composeAgentViewLocal, normalizeAgentSide, type AgentSide } from './asset-index-parse'
+import { loadSqlite, type Database } from './sqlite-adapter'
 
 /**
  * 索引查询层：列表与搜索都从 index.sqlite 取数，并还原成与旧 loader 同形的对象。
@@ -11,27 +11,6 @@ import { composeAgentViewLocal, normalizeAgentSide, type AgentSide } from './ass
  * - 对象形状由 asset-index-list 对拍测试锁死（六类各一条 deep-equal）；
  * - id 与旧 loader 一样是「每次加载新生成」的随机值（workflow 除外，取文件里的 id）。
  */
-
-interface SqliteStatement {
-  get(...params: any[]): any
-  all(...params: any[]): any[]
-}
-interface Database {
-  prepare(sql: string): SqliteStatement
-  close(): void
-}
-interface SqliteModule {
-  DatabaseSync: new (path: string, options?: { readOnly?: boolean }) => Database
-}
-
-let sqliteModule: SqliteModule | null = null
-const loadSqlite = (): SqliteModule => {
-  if (!sqliteModule) {
-    const requireFromCwd = createRequire(`${process.cwd()}/package.json`)
-    sqliteModule = requireFromCwd('node:sqlite') as SqliteModule
-  }
-  return sqliteModule
-}
 
 export interface AssetIndexRow {
   id: number
@@ -51,6 +30,8 @@ export interface AssetIndexRow {
 export interface AssetIndexQueryOptions {
   /** agent 侧（.ocean/asset-root.json）；默认 claude，与主进程 load-asset-root 一致 */
   agentSide?: AgentSide | string
+  /** CLI `knowledge search` 的既有语义只检索正文；桌面列表过滤仍走默认的 name/summary/body。 */
+  bodyOnly?: boolean
 }
 
 const randomId = (prefix: string): string =>
@@ -275,7 +256,7 @@ export function searchAssets(
     let rows: AssetIndexRow[]
     if (charCount >= 3) {
       const phrase = `"${text.replace(/"/g, '""')}"`
-      const match = `${SEARCH_COLUMNS[kind]} : ${phrase}`
+      const match = `${options.bodyOnly ? '{body}' : SEARCH_COLUMNS[kind]} : ${phrase}`
       try {
         rows = db
           .prepare(
@@ -294,11 +275,16 @@ export function searchAssets(
     const needLike = charCount < 3 || (rows.length === 0 && charCount >= 3)
     if (needLike) {
       const pattern = `%${escapeLike(text)}%`
+      const bodyOnly = options.bodyOnly === true
       const includeBody = kind !== 'workflows'
-      const likeSql = includeBody
-        ? "SELECT * FROM assets WHERE kind = ? AND (name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY path"
-        : "SELECT * FROM assets WHERE kind = ? AND (name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\') ORDER BY path"
-      const params = includeBody ? [kind, pattern, pattern, pattern] : [kind, pattern, pattern]
+      const likeSql = bodyOnly
+        ? "SELECT * FROM assets WHERE kind = ? AND body LIKE ? ESCAPE '\\' ORDER BY path"
+        : includeBody
+          ? "SELECT * FROM assets WHERE kind = ? AND (name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY path"
+          : "SELECT * FROM assets WHERE kind = ? AND (name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\') ORDER BY path"
+      const params = bodyOnly
+        ? [kind, pattern]
+        : includeBody ? [kind, pattern, pattern, pattern] : [kind, pattern, pattern]
       rows = db.prepare(likeSql).all(...params) as AssetIndexRow[]
     }
 
@@ -442,7 +428,7 @@ export function searchAssetsPage(
   try {
     if (charCount >= 3) {
       const phrase = `"${text.replace(/"/g, '""')}"`
-      const match = `${SEARCH_COLUMNS[kind]} : ${phrase}`
+      const match = `${options.bodyOnly ? '{body}' : SEARCH_COLUMNS[kind]} : ${phrase}`
       try {
         const countRow = db
           .prepare(
@@ -470,11 +456,16 @@ export function searchAssetsPage(
     }
 
     const pattern = `%${escapeLike(text)}%`
+    const bodyOnly = options.bodyOnly === true
     const includeBody = kind !== 'workflows'
-    const predicate = includeBody
-      ? "(name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
-      : "(name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\')"
-    const params = includeBody ? [kind, pattern, pattern, pattern] : [kind, pattern, pattern]
+    const predicate = bodyOnly
+      ? "body LIKE ? ESCAPE '\\'"
+      : includeBody
+        ? "(name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+        : "(name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\')"
+    const params = bodyOnly
+      ? [kind, pattern]
+      : includeBody ? [kind, pattern, pattern, pattern] : [kind, pattern, pattern]
     const countRow = db
       .prepare(`SELECT COUNT(*) AS count FROM assets WHERE kind = ? AND ${predicate}`)
       .get(...params) as { count?: number } | undefined
