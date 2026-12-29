@@ -52,7 +52,7 @@ const OUTPUT_FORMAT_DIRECTIVE = `
 
 // 思考型模型对长产物的审核可达 30s+（实测 qwen3.8-flash 长清单 7-19s、复杂报告 37-44s），
 // 默认 90s；可在工作流设置中按需调整（params.timeoutMs）
-const LLM_REVIEW_DEFAULT_TIMEOUT_MS = 90000
+export const LLM_REVIEW_DEFAULT_TIMEOUT_MS = 90000
 
 export function loadLlmReviewConfig(root: string): LlmReviewConfig | null {
   const configPath = path.join(root, '.ocean', 'cli-workflow-llm-judge-artifacts.json')
@@ -81,7 +81,9 @@ export function loadLlmReviewConfig(root: string): LlmReviewConfig | null {
 // Provider 解析：读 .ocean/llm-config.json（与设置页 LLM 配置共享同一份文件）
 // ---------------------------------------------------------------------------
 
-interface ResolvedProvider {
+export interface ResolvedProvider {
+  /** .ocean/llm-config.json 中的 provider id（未声明时为空串） */
+  id: string
   /** openai/custom 走 OpenAI 兼容 chat/completions；anthropic 走原生 Messages API */
   kind: 'openai-compatible' | 'anthropic'
   baseUrl: string
@@ -114,7 +116,13 @@ export function resolveLlmProvider(
       ? model
       : (typeof provider.defaultModel === 'string' && provider.defaultModel !== '' ? provider.defaultModel : '')
     if (resolvedModel === '') return null
-    return { kind, baseUrl: provider.baseUrl, apiKey: provider.apiKey, model: resolvedModel }
+    return {
+      id: typeof provider.id === 'string' ? provider.id : '',
+      kind,
+      baseUrl: provider.baseUrl,
+      apiKey: provider.apiKey,
+      model: resolvedModel,
+    }
   } catch {
     return null
   }
@@ -227,17 +235,47 @@ function parseReviewResult(text: string): LlmReviewResult {
   throw new LlmReviewUnavailableError('LLM 响应无法解析为判定结果（期望 {"pass": true|false, "reason": "..."}）')
 }
 
-/** 用 LLM 校验产物是否按照节点任务要求完成。失败抛 LlmReviewUnavailableError。 */
-export async function checkArtifactWithLLM(
-  root: string,
-  config: LlmReviewConfig,
+export interface LlmChatUsage {
+  inputTokens?: number
+  outputTokens?: number
+  totalTokens?: number
+}
+
+export interface LlmChatRequest {
+  prompt: string
+  temperature: number
+  maxTokens: number
+  timeoutMs?: number
+  /** 是否在超时文案里附带工作流审核设置提示（默认 true）；run 抽取传 false。 */
+  includeTimeoutHint?: boolean
+  /** 是否在空响应文案里附带「提高最大输出 token」提示（默认 true）；run 抽取传 false。 */
+  includeEmptyHint?: boolean
+}
+
+export interface LlmChatResponse {
+  content: string
+  usage: LlmChatUsage | null
+}
+
+function numberField(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+/**
+ * 统一 LLM 请求：把 resolveLlmProvider 的结果发到 OpenAI 兼容 chat/completions
+ * 或 Anthropic Messages API，并统一处理超时、HTTP 状态、空响应与用量归一。
+ *
+ * 失败一律抛 LlmReviewUnavailableError：这是本仓库既有的 LLM 传输错误类型，
+ * 调用方（工作流产物审核、run 事实抽取）各自决定降级或落盘 discard。
+ */
+export async function requestChatCompletion(
   provider: ResolvedProvider,
-  nodeTask: string,
-  artifact: string,
-): Promise<LlmReviewResult> {
-  const prompt = buildPrompt(root, config, nodeTask, artifact)
+  request: LlmChatRequest,
+): Promise<LlmChatResponse> {
+  const timeoutMs = typeof request.timeoutMs === 'number' && request.timeoutMs > 0
+    ? request.timeoutMs
+    : LLM_REVIEW_DEFAULT_TIMEOUT_MS
   const controller = new AbortController()
-  const timeoutMs = config.params.timeoutMs > 0 ? config.params.timeoutMs : LLM_REVIEW_DEFAULT_TIMEOUT_MS
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
   try {
@@ -254,9 +292,9 @@ export async function checkArtifactWithLLM(
       }
       body = {
         model: provider.model,
-        max_tokens: config.params.maxTokens,
-        temperature: config.params.temperature,
-        messages: [{ role: 'user', content: prompt }],
+        max_tokens: request.maxTokens,
+        temperature: request.temperature,
+        messages: [{ role: 'user', content: request.prompt }],
       }
     } else {
       url = `${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`
@@ -266,9 +304,9 @@ export async function checkArtifactWithLLM(
       }
       body = {
         model: provider.model,
-        temperature: config.params.temperature,
-        max_tokens: config.params.maxTokens,
-        messages: [{ role: 'user', content: prompt }],
+        temperature: request.temperature,
+        max_tokens: request.maxTokens,
+        messages: [{ role: 'user', content: request.prompt }],
       }
     }
 
@@ -291,21 +329,72 @@ export async function checkArtifactWithLLM(
         : (choice?.message?.content)
     if (typeof content !== 'string' || content.trim() === '') {
       // 空 content 常见于推理模型思考耗尽 maxTokens 预算（finish_reason=length）：
-      // 抛 UnavailableError 由 complete 转为写入失败，诊断信息随异常链展示
+      // 抛 UnavailableError 由调用方转为写入失败，诊断信息随异常链展示
       const finish = provider.kind === 'anthropic' ? '' : ` (finish_reason: ${choice?.finish_reason ?? 'unknown'})`
-      const hint = choice?.finish_reason === 'length'
-        ? '。思考耗尽了最大输出 token 预算，请提高工作流设置中的「最大输出 token」'
-        : ''
+      const hint = request.includeEmptyHint === false
+        ? ''
+        : (choice?.finish_reason === 'length'
+          ? '。思考耗尽了最大输出 token 预算，请提高工作流设置中的「最大输出 token」'
+          : '')
       throw new LlmReviewUnavailableError(`LLM 响应内容为空${finish}${hint}`)
     }
-    return parseReviewResult(content)
+
+    const rawUsage = data?.usage
+    let usage: LlmChatUsage | null = null
+    if (rawUsage && typeof rawUsage === 'object') {
+      if (provider.kind === 'anthropic') {
+        const inputTokens = numberField(rawUsage.input_tokens)
+        const outputTokens = numberField(rawUsage.output_tokens)
+        usage = {
+          ...(inputTokens === undefined ? {} : { inputTokens }),
+          ...(outputTokens === undefined ? {} : { outputTokens }),
+          ...(inputTokens === undefined && outputTokens === undefined
+            ? {}
+            : { totalTokens: (inputTokens ?? 0) + (outputTokens ?? 0) }),
+        }
+        if (usage.totalTokens === undefined && Object.keys(usage).length === 0) usage = null
+      } else {
+        const inputTokens = numberField(rawUsage.prompt_tokens)
+        const outputTokens = numberField(rawUsage.completion_tokens)
+        const totalTokens = numberField(rawUsage.total_tokens)
+          ?? (inputTokens === undefined && outputTokens === undefined ? undefined : (inputTokens ?? 0) + (outputTokens ?? 0))
+        usage = {
+          ...(inputTokens === undefined ? {} : { inputTokens }),
+          ...(outputTokens === undefined ? {} : { outputTokens }),
+          ...(totalTokens === undefined ? {} : { totalTokens }),
+        }
+        if (Object.keys(usage).length === 0) usage = null
+      }
+    }
+    return { content, usage }
   } catch (e: any) {
     if (e instanceof LlmReviewUnavailableError) throw e
     if (e?.name === 'AbortError' || e?.name === 'TimeoutError') {
+      if (request.includeTimeoutHint === false) {
+        throw new LlmReviewUnavailableError(`请求超时（${timeoutMs}ms）`)
+      }
       throw new LlmReviewUnavailableError(`请求超时（${timeoutMs}ms，可在工作流设置「审核超时」中调整）`)
     }
     throw new LlmReviewUnavailableError(e?.message ?? String(e))
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** 用 LLM 校验产物是否按照节点任务要求完成。失败抛 LlmReviewUnavailableError。 */
+export async function checkArtifactWithLLM(
+  root: string,
+  config: LlmReviewConfig,
+  provider: ResolvedProvider,
+  nodeTask: string,
+  artifact: string,
+): Promise<LlmReviewResult> {
+  const prompt = buildPrompt(root, config, nodeTask, artifact)
+  const result = await requestChatCompletion(provider, {
+    prompt,
+    temperature: config.params.temperature,
+    maxTokens: config.params.maxTokens,
+    timeoutMs: config.params.timeoutMs,
+  })
+  return parseReviewResult(result.content)
 }

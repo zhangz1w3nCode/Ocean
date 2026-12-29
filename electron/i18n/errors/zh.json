@@ -12,6 +12,7 @@
     "err.052bd283af": "topic 不能为空",
     "err.06f0aec588": "资源不存在: {{p1}}",
     "err.070c32038e": "单文件资产只接受 {{p1}}",
+    "err.09b180b6c0": "请求超时（{{p1}}ms）",
     "err.0baa31249a": "工作流校验未通过: {{p1}}",
     "err.0c911ddd7f": "非法的分支名: {{p1}}",
     "err.0c96754cdd": "LLM API 返回 {{p1}}",
@@ -186,6 +187,7 @@
     "err.b01e06b210": "结束节点没有连接到其他节点",
     "err.b0fe4ec7d8": "智能体不存在: {{p1}}",
     "err.b2704d3207": "run {{p1}} 的 seq 不连续：第 {{p2}} 条是 {{p3}}",
+    "err.b2f922e549": "非法的 candidate_id: {{p1}}",
     "err.b3982ae72c": "工作流缺少 start 节点",
     "err.b54194c87f": "上下文文件夹需与初始上下文一同使用",
     "err.b6898bdec9": "没有可写入的工作流文件",
@@ -359,6 +361,13 @@
       "source": "electron/core/asset-write.ts",
       "categories": [
         "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.09b180b6c0": {
+      "source": "electron/core/llm_review.ts",
+      "categories": [
+        "throw"
       ],
       "occurrences": 1
     },
@@ -1576,6 +1585,13 @@
     },
     "err.b2704d3207": {
       "source": "electron/core/run-store.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.b2f922e549": {
+      "source": "electron/core/run-candidate.ts",
       "categories": [
         "throw"
       ],

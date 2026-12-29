@@ -282,7 +282,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   reference   资产引用图查询与自检
-  run         会话 run record 采集、打锚与查看（ingest | scan | list | show | anchor | anchors）
+  run         会话 run record 采集、打锚、事实抽取与查看（ingest | scan | list | show | anchor | anchors | extract | candidates | candidate）
   config      配置管理
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
@@ -964,7 +964,7 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
       out(referenceHelp())
       break
     case 'run':
-      out(`ocean run — 会话 run record 采集、打锚与查看
+      out(`ocean run — 会话 run record 采集、打锚、事实抽取与查看
 
 用法:
   ocean run ingest <file|-> [--harness codex|pi|auto] [--json]
@@ -974,6 +974,9 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   ocean run anchor <run_id> [--json] [--force]
   ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
   ocean run anchors [run_id] [--json]
+  ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
+  ocean run candidates [--run <run_id>] [--json]
+  ocean run candidate <candidate_id> [--json]
 
 子命令:
   ingest                       把单个 Codex/Pi 会话 JSONL 归一后写入 .ocean/runs/<run_id>/
@@ -982,21 +985,29 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   show                         查看单个 run 的元信息与事件（--limit 取最近 N 条）
   anchor                       对一个 run 打锚并覆盖写 anchors.jsonl；已有结果默认跳过
   anchors                      读取已计算的锚点；不带 run_id 时汇总全部 run（--json 为数组）
+  extract                      对锚点窗口调用 LLM 抽事实并写 .ocean/candidates/<id>.json
+  candidates                   列出候选（可 --run 过滤；--json 为数组）
+  candidate                    查看单个候选（含 model / evidence / discardReason）
 
 flag:
   --harness codex|pi|auto      会话格式；缺省 auto（首行 session_meta → codex，session → pi）
   --dir <path>                 scan 的根目录（必填）
   --since YYYY-MM-DD           scan 按文件 mtime 过滤；anchor --all 按 run 的 last_ts 过滤
-  --limit N                    show 只显示最近 N 条事件
+  --limit N                    show 只显示最近 N 条事件；extract 限制本次处理的锚点数
   --force                      anchor 已有 anchors.jsonl 也重算覆盖
   --all                        anchor 处理所有 run
+  --anchor <anchor_id>         extract 只处理指定锚点
+  --dry-run                    extract 只打印 payload 摘要，不调用模型、不写候选
+  --run <run_id>               candidates 按 run 过滤
   --json                       JSON 格式输出
   --root <path>                覆盖项目根目录
 
 幂等:
   同一 run_id + seq 已存在则跳过；重复 ingest 不新增事件行。
   anchor 的 anchor_id 只由 run_id + kind + startSeq + endSeq 决定，重算结果稳定；
-  默认跳过已有 anchors.jsonl，--force 才覆盖。`)
+  默认跳过已有 anchors.jsonl，--force 才覆盖。
+  extract 每轮最多处理 .ocean/setting/extract.json 的 maxCandidatesPerRun 个锚点；
+  evidence_quote 不在锚点窗口事件 content 内时整条候选记为 discarded，不发送到后续审核。`)
       break
     default:
       out(`未知命名空间: ${namespace}

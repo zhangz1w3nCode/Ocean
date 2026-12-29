@@ -185,3 +185,84 @@ describe.skipIf(!CLI_EXISTS)('ocean run anchor（子进程）', () => {
     expect(JSON.parse(canary.stdout)).toEqual([])
   })
 })
+
+describe.skipIf(!CLI_EXISTS)('ocean run extract / candidates（子进程）', () => {
+  it('--dry-run 只输出 payload 摘要，不调用模型、不写候选', () => {
+    const project = root()
+    expect(run(project, ['run', 'ingest', path.join(fixtures, 'run-codex.jsonl'), '--json']).code).toBe(0)
+    expect(run(project, ['run', 'anchor', 'codex-fixture-run', '--json']).code).toBe(0)
+
+    const settingDir = path.join(project, '.ocean', 'setting')
+    fs.mkdirSync(settingDir, { recursive: true })
+    fs.writeFileSync(path.join(settingDir, 'extract.json'), JSON.stringify({
+      enabled: true,
+      providerId: 'cli-test',
+      model: 'cli-test-model',
+      temperature: 0,
+      maxTokens: 256,
+      windowBefore: 3,
+      windowAfter: 3,
+      maxCandidatesPerRun: 5,
+    }))
+
+    const dry = run(project, ['run', 'extract', 'codex-fixture-run', '--dry-run', '--json'])
+    expect(dry.code).toBe(0)
+    const result = JSON.parse(dry.stdout)
+    expect(result.calls).toBe(0)
+    expect(result.payloads).toHaveLength(1)
+    expect(result.candidates).toEqual([])
+    expect(result.providerId).toBe('cli-test')
+    expect(result.model).toBe('cli-test-model')
+    expect(fs.existsSync(path.join(project, '.ocean', 'candidates'))).toBe(false)
+  })
+
+  it('candidates / candidate 可读；--run 过滤；非法 candidate_id 报错', () => {
+    const project = root()
+    const candidatesDir = path.join(project, '.ocean', 'candidates')
+    fs.mkdirSync(candidatesDir, { recursive: true })
+    const id = 'cand-0123456789abcdef'
+    fs.writeFileSync(path.join(candidatesDir, `${id}.json`), JSON.stringify({
+      candidate_id: id,
+      run_id: 'run-x',
+      anchor_id: 'anchor-x',
+      type: 'knowledge',
+      claim: 'claim',
+      scope: 'scope',
+      evidence: { seq: 1, quote: 'q' },
+      model: { providerId: 'p', model: 'm', promptVersion: 'abc123', temperature: 0 },
+      status: 'proposed',
+    }, null, 2))
+
+    const all = run(project, ['run', 'candidates', '--json'])
+    expect(all.code).toBe(0)
+    expect(JSON.parse(all.stdout)).toHaveLength(1)
+
+    const filtered = run(project, ['run', 'candidates', '--run', 'run-x', '--json'])
+    expect(filtered.code).toBe(0)
+    expect(JSON.parse(filtered.stdout).map((c: any) => c.candidate_id)).toEqual([id])
+
+    const none = run(project, ['run', 'candidates', '--run', 'run-y', '--json'])
+    expect(none.code).toBe(0)
+    expect(JSON.parse(none.stdout)).toEqual([])
+
+    const one = run(project, ['run', 'candidate', id, '--json'])
+    expect(one.code).toBe(0)
+    expect(JSON.parse(one.stdout)).toMatchObject({ candidate_id: id, type: 'knowledge' })
+
+    const bad = run(project, ['run', 'candidate', '../escape', '--json'])
+    expect(bad.code).toBe(1)
+    expect(bad.stderr).toContain('非法的 candidate_id')
+  })
+
+  it('没有锚点时 extract 报错且不写候选', () => {
+    const project = root()
+    expect(run(project, ['run', 'ingest', path.join(fixtures, 'run-codex.jsonl'), '--json']).code).toBe(0)
+    const settingDir = path.join(project, '.ocean', 'setting')
+    fs.mkdirSync(settingDir, { recursive: true })
+    fs.writeFileSync(path.join(settingDir, 'extract.json'), JSON.stringify({ enabled: true, providerId: 'p', model: 'm' }))
+    const result = run(project, ['run', 'extract', 'codex-fixture-run', '--json'])
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('还没有锚点')
+    expect(fs.existsSync(path.join(project, '.ocean', 'candidates'))).toBe(false)
+  })
+})

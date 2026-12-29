@@ -1,0 +1,124 @@
+// Run candidate 落盘与查询（自我进化链路第 3 步：anchor → candidate）。
+//
+// 目录：<project>/.ocean/candidates/<candidate_id>.json
+// 设计约束：
+// - 一条候选一个 JSON 文件，tmp + rename 原子替换，不写数据库、不碰其它 .ocean 资产。
+// - candidate_id 由 run_id + anchor_id + promptVersion 的哈希决定：同一输入重跑稳定覆写，
+//   prompt 版本变化则生成新文件，保留旧版本便于对比。
+// - 读取全部容错：坏文件跳过；单个候选损坏不会让 candidates 列表失败。
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { sha256 } from './run-record'
+import { atomicWrite } from './run-store'
+
+export const CANDIDATE_TYPES = [
+  'rule',
+  'knowledge',
+  'skill',
+  'resource',
+  'node',
+  'memory',
+  'undetermined',
+] as const
+export type CandidateType = (typeof CANDIDATE_TYPES)[number]
+
+export const CANDIDATE_STATUSES = ['proposed', 'discarded'] as const
+export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number]
+
+/** 模型只填这些事实字段；类型由 run-extract 的固定规则计算。 */
+export interface CandidateFlags {
+  imperative: boolean
+  has_reproduction: boolean
+  has_steps: boolean
+  has_tool_list: boolean
+  has_io_contract: boolean
+  is_task_state: boolean
+  is_role_definition: boolean
+}
+
+export interface RunCandidate {
+  candidate_id: string
+  run_id: string
+  anchor_id: string
+  type: CandidateType
+  claim: string
+  scope: string
+  evidence: {
+    /** 命中 evidence_quote 的事件 seq；discarded 且无法命中时为 null */
+    seq: number | null
+    quote: string
+  }
+  model: {
+    providerId: string
+    model: string
+    /** prompt 模板 + 输出格式约束的哈希前 12 位 */
+    promptVersion: string
+    temperature: number
+  }
+  status: CandidateStatus
+  discardReason?: string
+  /** 模型输出的原始事实标记，保留下来便于日后按新规则重算类型。 */
+  flags?: CandidateFlags
+  confidence?: number
+  /** 必填字段不满足时，类型降级为 undetermined，这里保留原判定。 */
+  typeDowngradedFrom?: CandidateType
+  typeDowngradeReason?: string
+}
+
+const CANDIDATE_ID_RE = /^cand-[a-f0-9]{16}$/
+
+export function candidatesDir(root: string): string {
+  return path.join(root, '.ocean', 'candidates')
+}
+
+export function candidateId(runId: string, anchorId: string, promptVersion: string): string {
+  return `cand-${sha256(JSON.stringify([runId, anchorId, promptVersion])).slice(0, 16)}`
+}
+
+export function candidatePath(root: string, id: string): string {
+  if (!CANDIDATE_ID_RE.test(id)) throw new Error(`非法的 candidate_id: ${id}`)
+  return path.join(candidatesDir(root), `${id}.json`)
+}
+
+/** 原子写入一条候选（覆盖同 candidate_id 的旧文件）。 */
+export function writeCandidate(root: string, candidate: RunCandidate): string {
+  const file = candidatePath(root, candidate.candidate_id)
+  atomicWrite(file, JSON.stringify(candidate, null, 2) + '\n')
+  return file
+}
+
+export function readCandidate(root: string, id: string): RunCandidate | null {
+  const file = candidatePath(root, id)
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    if (typeof parsed.candidate_id !== 'string' || typeof parsed.run_id !== 'string') return null
+    return parsed as RunCandidate
+  } catch {
+    return null
+  }
+}
+
+/** 列出全部候选；坏文件跳过，按 candidate_id 排序（稳定输出）。 */
+export function listCandidates(root: string, filter?: { runId?: string }): RunCandidate[] {
+  const dir = candidatesDir(root)
+  if (!fs.existsSync(dir)) return []
+  const out: RunCandidate[] = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || entry.isSymbolicLink()) continue
+    if (!entry.name.endsWith('.json')) continue
+    const id = entry.name.slice(0, -'.json'.length)
+    if (!CANDIDATE_ID_RE.test(id)) continue
+    let parsed: any
+    try {
+      parsed = JSON.parse(fs.readFileSync(path.join(dir, entry.name), 'utf-8'))
+    } catch {
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+    if (typeof parsed.candidate_id !== 'string' || typeof parsed.run_id !== 'string') continue
+    if (filter?.runId !== undefined && parsed.run_id !== filter.runId) continue
+    out.push(parsed as RunCandidate)
+  }
+  return out.sort((a, b) => a.candidate_id.localeCompare(b.candidate_id))
+}

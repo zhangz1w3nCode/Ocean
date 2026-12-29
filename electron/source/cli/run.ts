@@ -7,6 +7,8 @@ import * as path from 'node:path'
 import { adaptLines, detectHarness, type RunHarness } from '../../core/run-record'
 import { buildAnchors, type AnchorKind, type RunAnchor } from '../../core/run-anchor'
 import { readAnchorVocabulary } from '../../core/run-anchor-config'
+import { listCandidates, readCandidate, type RunCandidate } from '../../core/run-candidate'
+import { extractRun, type ExtractRunResult } from '../../core/run-extract'
 import {
   hasRunAnchors,
   ingestRun,
@@ -411,6 +413,141 @@ function handleAnchors(root: string, args: CliArgs): void {
   printAnchorTable(anchors)
 }
 
+// ---------------------------------------------------------------------------
+// extract / candidates / candidate：anchor → candidate 事实抽取
+// ---------------------------------------------------------------------------
+
+function printExtractSummary(result: ExtractRunResult): void {
+  const proposed = result.candidates.filter((candidate) => candidate.status === 'proposed').length
+  const discarded = result.candidates.filter((candidate) => candidate.status === 'discarded').length
+  printDataTable(['Field', 'Value'], [
+    ['run_id', result.run_id],
+    ['enabled', String(result.enabled)],
+    ['dry_run', String(result.dry_run)],
+    ['providerId', result.providerId || '(未配置)'],
+    ['model', result.model || '(未配置)'],
+    ['promptVersion', result.promptVersion],
+    ['temperature', String(result.temperature)],
+    ['window', `${result.window.before} before / ${result.window.after} after`],
+    ['anchors', `${result.selectedAnchors} / ${result.totalAnchors} selected`],
+    ['calls', String(result.calls)],
+    ['proposed', String(proposed)],
+    ['discarded', String(discarded)],
+    ['errors', String(result.errors.length)],
+    ['tokens', result.usage.callsWithUsage === 0
+      ? '(接口未返回用量)'
+      : `in=${result.usage.inputTokens} out=${result.usage.outputTokens} total=${result.usage.totalTokens}`],
+  ])
+}
+
+function printPayloadSummaries(result: ExtractRunResult): void {
+  rawOut('')
+  printDataTable(
+    ['ANCHOR_ID', 'KIND', 'RANGE', 'WINDOW', 'EVENTS', 'PROMPT_CHARS', 'MODEL', 'MAX_TOKENS'],
+    result.payloads.map((payload) => [
+      payload.anchor_id,
+      payload.kind,
+      `${payload.startSeq}..${payload.endSeq}`,
+      `${payload.windowStart}..${payload.windowEnd}`,
+      payload.eventSeqs.join(','),
+      String(payload.promptChars),
+      result.model || '(未配置)',
+      String(payload.maxTokens),
+    ]),
+  )
+}
+
+function printCandidateTable(candidates: RunCandidate[]): void {
+  if (candidates.length === 0) {
+    rawOut('（没有候选）')
+    return
+  }
+  printDataTable(
+    ['CANDIDATE_ID', 'RUN_ID', 'ANCHOR_ID', 'TYPE', 'STATUS', 'EVIDENCE_SEQ', 'CLAIM', 'REASON'],
+    candidates.map((candidate) => [
+      candidate.candidate_id,
+      candidate.run_id,
+      candidate.anchor_id,
+      candidate.type,
+      candidate.status,
+      candidate.evidence?.seq == null ? '' : String(candidate.evidence.seq),
+      preview(candidate.claim || ''),
+      preview(candidate.discardReason ?? ''),
+    ]),
+  )
+}
+
+async function handleExtract(root: string, args: CliArgs): Promise<void> {
+  const runId = args.positional[0]
+  if (!runId) {
+    throw new UsageError('缺少参数 run_id：ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]')
+  }
+  const anchorId = strFlag('anchor', args)
+  const limit = parseLimit(args)
+  const dryRun = switchFlag('dry-run', args)
+  const result = await extractRun(root, runId, { anchorId, limit, dryRun })
+
+  if (args.flags.json) {
+    printJson(result)
+  } else if (!result.enabled) {
+    rawOut('（抽取已在 .ocean/setting/extract.json 中禁用：enabled=false）')
+  } else {
+    printExtractSummary(result)
+    if (result.dry_run) printPayloadSummaries(result)
+    else {
+      rawOut('')
+      printCandidateTable(result.candidates)
+      for (const error of result.errors) {
+        process.stderr.write(`[extract] ${error.anchor_id}: ${error.message}\n`)
+      }
+    }
+  }
+  if (result.errors.length > 0) {
+    process.stderr.write(`[extract] ${result.errors.length} 个锚点抽取失败（已按 discarded 落盘），成功部分已保留\n`)
+    process.exitCode = 1
+  }
+}
+
+function handleCandidates(root: string, args: CliArgs): void {
+  const runId = strFlag('run', args)
+  const candidates = listCandidates(root, runId === undefined ? undefined : { runId })
+  if (args.flags.json) {
+    printJson(candidates)
+    return
+  }
+  printCandidateTable(candidates)
+}
+
+function handleCandidate(root: string, args: CliArgs): void {
+  const id = args.positional[0]
+  if (!id) throw new UsageError('缺少参数 candidate_id：ocean run candidate <candidate_id> [--json]')
+  const candidate = readCandidate(root, id)
+  if (!candidate) throw new Error(`候选不存在或无法解析: ${id}`)
+  if (args.flags.json) {
+    printJson(candidate)
+    return
+  }
+  printDataTable(['Field', 'Value'], [
+    ['candidate_id', candidate.candidate_id],
+    ['run_id', candidate.run_id],
+    ['anchor_id', candidate.anchor_id],
+    ['type', candidate.type],
+    ['status', candidate.status],
+    ['claim', candidate.claim],
+    ['scope', candidate.scope],
+    ['evidence.seq', candidate.evidence?.seq == null ? '' : String(candidate.evidence.seq)],
+    ['evidence.quote', candidate.evidence?.quote ?? ''],
+    ['model.providerId', candidate.model?.providerId ?? ''],
+    ['model.model', candidate.model?.model ?? ''],
+    ['model.promptVersion', candidate.model?.promptVersion ?? ''],
+    ['model.temperature', candidate.model?.temperature == null ? '' : String(candidate.model.temperature)],
+    ['confidence', candidate.confidence == null ? '' : String(candidate.confidence)],
+    ['discardReason', candidate.discardReason ?? ''],
+    ['typeDowngradedFrom', candidate.typeDowngradedFrom ?? ''],
+    ['typeDowngradeReason', candidate.typeDowngradeReason ?? ''],
+  ])
+}
+
 export async function handleRun(root: string, args: CliArgs): Promise<void> {
   switch (args.subcommand) {
     case 'ingest':
@@ -430,6 +567,15 @@ export async function handleRun(root: string, args: CliArgs): Promise<void> {
       break
     case 'anchors':
       handleAnchors(root, args)
+      break
+    case 'extract':
+      await handleExtract(root, args)
+      break
+    case 'candidates':
+      handleCandidates(root, args)
+      break
+    case 'candidate':
+      handleCandidate(root, args)
       break
     default:
       throw new UsageError(`未知的 run 子命令: ${args.subcommand}\n运行 'ocean run --help' 查看详细用法。`)
