@@ -3411,8 +3411,9 @@ const withIndexQuery = (kind, run) => {
   }
   let enabled = false
   try {
-    const indexConfig = require('./dist/core/asset-index-config.js')
-    enabled = indexConfig.readAssetIndexConfig(currentProjectPath).enabled
+    // 查询热路径只读配置事实源，不触发 legacy 迁移、锁或任何 git 命令。
+    const configPath = path.join(currentProjectPath, '.ocean', 'setting', 'index.json')
+    enabled = JSON.parse(fs.readFileSync(configPath, 'utf-8')).enabled === true
   } catch {
     enabled = false
   }
@@ -3420,19 +3421,29 @@ const withIndexQuery = (kind, run) => {
     return { success: true, source: 'unavailable', reason: 'disabled', items: [], nextCursor: null, total: 0 }
   }
   try {
-    // getStatus 在「开启但索引缺失 / schema 版本不符」时会触发整库重建；
-    // 构建中直接回落 loader，不阻塞页面。
-    const status = getAssetIndexManager().getStatus()
-    if (!status || status.state !== 'ready') {
-      return { success: true, source: 'unavailable', reason: status ? status.state : 'unavailable', items: [], nextCursor: null, total: 0 }
+    const indexCore = require('./dist/core/asset-index.js')
+    const dbPath = indexCore.resolveAssetIndexDbPath(app.getPath('userData'), currentProjectPath)
+    const meta = indexCore.readAssetIndexQueryMeta(dbPath)
+    if (!meta) {
+      // 缺库时先让页面回落 loader，再调度后台构建；本次 IPC 不等待 worker。
+      getAssetIndexManager().startBackgroundRebuild()
+      return { success: true, source: 'unavailable', reason: 'idle', items: [], nextCursor: null, total: 0 }
+    }
+    if (!Number.isFinite(meta.schemaVersion) || meta.schemaVersion !== indexCore.ASSET_INDEX_SCHEMA_VERSION) {
+      getAssetIndexManager().startBackgroundRebuild()
+      return {
+        success: true,
+        source: 'unavailable',
+        reason: 'schema-mismatch',
+        indexMeta: meta,
+        items: [],
+        nextCursor: null,
+        total: 0,
+      }
     }
     const { listAssetsPage, searchAssetsPage } = require('./dist/core/asset-index-query.js')
-    const dbPath = require('./dist/core/asset-index.js').resolveAssetIndexDbPath(
-      app.getPath('userData'),
-      currentProjectPath,
-    )
     const page = run({ listAssetsPage, searchAssetsPage, dbPath, agentSide: readAgentSide(currentProjectPath) })
-    return { success: true, source: 'index', ...page }
+    return { success: true, source: 'index', indexMeta: meta, ...page }
   } catch (error) {
     console.error('索引取数失败:', error)
     return { success: false, source: 'unavailable', reason: 'error', items: [], nextCursor: null, total: 0, error: String(error) }

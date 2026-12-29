@@ -223,6 +223,18 @@ describe('assetIndexManager 状态机', () => {
     expect(h.pending).toHaveLength(1)
   })
 
+  it('查询路径调度后台重建时不读取工作树状态', () => {
+    const h = makeHarness()
+    h.config.enabled = true
+    h.deps.readWorktreeState = () => {
+      throw new Error('query path must not read worktree')
+    }
+    const manager = createAssetIndexManager(h.deps)
+
+    expect(() => manager.startBackgroundRebuild()).not.toThrow()
+    expect(h.pending).toHaveLength(1)
+  })
+
   it('dispose 之后迟到的构建结果被丢弃（不会把新项目的状态改成 ready）', async () => {
     const h = makeHarness()
     h.config.enabled = true

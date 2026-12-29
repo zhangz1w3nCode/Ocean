@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { unzipSync } from 'fflate'
 import {
+  ASSET_INDEX_SCHEMA_VERSION,
   buildAssetIndex,
   readAssetIndexFileState,
   updateAssetIndexSourceMetadata,
@@ -302,7 +303,7 @@ export function buildAssetIndexFromSource(
 
   if (
     current &&
-    current.schemaVersion === 3 &&
+    current.schemaVersion === ASSET_INDEX_SCHEMA_VERSION &&
     current.sourceMode === 'remote-ref' &&
     source.mode !== 'remote-ref' &&
     source.fetchError
@@ -321,7 +322,7 @@ export function buildAssetIndexFromSource(
 
   if (
     current &&
-    current.schemaVersion === 3 &&
+    current.schemaVersion === ASSET_INDEX_SCHEMA_VERSION &&
     current.sourceMode &&
     current.sourceMode !== 'worktree' &&
     source.mode !== 'worktree' &&
