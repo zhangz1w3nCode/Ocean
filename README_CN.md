@@ -205,7 +205,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `task` | 任务增删改查、上下文、trace、检索 |
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
 | `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
-| `run` | 会话 run record 采集与归一（`ingest` / `scan` / `list` / `show`） |
+| `run` | 会话 run record 采集、打锚与查看（`ingest` / `scan` / `list` / `show` / `anchor` / `anchors`） |
 | `config` | 资产来源配置 |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
@@ -255,6 +255,91 @@ ocean run show <run_id> --limit 20 --json
 - 写入以 `run_id + seq` 幂等：同一会话重复 ingest 不新增事件行。文件用 tmp + rename 原子替换；同一 run 的并发 ingest 在进程内串行。
 - 损坏的 JSONL 行会跳过并计入 `damaged`，不会让整次采集失败。
 - `sk-...`、`ghp_` / `gho_` / `ghs_`、`Bearer` token、`api_key=` 的值统一落为 `[REDACTED]`。
+
+### Run anchor（`ocean run anchor`）
+
+`ocean run anchor` 对一次 run 的归一事件套用四条可解释规则，写入 `.ocean/runs/<run_id>/anchors.jsonl`（每行一个 JSON 锚点）。纯规则实现：不调用模型、不写数据库，也不改 `events.jsonl` 或其它 `.ocean` 资产。同一输入重算得到同一组锚点与同一组 `anchor_id`（由 `run_id`、`kind`、`startSeq`、`endSeq` 稳定哈希得到）。
+
+```bash
+ocean run anchor <run_id> [--json] [--force]
+ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
+ocean run anchors [run_id] [--json]
+```
+
+- `anchor` 原子覆盖写 `anchors.jsonl`；已有 `anchors.jsonl` 的 run 默认跳过，`--force` 才重算覆盖。
+- `anchor --all` 处理全部 run；`--since` 按 run 的 `last_ts`（缺失时用 `updated_at`）过滤，不是文件 mtime。
+- `anchors` 只读；不带 `run_id` 时汇总全部已计算 run，`--json` 始终输出数组（没有锚点时为 `[]`）。
+- 锚点字段：`anchor_id`、`run_id`、`kind`、`startSeq`、`endSeq`、`evidenceSeqs`、`ruleId`、`confidence`（`rule` 或 `heuristic`）、`detail`；工具失败恢复时另有 `recovered: true`。
+
+| kind | 规则 |
+|---|---|
+| `tool_failure` | `tool_result` 且 `status=failed`；其后 3 个事件内同 tool 成功则 `recovered=true` |
+| `user_correction` | `role=user` 且命中纠正词；区间向前回溯最多 5 个事件 |
+| `verification` | `kind=test_result`，或 `tool_result` 内容命中测试通过特征 |
+| `decision` | assistant 消息同时命中决策词与多选项线索；`confidence=heuristic` |
+
+词表放在 `.ocean/setting/anchors.json`（可选）。文件缺失或损坏时回落内置默认；配置了哪个列表就整体替换该默认列表，空数组表示关闭该线索。`verificationPassPatterns` 按不区分大小写的正则匹配。
+
+```json
+{
+  "userCorrectionKeywords": [
+    "不对",
+    "错了",
+    "不是这样",
+    "不是这个意思",
+    "纠正一下",
+    "我说的是",
+    "我是说",
+    "重新做",
+    "别这样",
+    "wrong",
+    "that's not",
+    "incorrect",
+    "i meant",
+    "i said"
+  ],
+  "decisionKeywords": [
+    "决定",
+    "选择",
+    "选定",
+    "采用",
+    "就用",
+    "就按",
+    "决定用",
+    "结论是",
+    "我选",
+    "decision",
+    "decided",
+    "choose",
+    "chose",
+    "go with",
+    "let's use",
+    "we'll use",
+    "plan is"
+  ],
+  "decisionOptionCues": [
+    "还是",
+    "或者",
+    "选项",
+    "二选一",
+    "三选一",
+    "权衡",
+    "取舍",
+    "vs",
+    "versus",
+    "either",
+    "alternatively",
+    "trade-off"
+  ],
+  "verificationPassPatterns": [
+    "\\b\\d+\\s+(?:tests?\\s+)?passed\\b",
+    "\\b(?:all\\s+)?tests?\\s+passed\\b",
+    "\\b0\\s+failed\\b",
+    "(?:^|\\n)\\s*PASS\\b",
+    "✓"
+  ]
+}
+```
 
 ## 网页端（个人本机使用）
 
@@ -394,6 +479,8 @@ your-project/
 │   │               └── artifacts/
 │   │                   └── {node}/{invoke}/v{N}/detail.md   # 版本化产物
 │   ├── tasks/                   # 任务库
+│   ├── runs/                    # Run record（每次 run 的 meta.json + events.jsonl + anchors.jsonl）
+│   ├── setting/                 # 项目设置（general.json、可选的 anchors.json）
 │   └── asset-root.json          # 来源选择：claude | pi | codex
 ```
 

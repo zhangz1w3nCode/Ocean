@@ -113,3 +113,75 @@ describe.skipIf(!CLI_EXISTS)('ocean run（子进程）', () => {
     expect(fs.existsSync(path.join(project, '.ocean', 'runs'))).toBe(false)
   })
 })
+
+describe.skipIf(!CLI_EXISTS)('ocean run anchor（子进程）', () => {
+  it('anchor → anchors：默认幂等、--force 重算 id 稳定、anchors.jsonl 每行合法 JSON', () => {
+    const project = root()
+    const ingested = run(project, ['run', 'ingest', path.join(fixtures, 'run-codex.jsonl'), '--json'])
+    expect(ingested.code).toBe(0)
+
+    const eventsFile = path.join(project, '.ocean', 'runs', 'codex-fixture-run', 'events.jsonl')
+    const eventsBefore = fs.readFileSync(eventsFile, 'utf-8')
+
+    const first = run(project, ['run', 'anchor', 'codex-fixture-run', '--json'])
+    expect(first.code).toBe(0)
+    const firstJson = JSON.parse(first.stdout)
+    expect(firstJson).toMatchObject({ run_id: 'codex-fixture-run', written: true, total: 1, damaged_events: 0 })
+    expect(firstJson.counts.tool_failure).toBe(1)
+    expect(firstJson.anchors).toHaveLength(1)
+    const ids = firstJson.anchors.map((anchor: any) => anchor.anchor_id)
+
+    const second = run(project, ['run', 'anchor', 'codex-fixture-run', '--json'])
+    expect(second.code).toBe(0)
+    const secondJson = JSON.parse(second.stdout)
+    expect(secondJson.written).toBe(false)
+    expect(secondJson.anchors.map((anchor: any) => anchor.anchor_id)).toEqual(ids)
+
+    const forced = run(project, ['run', 'anchor', 'codex-fixture-run', '--force', '--json'])
+    expect(forced.code).toBe(0)
+    const forcedJson = JSON.parse(forced.stdout)
+    expect(forcedJson.written).toBe(true)
+    expect(forcedJson.anchors.map((anchor: any) => anchor.anchor_id)).toEqual(ids)
+
+    const listed = run(project, ['run', 'anchors', '--json'])
+    expect(listed.code).toBe(0)
+    expect(Array.isArray(JSON.parse(listed.stdout))).toBe(true)
+    expect(JSON.parse(listed.stdout).map((anchor: any) => anchor.anchor_id)).toEqual(ids)
+
+    const one = run(project, ['run', 'anchors', 'codex-fixture-run', '--json'])
+    expect(one.code).toBe(0)
+    expect(JSON.parse(one.stdout)).toHaveLength(1)
+
+    const lines = fs.readFileSync(path.join(project, '.ocean', 'runs', 'codex-fixture-run', 'anchors.jsonl'), 'utf-8')
+      .trim().split(/\n/)
+    for (const line of lines) expect(() => JSON.parse(line)).not.toThrow()
+    expect(fs.readFileSync(eventsFile, 'utf-8')).toBe(eventsBefore)
+  })
+
+  it('无锚点时 anchors --json 返回空数组；--all --since 过滤后也是空数组', () => {
+    const project = root()
+    const session = path.join(project, 'quiet.jsonl')
+    fs.writeFileSync(session, [
+      JSON.stringify({ timestamp: '2026-12-29T00:00:00.000Z', type: 'session_meta', payload: { id: 'quiet-run', cwd: '/tmp', cli_version: 'test' } }),
+      JSON.stringify({ timestamp: '2026-12-29T00:00:01.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '你好' }] } }),
+      JSON.stringify({ timestamp: '2026-12-29T00:00:02.000Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '你好，有什么可以帮你？' }] } }),
+      '',
+    ].join('\n'))
+    expect(run(project, ['run', 'ingest', session, '--json']).code).toBe(0)
+    expect(run(project, ['run', 'anchor', 'quiet-run', '--json']).code).toBe(0)
+
+    const anchors = run(project, ['run', 'anchors', '--json'])
+    expect(anchors.code).toBe(0)
+    expect(JSON.parse(anchors.stdout)).toEqual([])
+
+    const filtered = run(project, ['run', 'anchor', '--all', '--since', '2099-01-01', '--json'])
+    expect(filtered.code).toBe(0)
+    expect(JSON.parse(filtered.stdout)).toEqual([])
+
+    const emptyProject = root()
+    const canary = run(emptyProject, ['run', 'anchors', '--json'])
+    expect(canary.code).toBe(0)
+    expect(Array.isArray(JSON.parse(canary.stdout))).toBe(true)
+    expect(JSON.parse(canary.stdout)).toEqual([])
+  })
+})

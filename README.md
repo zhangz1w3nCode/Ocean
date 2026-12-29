@@ -205,7 +205,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
 | `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
-| `run` | Session run record collection and normalization (`ingest` / `scan` / `list` / `show`) |
+| `run` | Session run record collection, anchoring and inspection (`ingest` / `scan` / `list` / `show` / `anchor` / `anchors`) |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -255,6 +255,91 @@ ocean run show <run_id> --limit 20 --json
 - Writes are idempotent on `run_id + seq`: re-ingesting the same session adds no event rows. Files are replaced atomically (tmp + rename), and concurrent ingests of the same run are serialized within the process.
 - Damaged JSONL lines are skipped, counted as `damaged`, and never abort the run.
 - `sk-...`, `ghp_` / `gho_` / `ghs_`, `Bearer` tokens, and `api_key=` values are stored as `[REDACTED]`.
+
+### Run anchors (`ocean run anchor`)
+
+`ocean run anchor` applies four explainable rules to one run's normalized events and writes `.ocean/runs/<run_id>/anchors.jsonl` (one JSON anchor per line). It is pure rules: no model calls, no database, and no changes to `events.jsonl` or any other `.ocean` asset. Recomputing the same input produces the same anchors and the same `anchor_id` (a stable hash of `run_id`, `kind`, `startSeq`, `endSeq`).
+
+```bash
+ocean run anchor <run_id> [--json] [--force]
+ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
+ocean run anchors [run_id] [--json]
+```
+
+- `anchor` atomically rewrites `anchors.jsonl`. A run that already has `anchors.jsonl` is skipped unless `--force` is passed.
+- `anchor --all` processes every run; `--since` filters by the run's `last_ts` (falling back to `updated_at`), not by file mtime.
+- `anchors` is read-only. Without a `run_id` it merges all computed runs, and `--json` always prints an array (empty when nothing is anchored).
+- Anchor fields: `anchor_id`, `run_id`, `kind`, `startSeq`, `endSeq`, `evidenceSeqs`, `ruleId`, `confidence` (`rule` or `heuristic`), `detail`; recovered tool failures also carry `recovered: true`.
+
+| kind | rule |
+|---|---|
+| `tool_failure` | `tool_result` with `status=failed`; `recovered=true` when the same tool succeeds within the next 3 events |
+| `user_correction` | `role=user` matching a correction keyword; the range extends back at most 5 events |
+| `verification` | `kind=test_result`, or `tool_result` content matching a pass pattern |
+| `decision` | assistant message matching both a decision keyword and a multi-option cue; `confidence=heuristic` |
+
+The vocabulary lives in `.ocean/setting/anchors.json` (optional). A missing or broken file falls back to the built-in defaults below; any provided list replaces that default list, and an empty list disables that cue. `verificationPassPatterns` are case-insensitive regular expressions.
+
+```json
+{
+  "userCorrectionKeywords": [
+    "不对",
+    "错了",
+    "不是这样",
+    "不是这个意思",
+    "纠正一下",
+    "我说的是",
+    "我是说",
+    "重新做",
+    "别这样",
+    "wrong",
+    "that's not",
+    "incorrect",
+    "i meant",
+    "i said"
+  ],
+  "decisionKeywords": [
+    "决定",
+    "选择",
+    "选定",
+    "采用",
+    "就用",
+    "就按",
+    "决定用",
+    "结论是",
+    "我选",
+    "decision",
+    "decided",
+    "choose",
+    "chose",
+    "go with",
+    "let's use",
+    "we'll use",
+    "plan is"
+  ],
+  "decisionOptionCues": [
+    "还是",
+    "或者",
+    "选项",
+    "二选一",
+    "三选一",
+    "权衡",
+    "取舍",
+    "vs",
+    "versus",
+    "either",
+    "alternatively",
+    "trade-off"
+  ],
+  "verificationPassPatterns": [
+    "\\b\\d+\\s+(?:tests?\\s+)?passed\\b",
+    "\\b(?:all\\s+)?tests?\\s+passed\\b",
+    "\\b0\\s+failed\\b",
+    "(?:^|\\n)\\s*PASS\\b",
+    "✓"
+  ]
+}
+```
 
 ## Web Mode (Personal, Local)
 
@@ -396,6 +481,8 @@ your-project/
 │   │               └── artifacts/
 │   │                   └── {node}/{invoke}/v{N}/detail.md   # Versioned artifacts
 │   ├── tasks/                   # Task library
+│   ├── runs/                    # Run records (meta.json + events.jsonl + anchors.jsonl per run)
+│   ├── setting/                 # Project settings (general.json, optional anchors.json)
 │   └── asset-root.json          # Source selection: claude | pi | codex
 ```
 

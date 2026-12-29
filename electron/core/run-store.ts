@@ -11,6 +11,7 @@ import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { RunEvent, RunHarness } from './run-record'
+import type { RunAnchor } from './run-anchor'
 
 export interface RunMeta {
   run_id: string
@@ -68,6 +69,10 @@ export function eventsPath(root: string, runId: string): string {
   return path.join(runDir(root, runId), 'events.jsonl')
 }
 
+export function anchorsPath(root: string, runId: string): string {
+  return path.join(runDir(root, runId), 'anchors.jsonl')
+}
+
 function atomicWrite(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
@@ -92,6 +97,75 @@ function readJson<T>(file: string): T | null {
   } catch {
     return null
   }
+}
+
+/**
+ * 容错读取 events.jsonl（供打锚重算使用）：坏行/缺少合法 seq 的行跳过并计数，
+ * 不抛异常，也不改写 events.jsonl。与 readEvents 的「拒绝覆盖账本」语义分开。
+ */
+export function readEventsTolerant(root: string, runId: string): { events: RunEvent[]; damaged: number } {
+  const file = eventsPath(root, runId)
+  if (!fs.existsSync(file)) return { events: [], damaged: 0 }
+  const lines = fs.readFileSync(file, 'utf-8').split(/\r?\n/)
+  const events: RunEvent[] = []
+  let damaged = 0
+  for (const line of lines) {
+    if (!line.trim()) continue
+    let parsed: any
+    try {
+      parsed = JSON.parse(line)
+    } catch {
+      damaged++
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+      || typeof parsed.seq !== 'number' || !Number.isInteger(parsed.seq) || parsed.seq <= 0) {
+      damaged++
+      continue
+    }
+    events.push(parsed as RunEvent)
+  }
+  return { events, damaged }
+}
+
+/** anchors.jsonl 是否存在（用于 anchor 默认幂等跳过，--force 时才重算覆盖）。 */
+export function hasRunAnchors(root: string, runId: string): boolean {
+  return fs.existsSync(anchorsPath(root, runId))
+}
+
+/** 覆盖写入一个 run 的锚点；没有锚点时写空文件。只碰 anchors.jsonl。 */
+export function writeRunAnchors(root: string, runId: string, anchors: RunAnchor[]): void {
+  const content = anchors.length
+    ? anchors.map((anchor) => JSON.stringify(anchor)).join('\n') + '\n'
+    : ''
+  atomicWrite(anchorsPath(root, runId), content)
+}
+
+/** 容错读取 anchors.jsonl：坏行跳过；文件不存在返回空数组。 */
+export function readRunAnchors(root: string, runId: string): RunAnchor[] {
+  const file = anchorsPath(root, runId)
+  if (!fs.existsSync(file)) return []
+  const lines = fs.readFileSync(file, 'utf-8').split(/\r?\n/)
+  const anchors: RunAnchor[] = []
+  for (const line of lines) {
+    if (!line.trim()) continue
+    let parsed: any
+    try {
+      parsed = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+      || typeof parsed.anchor_id !== 'string'
+      || typeof parsed.run_id !== 'string'
+      || typeof parsed.kind !== 'string'
+      || typeof parsed.startSeq !== 'number'
+      || typeof parsed.endSeq !== 'number') {
+      continue
+    }
+    anchors.push(parsed as RunAnchor)
+  }
+  return anchors
 }
 
 function readEvents(file: string): RunEvent[] {
