@@ -51,6 +51,7 @@ import {
   type EvalRunDryRunResult,
   type EvalRunResult,
 } from '../../core/run-eval-task'
+import { ensureGitignore } from '../../core/review-git'
 import {
   type CliArgs,
   printAction,
@@ -1007,6 +1008,13 @@ function handleEvalTaskCreate(root: string, args: CliArgs): void {
   const windowValue = windowRaw === undefined ? undefined : parseNonNegativeInt(windowRaw, '--window')
   const limit = parseLimit(args)
   const model = strFlag('model', args)
+  // 写定义前先确保 .ocean/.gitignore 放行 eval/tasks；自定义规则只警告不改
+  const gitignore = ensureGitignore(root)
+  if (gitignore.custom && !gitignore.hasEvalTasksWhitelist) {
+    process.stderr.write('警告: .ocean/.gitignore 含自定义规则，未自动升级，请手动加入 !eval/tasks/**\n')
+  } else if (gitignore.error) {
+    process.stderr.write(`警告: ${gitignore.error}\n`)
+  }
   let task
   try {
     task = createEvalTask(root, name, { traces: rawTraces, window: windowValue, limit, model })

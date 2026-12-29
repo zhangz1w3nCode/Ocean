@@ -15,6 +15,7 @@ import { extractTrace } from './run-extract'
 import { readExtractConfig, type ExtractConfig } from './run-extract-config'
 import { ModelSelectError } from './llm-model-select'
 import { metaPath } from './run-store'
+import { ensureGitignore } from './review-git'
 
 /** 名称允许字母、数字、中文、下划线、连字符；长度以字符计 <= 64。 */
 export const EVAL_TASK_NAME_RE = /^[A-Za-z0-9\u4e00-\u9fff_-]{1,64}$/
@@ -249,28 +250,6 @@ function assertPositiveInt(value: number | undefined, key: string, min: number):
   if (!Number.isInteger(value) || value < min) throw new EvalTaskValidationError(`${key} 需要 >= ${min} 的整数`)
 }
 
-/**
- * 已初始化的 .ocean 仓库带着旧版 .gitignore（没有 eval/tasks 白名单）。
- * 创建定义时补一行，保证定义能被 git 看到；文件不存在或不可写时静默跳过。
- */
-function ensureEvalTasksWhitelisted(root: string): void {
-  const file = path.join(root, '.ocean', '.gitignore')
-  if (!fs.existsSync(file)) return
-  let content = ''
-  try {
-    content = fs.readFileSync(file, 'utf-8')
-  } catch {
-    return
-  }
-  if (/^!eval\/tasks\/\*\*[ \t]*$/m.test(content)) return
-  const prefix = content === '' || content.endsWith('\n') ? '' : '\n'
-  try {
-    fs.appendFileSync(file, `${prefix}!eval/tasks/**\n`)
-  } catch {
-    // 白名单补写失败不应阻断定义创建；用户仍可手动修正 .gitignore。
-  }
-}
-
 /** 新建定义；同名已存在抛 EvalTaskConflictError，绝不覆盖。 */
 export function createEvalTask(root: string, name: string, options: CreateEvalTaskOptions): EvalTaskDefinition {
   if (!isValidEvalTaskName(name)) {
@@ -294,7 +273,8 @@ export function createEvalTask(root: string, name: string, options: CreateEvalTa
 
   const file = evalTaskPath(root, name)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  ensureEvalTasksWhitelisted(root)
+  // 写定义前幂等确保白名单：不存在的写、已知旧版升级、用户自定义不动（不覆盖用户规则）
+  ensureGitignore(root)
   const content = serializeEvalTask(frontmatter, options.body ?? DEFAULT_EVAL_TASK_BODY)
   let fd: number
   try {

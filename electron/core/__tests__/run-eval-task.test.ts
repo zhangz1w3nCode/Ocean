@@ -20,7 +20,7 @@ import {
   searchEvalTasks,
 } from '../run-eval-task'
 import { readBatch } from '../run-batch'
-import { GITIGNORE_CONTENT } from '../review-git'
+import { GITIGNORE_CONTENT, LEGACY_GITIGNORE_CONTENTS } from '../review-git'
 
 const TRACE_A = 'eval-task-a'
 const TRACE_B = 'eval-task-b'
@@ -195,11 +195,19 @@ describe('eval/tasks 的 .ocean git 白名单', () => {
     expect(GITIGNORE_CONTENT.split('\n')).toContain('!eval/tasks/**')
   })
 
-  it('旧 .ocean/.gitignore 在 create 时补上白名单行', () => {
-    fs.writeFileSync(path.join(root, '.ocean', '.gitignore'), '*\n!*/\n!.gitignore\n')
+  it('旧版 .ocean/.gitignore 在 create 时升级为当前白名单', () => {
+    fs.writeFileSync(path.join(root, '.ocean', '.gitignore'), LEGACY_GITIGNORE_CONTENTS[0])
     createEvalTask(root, 'wl', { traces: ['t1'], now: '2026-12-30T00:00:00.000Z' })
     const content = fs.readFileSync(path.join(root, '.ocean', '.gitignore'), 'utf-8')
+    expect(content).toBe(GITIGNORE_CONTENT)
     expect(content.split('\n')).toContain('!eval/tasks/**')
+  })
+
+  it('用户自定义 .ocean/.gitignore 不会被 create 覆盖', () => {
+    const custom = '*\n!*/\n!.gitignore\n!mydir/**\n'
+    fs.writeFileSync(path.join(root, '.ocean', '.gitignore'), custom)
+    createEvalTask(root, 'wl2', { traces: ['t1'], now: '2026-12-30T00:00:00.000Z' })
+    expect(fs.readFileSync(path.join(root, '.ocean', '.gitignore'), 'utf-8')).toBe(custom)
   })
 })
 
