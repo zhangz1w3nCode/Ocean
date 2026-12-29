@@ -461,7 +461,7 @@ describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
     expect(JSON.parse(shown.stdout).files.map((f: any) => f.relPath).sort())
       .toEqual(['WORKFLOW.md', 'meta-data/flow.json', 'nodes/局部一.md'])
 
-    const approved = run(['review', 'approve', 'workflows', 'w1', pending[0].timestamp])
+    const approved = run(['review', 'approve', '--by', 'human:test', 'workflows', 'w1', pending[0].timestamp])
     expect(approved.code, approved.stderr).toBe(0)
     expect(fs.readFileSync(path.join(proj, '.ocean', 'workflows', 'w1', 'nodes', '局部一.md'), 'utf-8'))
       .toBe('正文 v1')
@@ -484,7 +484,7 @@ describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
     const firstSaved = run(['workflow', 'save', 'w1'])
     expect(firstSaved.code, firstSaved.stderr).toBe(0)
     const firstPending = JSON.parse(run(['review', 'list', '--json']).stdout)
-    expect(run(['review', 'approve', 'workflows', 'w1', firstPending[0].timestamp]).code).toBe(0)
+    expect(run(['review', 'approve', '--by', 'human:test', 'workflows', 'w1', firstPending[0].timestamp]).code).toBe(0)
 
     // 第二轮：只新建 局部C
     expect(run(['workflow', 'local-node', 'create', 'w1', '局部C', '--content', 'C v1']).code).toBe(0)
@@ -499,7 +499,7 @@ describe('P1-B CLI 子进程：local-node 不再直写线上', () => {
     // 排队之后用户手写了一个未跟踪文件：通过时保留，并给出一行提示
     const leftover = path.join(proj, '.ocean', 'workflows', 'w1', 'nodes', '遗留.md')
     fs.writeFileSync(leftover, '# 手写遗留\n', 'utf-8')
-    const approved = run(['review', 'approve', 'workflows', 'w1', pending[0].timestamp])
+    const approved = run(['review', 'approve', '--by', 'human:test', 'workflows', 'w1', pending[0].timestamp])
     expect(approved.code, approved.stderr).toBe(0)
     expect(approved.stdout).not.toContain('nodes/遗留.md')
     expect(fs.readFileSync(leftover, 'utf-8')).toBe('# 手写遗留\n')

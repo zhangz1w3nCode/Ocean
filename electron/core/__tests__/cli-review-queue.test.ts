@@ -50,7 +50,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核队列（子进程）', () => {
     expect(pending).toHaveLength(1)
     expect(pending[0]).toMatchObject({ kind: 'nodes', name: '1234567890' })
 
-    const approved = run(proj, ['review', 'approve', 'nodes', '1234567890', pending[0].timestamp])
+    const approved = run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', '1234567890', pending[0].timestamp])
     expect(approved.code, approved.stderr).toBe(0)
     expect(fs.existsSync(path.join(proj, '.ocean', 'nodes', '1234567890.md'))).toBe(true)
     expect(pendingJson(proj)).toHaveLength(0)
@@ -69,14 +69,14 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核队列（子进程）', () => {
     expect(pending).toHaveLength(2)
     const [oldTs, newTs] = pending.map((p) => p.timestamp)
 
-    const blocked = run(proj, ['review', 'approve', 'nodes', 'a', oldTs])
+    const blocked = run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', 'a', oldTs])
     expect(blocked.code).toBe(1)
     expect(blocked.stderr).toContain(newTs)
     expect(blocked.stderr).toContain('--force')
     // 线上没有被动过
     expect(fs.readFileSync(path.join(proj, '.ocean', 'nodes', 'a.md'), 'utf-8')).toContain('v1')
 
-    const forced = run(proj, ['review', 'approve', 'nodes', 'a', oldTs, '--force'])
+    const forced = run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', 'a', oldTs, '--force'])
     expect(forced.code, forced.stderr).toBe(0)
     expect(fs.readFileSync(path.join(proj, '.ocean', 'nodes', 'a.md'), 'utf-8')).toContain('v2')
     // 强制通过必须在结果里标明是强制的（否则与普通通过不可区分）
@@ -96,18 +96,18 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核队列（子进程）', () => {
     expect(pending).toHaveLength(2)
     const [oldTs, newTs] = pending.map((p) => p.timestamp)
 
-    expect(run(proj, ['review', 'approve', 'knowledges', 'a', newTs]).code).toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'knowledges', 'a', newTs]).code).toBe(0)
     const liveAfterNew = fs.readFileSync(path.join(proj, '.ocean', 'knowledges', 'a.md'), 'utf-8')
     expect(liveAfterNew).toContain('第二版')
 
     // 修复前：这里 exit 0 并把线上换回第一版；修复后：exit 1 且线上不变
-    const blocked = run(proj, ['review', 'approve', 'knowledges', 'a', oldTs])
+    const blocked = run(proj, ['review', 'approve', '--by', 'human:test', 'knowledges', 'a', oldTs])
     expect(blocked.code).toBe(1)
     expect(blocked.stderr).toContain('回退')
     expect(blocked.stderr).toContain('--force')
     expect(fs.readFileSync(path.join(proj, '.ocean', 'knowledges', 'a.md'), 'utf-8')).toBe(liveAfterNew)
 
-    const forced = run(proj, ['review', 'approve', 'knowledges', 'a', oldTs, '--force'])
+    const forced = run(proj, ['review', 'approve', '--by', 'human:test', 'knowledges', 'a', oldTs, '--force'])
     expect(forced.code, forced.stderr).toBe(0)
     expect(fs.readFileSync(path.join(proj, '.ocean', 'knowledges', 'a.md'), 'utf-8')).toContain('第一版')
     expect(`${forced.stdout}${forced.stderr}`).toContain('强制')

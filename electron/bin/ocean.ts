@@ -867,7 +867,7 @@ flag:
   list    列出待审/已拒绝/已通过（已通过来自 git log）
   show    查看某条待审的文件与主文件内容（--diff 追加逐文件对比）
   diff    待审快照 vs 线上已通过版本（托管分支 HEAD）的逐文件 unified diff
-  approve 通过：先回退该资产范围手动改动到 HEAD → 落盘 + 该资产一条提交 + 删除队列快照
+  approve 通过：先回退该资产范围手动改动到 HEAD → 落盘 + 该资产一条提交 + 删除队列快照（--by 必填）
   reject  拒绝：原因必填，只改队列快照，不动线上与 git
   sync    一键同步资产：把 .ocean/ 下已有资产规范化为「已通过」并一次性提交（首次同步门禁：已同步后不重复提交；默认 dry-run，--apply 执行）
   status  托管状态（是否托管、分支、待审数、未提交变更数、首次同步状态）
@@ -877,13 +877,16 @@ flag:
 用法:
   ocean review diff <type> <name> <timestamp> [--context N] [--json]
   ocean review show <type> <name> <timestamp> [--diff]
+  ocean review approve <type> <name> <timestamp> --by <human[:name]|agent:<id>> [--message <text>] [--force] [--allow-self-approve]
   ocean review sync [--apply] [--json]
 
 flag:
   --status pending|approved|rejected   list 的状态筛选（默认 pending）
   --type <kind>                        按资产类型筛选（nodes|resources|agents|knowledges|skills|workflows）
+  --by <human[:name]|agent:<id>>       approve 必填：审批人身份（缺失/格式非法 exit 2），写进提交 trailer「Reviewed-by: <by>」
   --message <text>                     approve 的自定义提交信息
   --force                              approve 时允许放过两类拦截：用旧快照覆盖更新的待审快照、快照基线已落后于线上（默认均拒绝），并于输出里列出放过的项
+  --allow-self-approve                 approve 的自批逃生口：来源 actor == --by 时默认拒绝（exit 1），加此开关才放行，并在提交里写「Self-approved: true」、输出告警
   --reason <text>                      reject 的拒绝原因（必填）
   --apply                              sync 时真正写入审核标记并提交（默认只打印计划，不写盘不提交）
   --diff                               show 时追加逐文件 diff（与 review diff 同一份输出）
@@ -891,7 +894,14 @@ flag:
   --json                               JSON 格式输出（show --json --diff 时 diff 作为 JSON 字段；show --json 带 stale / deletedFiles / skippedPruneFiles）
   --root <path>                        覆盖项目根目录
 
-diff 只比正文：reviewStatus / reviewedAt / reviewReason 这类审核字段不参与对比
+审批溯源：
+  --by 必填（human[:name] 或 agent:<id>，缺失/格式非法 exit 2）；提交追加 trailer「Reviewed-by: <by>」，
+  资产主 Markdown frontmatter 追加「approver」。快照 metadata 带 provenance（run|instance|manual）时写
+  「Source: <kind>:<ref> (actor: <actor>)」；没有来源的历史快照视为 legacy，允许通过但告警并写「Source: legacy:unknown」
+  （不要求所有历史快照补 source，避免卡死现有队列）。来源 actor 与 --by 相同视为自批：默认拒绝（exit 1），
+  加 --allow-self-approve 才放行，并写「Self-approved: true」并在输出告警。
+
+diff 只比正文：reviewStatus / reviewedAt / reviewReason / approver 这类审核字段不参与对比
 （stdout 不出现它们，被剔过时在 stderr 提示一行）。二进制文件只标记、不产 diff；
 新建资产（线上没有该文件）按空内容对比；无可见差异时输出「无内容变化」。
 

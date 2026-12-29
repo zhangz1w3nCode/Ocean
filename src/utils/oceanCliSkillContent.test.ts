@@ -59,7 +59,7 @@ describe('ocean-cli skill 生成源', () => {
       'ocean review list [--status pending\\|approved\\|rejected] [--type <kind>] [--json]',
       'ocean review show <type> <name> <timestamp> [--diff] [--json]',
       'ocean review diff <type> <name> <timestamp> [--context N] [--json]',
-      'ocean review approve <type> <name> <timestamp> [--message <text>] [--force]',
+      'ocean review approve <type> <name> <timestamp> --by <by> [--message <text>] [--force] [--allow-self-approve]',
       'ocean review reject <type> <name> <timestamp> --reason <text>',
       'ocean review sync [--apply] [--json]',
     ]) {

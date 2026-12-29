@@ -13,6 +13,13 @@ import {
   type ReviewEntryDiffResult,
 } from '../../core/review-actions'
 import { deletedFilesSummary } from '../../core/review-text'
+import {
+  type ReviewSource,
+  describeReviewSource,
+  parseReviewer,
+  reviewerInvalidMessage,
+  reviewerRequiredMessage,
+} from '../../core/review-approver'
 import { gitStatus, initReviewGit, readReviewConfig, setBranch, type SyncGateState } from '../../core/review-git'
 import {
   ASSET_SYNC_SKIP_LABELS,
@@ -41,6 +48,11 @@ import {
 type Args = CliArgs
 
 const STATUSES: ReviewStatus[] = ['pending', 'approved', 'rejected']
+
+// 来源列：有 provenance 显示 `kind:ref (actor: ...)`，没有则 legacy（历史快照允许缺来源，不能卡死队列）
+function entrySourceLabel(entry: { provenance?: ReviewSource }): string {
+  return describeReviewSource(entry.provenance) ?? 'legacy'
+}
 
 // 待审 vs 线上：文本输出（多文件按 === <relPath> === 分节）。
 // review diff 与 review show --diff 共用这一份，不搞两套输出。
@@ -102,8 +114,8 @@ export function handleReview(root: string, args: Args): void {
           break
         }
         printDataTable(
-          ['提交', '类型', '资产', '时间', '提交信息'],
-          commits.map((c) => [c.hash, c.kind, c.name, c.date, c.message]),
+          ['提交', '类型', '资产', '时间', '审批人', '来源', '提交信息'],
+          commits.map((c) => [c.hash, c.kind, c.name, c.date, c.approver || '-', c.source || 'legacy', c.message]),
         )
         break
       }
@@ -114,8 +126,8 @@ export function handleReview(root: string, args: Args): void {
         break
       }
       printDataTable(
-        ['类型', '资产', '时间戳', '状态', '拒绝原因'],
-        entries.map((e) => [e.kind, e.name, e.timestamp, e.status, e.reviewReason || '-']),
+        ['类型', '资产', '时间戳', '状态', '审批人', '来源', '拒绝原因'],
+        entries.map((e) => [e.kind, e.name, e.timestamp, e.status, '-', entrySourceLabel(e), e.reviewReason || '-']),
       )
       break
     }
@@ -154,7 +166,9 @@ export function handleReview(root: string, args: Args): void {
         ['资产', entry.name],
         ['时间戳', entry.timestamp],
         ['状态', entry.status],
-        ['来源', entry.source === 'create' ? '新建' : '更新'],
+        ['变更', entry.source === 'create' ? '新建' : '更新'],
+        ['审批人', '-'],
+        ['来源', entrySourceLabel(entry)],
         ['主文件', entry.primaryRelPath || '-'],
         ['拒绝原因', entry.reviewReason || '-'],
         ['文件', entry.files.map((f) => f.relPath).join(', ')],
@@ -188,14 +202,24 @@ export function handleReview(root: string, args: Args): void {
     }
 
     case 'approve': {
-      const kind = kindArg(args.positional[0], 'ocean review approve <type> <name> <timestamp>')
-      const name = requirePositional(args, 1, '<name>', 'ocean review approve <type> <name> <timestamp>')
-      const timestamp = requirePositional(args, 2, '<timestamp>', 'ocean review approve <type> <name> <timestamp>')
+      const usage = 'ocean review approve <type> <name> <timestamp> --by <human[:name]|agent:<id>> [--message <text>] [--force] [--allow-self-approve]'
+      const kind = kindArg(args.positional[0], usage)
+      const name = requirePositional(args, 1, '<name>', usage)
+      const timestamp = requirePositional(args, 2, '<timestamp>', usage)
+      // --by 必填：人和 Agent 过去共用同一个 git 身份，审批人身份必须显式给出（缺失 → exit 2）
+      const by = strFlag('by', args)
+      if (!by) throw new UsageError(reviewerRequiredMessage)
+      // 身份格式非法同样按用法错误处理（exit 2），文案来自 i18n 主错误字典
+      if (!parseReviewer(by)) throw new UsageError(reviewerInvalidMessage)
       const message = strFlag('message', args)
       // --force：显式逃生口，可放过「同资产有更新的 pending 快照」与「快照基线已落后于线上」
       const force = args.flags.force === true
-      const res = approveEntry(root, kind, name, timestamp, { message, force })
+      // --allow-self-approve：自批逃生口；真正生效时提交里写 Self-approved: true 并在输出告警
+      const allowSelfApprove = switchFlag('allow-self-approve', args)
+      const res = approveEntry(root, kind, name, timestamp, { message, force, by, allowSelfApprove })
       if (!res.success) throw new Error(res.error || '审核通过失败')
+      // 来源缺失（legacy）/ 自批逃生口的告警：必须让用户看到
+      const warnings = Array.isArray(res.warnings) ? res.warnings : []
       // 快照之外不会被删的文件（未跟踪的手写文件、快照域之外的路径）一律保留；不说出来用户会以为它们被清理了
       const keptFiles = Array.isArray(res.skippedPruneFiles) ? res.skippedPruneFiles : []
       const keptNote = keptFiles.length > 0
@@ -215,6 +239,7 @@ export function handleReview(root: string, args: Args): void {
         if (keptNote) process.stderr.write(`提示: ${keptNote}\n`)
         if (deletedNote) process.stderr.write(`提示: ${deletedNote}\n`)
         if (forcedNote) process.stderr.write(`提示: ${forcedNote}\n`)
+        for (const warning of warnings) process.stderr.write(`警告: ${warning}\n`)
         printJson({
           action: 'approved',
           kind,
@@ -222,6 +247,11 @@ export function handleReview(root: string, args: Args): void {
           timestamp,
           hash: res.hash || null,
           message: res.message,
+          approver: res.approver || null,
+          source: res.source || null,
+          ...(res.legacySource ? { legacySource: true } : {}),
+          ...(res.selfApproved ? { selfApproved: true } : {}),
+          ...(warnings.length > 0 ? { warnings } : {}),
           ...(deletedFiles.length > 0 ? { deletedFiles } : {}),
           ...(keptFiles.length > 0 ? { skippedPruneFiles: keptFiles } : {}),
           ...(res.forced ? { forced: true } : {}),
@@ -229,7 +259,15 @@ export function handleReview(root: string, args: Args): void {
         })
         break
       }
-      printAction('approved', { hash: res.hash || '-', message: res.message || '-' })
+      // 提交信息现在是「主标题 + trailer 多行」：表格里只放主标题，正文用 git log 查看
+      const subject = (res.message || '-').split('\n')[0]
+      printAction('approved', {
+        hash: res.hash || '-',
+        approver: res.approver || '-',
+        source: res.legacySource ? 'legacy:unknown' : (res.source ? `${res.source.kind}:${res.source.ref}` : '-'),
+        message: subject,
+      })
+      for (const warning of warnings) rawOut(`警告: ${warning}`)
       if (deletedNote) rawOut(`提示: ${deletedNote}`)
       if (keptNote) rawOut(`提示: ${keptNote}`)
       if (forcedNote) rawOut(`提示: ${forcedNote}`)

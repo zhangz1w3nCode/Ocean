@@ -12,6 +12,7 @@ import {
 } from './review-paths'
 import { readFrontmatterField, setFrontmatterFields } from './review-frontmatter'
 import { headAssetRef, headAssetRefs } from './review-git'
+import { type ReviewSource, normalizeReviewSource } from './review-approver'
 
 export interface QueueFile {
   relPath: string
@@ -32,7 +33,10 @@ export interface QueueEntry {
   // 资产主 Markdown 在快照内的相对路径；纯数据快照（如只存 meta-data/flow.json）为 null
   primaryRelPath: string | null
   files: QueueFile[]
+  // 审核卡展示用：新建还是更新（历史上就叫 source，沿用不变）
   source: QueueSource
+  // 变更来源（run | instance | manual）。与 source（create/update）正交，旧快照没有该字段 = legacy。
+  provenance?: ReviewSource
   // 入队时该资产在托管分支 HEAD 上的基线标识（blob / tree SHA，或「不存在」）。
   // 旧条目没有这个字段，按 undefined 处理（走原逻辑，不做基线校验）。
   baseRef?: string
@@ -51,7 +55,10 @@ interface QueueMeta {
   reviewStatus?: ReviewStatus
   reviewReason?: string
   reviewedAt?: string
+  // 审核卡展示用：create/update。注意它和下面的 provenance 不是一回事。
   source?: QueueSource
+  // 变更来源：run | instance | manual，approve 时写进提交 trailer / 资产审核记录。
+  provenance?: ReviewSource
   // 入队时该资产在托管分支 HEAD 的基线标识：通过前用它与「当前 HEAD」比对，
   // 拦住「先过新快照、再过旧快照」造成的线上内容静默回退（P1）。
   // 只有入队时读不到 git（未托管 / 仓库不可用）才不写这个字段。
@@ -107,6 +114,8 @@ export interface EnqueueInput {
   name: string
   files: QueueFile[]
   source?: QueueSource
+  // 变更来源（run | instance | manual）；不传或非法时视为 legacy。
+  provenance?: ReviewSource
   // 调用方已经批量算好的基线标识（如 `reference init` 的 HEAD 索引）。
   // 不传时 enqueue 自己跑一次 headAssetRef；传 ABSENT_ASSET_REF 表示线上不存在。
   baseRef?: string
@@ -147,6 +156,9 @@ export function enqueue(root: string, input: EnqueueInput): EnqueueResult {
     // reviewStatus 一律写进 .review.json：pending 判定（listPendingAssetKeys）只读队列元数据，
     // 不再为了找状态去读快照正文。主 Markdown 里的 reviewStatus 仍是审核 UI 的展示来源。
     const meta: QueueMeta = { source: input.source || 'update', reviewStatus: 'pending' }
+    // 来源对象单独落盘（不占用 source=create/update 这个审核卡槽位）；非法/缺省不写 = legacy
+    const provenance = normalizeReviewSource(input.provenance)
+    if (provenance) meta.provenance = provenance
     // 基线标识在入队时定下：读不到 git（未托管 / 仓库不可用）时不写，该条目走原逻辑
     const baseRef = input.baseRef !== undefined ? input.baseRef : headAssetRef(root, kind, name).ref
     if (baseRef) meta.baseRef = baseRef
@@ -189,6 +201,8 @@ export function readEntry(root: string, kind: AssetKind, name: string, ts: strin
     reviewReason = meta.reviewReason
   }
 
+  // 新实现写在 provenance；兼容手写/试验性 `source: { kind, ref, actor }` 对象（不能是 create/update 字符串）
+  const provenance = normalizeReviewSource(meta?.provenance) ?? normalizeReviewSource((meta as any)?.source)
   return {
     kind,
     name: norm,
@@ -197,7 +211,8 @@ export function readEntry(root: string, kind: AssetKind, name: string, ts: strin
     reviewReason,
     primaryRelPath,
     files,
-    source: meta?.source || 'update',
+    source: meta?.source === 'create' ? 'create' : 'update',
+    ...(provenance ? { provenance } : {}),
     ...(meta?.baseRef ? { baseRef: meta.baseRef } : {}),
   }
 }

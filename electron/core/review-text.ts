@@ -11,11 +11,12 @@
 import { splitFrontmatter } from './frontmatter-patch'
 import { setFrontmatterFields } from './review-frontmatter'
 
-// 审核流程自己写入的三个字段：它们的 pending → approved 变化是噪声，不是待审内容
-export const REVIEW_FIELDS = ['reviewStatus', 'reviewedAt', 'reviewReason'] as const
+// 审核流程自己写入的字段：它们的 pending → approved 变化是噪声，不是待审内容
+// （approver 是 PR4 审批人溯源新增的审核字段，同样不该出现在 diff / 无差异判定里）
+export const REVIEW_FIELDS = ['reviewStatus', 'reviewedAt', 'reviewReason', 'approver'] as const
 
 // 提示文案（stdout 之外单独一行，不混进 diff 正文）
-export const REVIEW_FIELDS_NOTE = '已忽略审核字段（reviewStatus / reviewedAt / reviewReason）'
+export const REVIEW_FIELDS_NOTE = '已忽略审核字段（reviewStatus / reviewedAt / reviewReason / approver）'
 
 const REVIEW_FIELD_LINE_RE = new RegExp(`^(?:${REVIEW_FIELDS.join('|')})\\s*:`)
 

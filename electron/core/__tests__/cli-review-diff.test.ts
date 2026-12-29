@@ -38,7 +38,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核 diff（子进程）', () => {
     expect(run(proj, ['node', 'create', 'a', '--content', 'v1']).code, 'create a').toBe(0)
     const created = pendingJson(proj)
     expect(created).toHaveLength(1)
-    expect(run(proj, ['review', 'approve', 'nodes', 'a', created[0].timestamp]).code, 'approve v1').toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', 'a', created[0].timestamp]).code, 'approve v1').toBe(0)
     expect(run(proj, ['node', 'update', 'a', '--content', 'v2']).code, 'update v2').toBe(0)
     const pending = pendingJson(proj)
     expect(pending).toHaveLength(1)
@@ -97,7 +97,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核 diff（子进程）', () => {
   it('只改审核字段的快照 → 「无内容变化（仅审核字段变化）」，且没有 @@', () => {
     const ts = approveV1ThenUpdate()
     // 先让 v2 通过（线上正文 = v2），再用同样正文 update
-    expect(run(proj, ['review', 'approve', 'nodes', 'a', ts]).code, 'approve v2').toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', 'a', ts]).code, 'approve v2').toBe(0)
 
     // 新规则（owner 决策「无内容变更不入队」）：正文没变 → 不建快照、不入队，
     // 输出与桌面端同一句。历史版本的此处会入队一条「只差 reviewStatus」的快照。
@@ -190,7 +190,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核 diff（子进程）', () => {
     expect(run(proj, ['workflow', 'import', 'wf1', '--graph-file', graphA]).code, 'import v1').toBe(0)
     const first = pendingJson(proj)
     expect(first).toHaveLength(1)
-    expect(run(proj, ['review', 'approve', 'workflows', 'wf1', first[0].timestamp]).code, 'approve v1').toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf1', first[0].timestamp]).code, 'approve v1').toBe(0)
 
     expect(run(proj, ['workflow', 'import', 'wf1', '--graph-file', graphB]).code, 'import v2').toBe(0)
     const second = pendingJson(proj)

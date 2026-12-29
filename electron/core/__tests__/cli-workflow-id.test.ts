@@ -70,7 +70,7 @@ describe.skipIf(!CLI_EXISTS)('CLI workflow id 稳定（子进程）', () => {
     )
     expect(snapshotMd).toContain(`id: ${draftId}`)
 
-    expect(run(proj, ['review', 'approve', 'workflows', 'wf1', entry]).code).toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf1', entry]).code).toBe(0)
     const liveMd = fs.readFileSync(path.join(liveDir(proj, 'wf1'), 'WORKFLOW.md'), 'utf-8')
     expect(liveMd).toContain(`id: ${draftId}`)
 
