@@ -5,13 +5,24 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { adaptLines, detectHarness, type RunHarness } from '../../core/run-record'
-import { ingestRun, listRuns, showRun } from '../../core/run-store'
+import { buildAnchors, type AnchorKind, type RunAnchor } from '../../core/run-anchor'
+import { readAnchorVocabulary } from '../../core/run-anchor-config'
+import {
+  hasRunAnchors,
+  ingestRun,
+  listRuns,
+  readEventsTolerant,
+  readRunAnchors,
+  showRun,
+  writeRunAnchors,
+} from '../../core/run-store'
 import {
   type CliArgs,
   printDataTable,
   printJson,
   rawOut,
   strFlag,
+  switchFlag,
   UsageError,
 } from './common'
 
@@ -257,6 +268,149 @@ function handleShow(root: string, args: CliArgs): void {
   )
 }
 
+
+// ---------------------------------------------------------------------------
+// anchor / anchors：打锚与查询
+// ---------------------------------------------------------------------------
+
+const ANCHOR_COUNT_KEYS: AnchorKind[] = ['tool_failure', 'user_correction', 'verification', 'decision']
+
+interface AnchorRunResult {
+  run_id: string
+  written: boolean
+  total: number
+  counts: Record<AnchorKind, number>
+  damaged_events: number | null
+  anchors: RunAnchor[]
+}
+
+function anchorCounts(anchors: RunAnchor[]): Record<AnchorKind, number> {
+  const counts: Record<AnchorKind, number> = {
+    tool_failure: 0,
+    user_correction: 0,
+    verification: 0,
+    decision: 0,
+  }
+  for (const anchor of anchors) {
+    if (ANCHOR_COUNT_KEYS.includes(anchor.kind as AnchorKind)) counts[anchor.kind as AnchorKind]++
+  }
+  return counts
+}
+
+/** 计算并（按需）覆盖写入一个 run 的锚点；默认对已有 anchors.jsonl 幂等跳过。 */
+function anchorOne(root: string, runId: string, force: boolean): AnchorRunResult {
+  if (!force && hasRunAnchors(root, runId)) {
+    const anchors = readRunAnchors(root, runId)
+    return { run_id: runId, written: false, total: anchors.length, counts: anchorCounts(anchors), damaged_events: null, anchors }
+  }
+  const { events, damaged } = readEventsTolerant(root, runId)
+  const anchors = buildAnchors(runId, events, readAnchorVocabulary(root))
+  writeRunAnchors(root, runId, anchors)
+  return { run_id: runId, written: true, total: anchors.length, counts: anchorCounts(anchors), damaged_events: damaged, anchors }
+}
+
+function requireRun(root: string, runId: string): void {
+  if (!listRuns(root).some((meta) => meta.run_id === runId)) {
+    throw new Error(`run 不存在: ${runId}`)
+  }
+}
+
+function printAnchorTable(anchors: RunAnchor[]): void {
+  printDataTable(
+    ['ANCHOR_ID', 'RUN_ID', 'KIND', 'SEQ', 'EVIDENCE', 'RULE', 'CONFIDENCE', 'RECOVERED', 'DETAIL'],
+    anchors.map((anchor) => [
+      anchor.anchor_id,
+      anchor.run_id,
+      anchor.kind,
+      anchor.startSeq === anchor.endSeq ? String(anchor.startSeq) : `${anchor.startSeq}..${anchor.endSeq}`,
+      anchor.evidenceSeqs.join(','),
+      anchor.ruleId,
+      anchor.confidence,
+      anchor.recovered ? 'true' : '',
+      preview(anchor.detail),
+    ]),
+  )
+}
+
+function printAnchorSummary(results: AnchorRunResult[]): void {
+  printDataTable(
+    ['RUN_ID', 'WRITTEN', 'TOOL_FAILURE', 'USER_CORRECTION', 'VERIFICATION', 'DECISION', 'TOTAL', 'DAMAGED'],
+    results.map((result) => [
+      result.run_id,
+      result.written ? 'true' : 'false',
+      String(result.counts.tool_failure),
+      String(result.counts.user_correction),
+      String(result.counts.verification),
+      String(result.counts.decision),
+      String(result.total),
+      result.damaged_events == null ? '' : String(result.damaged_events),
+    ]),
+  )
+}
+
+function handleAnchor(root: string, args: CliArgs): void {
+  const all = switchFlag('all', args)
+  const force = switchFlag('force', args)
+  const since = parseSince(args)
+
+  if (all) {
+    if (args.positional[0]) {
+      throw new UsageError('--all 不能再指定 run_id：ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]')
+    }
+    const sinceMs = since
+    const runs = listRuns(root).filter((meta) => {
+      if (sinceMs === undefined) return true
+      const ts = Date.parse(meta.last_ts ?? meta.updated_at ?? '')
+      return Number.isFinite(ts) && ts >= sinceMs
+    })
+    const results = runs.map((meta) => anchorOne(root, meta.run_id, force))
+    if (args.flags.json) {
+      printJson(results.map(({ anchors, ...summary }) => summary))
+      return
+    }
+    if (results.length === 0) {
+      rawOut('（没有匹配的 run 记录）')
+      return
+    }
+    printAnchorSummary(results)
+    return
+  }
+
+  const runId = args.positional[0]
+  if (!runId) {
+    throw new UsageError('缺少参数 run_id：ocean run anchor <run_id> [--json] [--force]；或 ocean run anchor --all [--since YYYY-MM-DD] [--json]')
+  }
+  requireRun(root, runId)
+  const result = anchorOne(root, runId, force)
+  if (args.flags.json) {
+    printJson(result)
+    return
+  }
+  printAnchorSummary([result])
+  rawOut('')
+  printAnchorTable(result.anchors)
+}
+
+function handleAnchors(root: string, args: CliArgs): void {
+  const runId = args.positional[0]
+  let anchors: RunAnchor[]
+  if (runId) {
+    requireRun(root, runId)
+    if (!hasRunAnchors(root, runId)) {
+      throw new Error(`run ${runId} 的锚点尚未计算，请先运行: ocean run anchor ${runId}`)
+    }
+    anchors = readRunAnchors(root, runId)
+  } else {
+    // 不带 run_id：汇总所有已计算 run 的锚点；canary 依赖这里的 --json 返回数组。
+    anchors = listRuns(root).flatMap((meta) => hasRunAnchors(root, meta.run_id) ? readRunAnchors(root, meta.run_id) : [])
+  }
+  if (args.flags.json) {
+    printJson(anchors)
+    return
+  }
+  printAnchorTable(anchors)
+}
+
 export async function handleRun(root: string, args: CliArgs): Promise<void> {
   switch (args.subcommand) {
     case 'ingest':
@@ -270,6 +424,12 @@ export async function handleRun(root: string, args: CliArgs): Promise<void> {
       break
     case 'show':
       handleShow(root, args)
+      break
+    case 'anchor':
+      handleAnchor(root, args)
+      break
+    case 'anchors':
+      handleAnchors(root, args)
       break
     default:
       throw new UsageError(`未知的 run 子命令: ${args.subcommand}\n运行 'ocean run --help' 查看详细用法。`)
