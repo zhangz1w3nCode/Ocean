@@ -10,6 +10,7 @@ import {
   mergeAssetIndexSetting,
   parseAssetIndexSetting,
   readAssetIndexFileState,
+  readAssetIndexQueryMeta,
   resolveAssetIndexDbPath,
   resolveAssetIndexDir,
 } from '../asset-index'
@@ -160,6 +161,11 @@ describe('buildAssetIndex', () => {
       sourceFetchedAt: source.fetchedAt,
       sourceMode: source.mode,
     })
+    expect(readAssetIndexQueryMeta(dbPath)).toEqual({
+      schemaVersion: ASSET_INDEX_SCHEMA_VERSION,
+      docCount: 5,
+      sourceCommit: source.commit,
+    })
 
     const db = new DatabaseSync(dbPath, { readOnly: true })
     try {
@@ -172,8 +178,10 @@ describe('buildAssetIndex', () => {
       expect(tables).toContain('asset_edges')
       expect(tables).toContain('index_meta')
 
-      const meta = db.prepare('SELECT source_commit, source_branch, source_fetched_at, source_mode FROM index_meta WHERE id = 1').get() as any
+      const meta = db.prepare('SELECT schema_version, doc_count, source_commit, source_branch, source_fetched_at, source_mode FROM index_meta WHERE id = 1').get() as any
       expect(meta).toEqual({
+        schema_version: ASSET_INDEX_SCHEMA_VERSION,
+        doc_count: 5,
         source_commit: source.commit,
         source_branch: source.branch,
         source_fetched_at: source.fetchedAt,
@@ -240,5 +248,21 @@ describe('buildAssetIndex', () => {
     const userData = tmpDir('ocean-index-userdata-')
     const root = makeProject()
     expect(readAssetIndexFileState(resolveAssetIndexDbPath(userData, root))).toBeNull()
+  })
+
+  it('旧 schema 没有新元信息列时，查询路径仍能识别 schema 不符', () => {
+    const userData = tmpDir('ocean-index-userdata-')
+    const root = makeProject()
+    const dbPath = resolveAssetIndexDbPath(userData, root)
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+    const db = new DatabaseSync(dbPath) as any
+    try {
+      db.exec('PRAGMA user_version = 3')
+      db.exec("CREATE TABLE index_meta (id INTEGER PRIMARY KEY, source_commit TEXT, source_branch TEXT, source_fetched_at TEXT, source_mode TEXT NOT NULL)")
+      db.exec("INSERT INTO index_meta (id, source_commit, source_mode) VALUES (1, NULL, 'worktree')")
+    } finally {
+      db.close()
+    }
+    expect(readAssetIndexQueryMeta(dbPath)).toEqual({ schemaVersion: 3, docCount: 0, sourceCommit: null })
   })
 })

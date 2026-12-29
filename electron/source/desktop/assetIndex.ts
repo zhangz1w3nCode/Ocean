@@ -79,6 +79,8 @@ export interface AssetIndexManagerDeps {
 
 export interface AssetIndexManager {
   getStatus: () => AssetIndexStatus
+  /** 查询路径缺索引/schema 不符时调用；只调度 worker，不读工作树、不等待构建完成。 */
+  startBackgroundRebuild: () => void
   setEnabled: (enabled: boolean) => AssetIndexStatus
   setAutoSync: (enabled: boolean, intervalMinutes?: number) => AssetIndexStatus
   rebuild: () => AssetIndexStatus
@@ -283,6 +285,12 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
 
   return {
     getStatus,
+    startBackgroundRebuild: () => {
+      const root = deps.getProjectRoot()
+      if (!root) return
+      if (!readConfig(root).enabled) return
+      startBuild('initial')
+    },
     setEnabled: (enabled: boolean) => {
       const root = deps.getProjectRoot()
       if (!root) throw new Error('no-project')

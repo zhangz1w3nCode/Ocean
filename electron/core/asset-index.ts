@@ -19,12 +19,12 @@ import { loadSqlite, type Database, type SqliteStatement } from './sqlite-adapte
  *   frontmatter 与 kind 专属数据（workflow flow.json / skill 资源列表）；
  * - asset_fts：trigram + contentless-delete 全文索引，正文不重复落盘；
  * - asset_edges：引用图边，from/to 用 <kind>/<name> 稳定标识。
- * - index_meta：本份索引对应的 Git 提交、分支、同步时间与数据源模式。
+ * - index_meta：本份索引的 schema/文档数，以及对应的 Git 提交、分支、同步时间与数据源模式。
  *
  * 构建：临时库写满后 rename 覆盖正式库；失败只删临时库，旧库原样保留。
  */
 
-export const ASSET_INDEX_SCHEMA_VERSION = 3
+export const ASSET_INDEX_SCHEMA_VERSION = 4
 export const ASSET_INDEX_SETTING_KEY = 'assetIndex'
 export const ASSET_INDEX_PROGRESS_INTERVAL = 200
 
@@ -75,6 +75,13 @@ export interface AssetIndexFileState {
   sourceBranch: string | null
   sourceFetchedAt: string | null
   sourceMode: AssetIndexSourceMode | null
+}
+
+/** 查询路径只读这一行；不 COUNT 全表、不检查工作树，保证单次读取为微秒级。 */
+export interface AssetIndexQueryMeta {
+  schemaVersion: number
+  docCount: number
+  sourceCommit: string | null
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -154,6 +161,8 @@ CREATE TABLE asset_edges (
 );
 CREATE TABLE index_meta (
   id INTEGER PRIMARY KEY CHECK (id = 1),
+  schema_version INTEGER NOT NULL,
+  doc_count INTEGER NOT NULL,
   source_commit TEXT,
   source_branch TEXT,
   source_fetched_at TEXT,
@@ -277,8 +286,8 @@ export function buildAssetIndex(options: AssetIndexBuildOptions): AssetIndexBuil
       mode: 'worktree' as const,
     }
     db.prepare(
-      'INSERT INTO index_meta (id, source_commit, source_branch, source_fetched_at, source_mode) VALUES (1, ?, ?, ?, ?)',
-    ).run(source.commit, source.branch, source.fetchedAt, source.mode)
+      'INSERT INTO index_meta (id, schema_version, doc_count, source_commit, source_branch, source_fetched_at, source_mode) VALUES (1, ?, ?, ?, ?, ?, ?)',
+    ).run(ASSET_INDEX_SCHEMA_VERSION, total, source.commit, source.branch, source.fetchedAt, source.mode)
 
     const insertAsset = db.prepare(
       'INSERT INTO assets (kind, path, name, summary, body, meta, search_text, mtime_ms, mtime_iso, size_bytes, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -391,6 +400,38 @@ export function readAssetIndexFileState(dbPath: string): AssetIndexFileState | n
       sourceMode: sourceMode === 'remote-ref' || sourceMode === 'local-head' || sourceMode === 'worktree'
         ? sourceMode
         : null,
+    }
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * 查询 IPC 的轻量元信息读取：只打开只读连接并读 index_meta 的单行投影。
+ * 正常路径不执行 COUNT(*) 或 PRAGMA；仅旧 schema 缺列时用 PRAGMA 识别版本，且始终不跑 git。
+ */
+export function readAssetIndexQueryMeta(dbPath: string): AssetIndexQueryMeta | null {
+  if (!fs.existsSync(dbPath)) return null
+  const db = new (loadSqlite().DatabaseSync)(dbPath, { readOnly: true })
+  try {
+    try {
+      const row = db
+        .prepare('SELECT schema_version, doc_count, source_commit FROM index_meta WHERE id = 1')
+        .get() as { schema_version?: unknown; doc_count?: unknown; source_commit?: unknown } | undefined
+      if (!row) return null
+      return {
+        schemaVersion: Number(row.schema_version),
+        docCount: Number(row.doc_count),
+        sourceCommit: typeof row.source_commit === 'string' ? row.source_commit.toLowerCase() : null,
+      }
+    } catch (error) {
+      // v3 及更早的库没有上述三列；用 PRAGMA 识别为 schema 不符，交给后台重建。
+      const versionRow = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined
+      const schemaVersion = Number(versionRow?.user_version ?? 0)
+      if (schemaVersion > 0 && schemaVersion !== ASSET_INDEX_SCHEMA_VERSION) {
+        return { schemaVersion, docCount: 0, sourceCommit: null }
+      }
+      throw error
     }
   } finally {
     db.close()
