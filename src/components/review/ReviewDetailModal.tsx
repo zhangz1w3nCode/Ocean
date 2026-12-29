@@ -2,15 +2,43 @@ import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactDiffViewer from 'react-diff-viewer-continued'
-import { Clock, FileText, History, Loader2, ShieldCheck, ShieldX } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  FileText,
+  Files,
+  History,
+  Loader2,
+  ShieldCheck,
+  ShieldX,
+  X,
+} from 'lucide-react'
 import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
 import { reviewKindLabel, formatRelativeTime } from '../../utils/reviewFilters'
+import {
+  REVIEW_SIDEBAR_DEFAULT_WIDTH,
+  REVIEW_SIDEBAR_MAX_WIDTH,
+  REVIEW_SIDEBAR_MIN_WIDTH,
+  type ReviewFileViewMode,
+  type ReviewNavRow,
+  buildReviewFileListRows,
+  buildReviewFileTreeRows,
+  clampReviewSidebarWidth,
+  getContinuousDiffGuard,
+  persistReviewFileViewMode,
+  persistReviewSidebarWidth,
+  readReviewFileViewMode,
+  readReviewSidebarWidth,
+  reviewDrawerWidth,
+  reviewFileStatusBadge,
+} from '../../utils/reviewDiffNavigation'
 import { loadReviewDetail } from '../../utils/storage'
 import { ReviewReferenceImpact } from '../reference/ReviewReferenceImpact'
-// 与 CLI 同一份实现（review-text 是纯文本模块，无 node 依赖才能进渲染进程；
-// review-diff 要读 git 历史，只能在主进程用）
-import { deletedFilesSummary, stripReviewFields } from '../../../electron/core/review-text'
+// review-text 是纯文本模块，无 node 依赖才能进渲染进程。桌面端只复用审核字段剥离；
+// CLI 的 deletedFilesSummary 文案不再进入 UI，改由 review 命名空间本地化。
+import { stripReviewFields } from '../../../electron/core/review-text'
 
 interface ReviewDetailModalProps {
   isOpen: boolean
@@ -128,15 +156,20 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
  * 与通过时的 prune 同一份判定（getEntryDetail 的 deletedFiles）。
  *
  * stale（基线已落后）条目现在通过会被后端拒绝，删除只会在 --force 强过时发生：
- * 措辞必须区分（与 CLI 文本输出共用同一句常量，不搞两套口径）。
+ * 桌面端措辞必须区分，并通过 review i18n 按当前界面语言展示。
  * 色彩仍用 warning：无论能不能过，删文件都是不可逆的，不用颜色淡它的严重性，靠文字说清条件。
  */
 export const DeleteFilesNote: FC<{ files: string[]; stale?: boolean }> = ({ files, stale = false }) => {
+  const { t } = useTranslation('review')
   if (files.length === 0) return null
+  const summary = t(
+    stale ? 'detail.deleteFilesSummaryStale' : 'detail.deleteFilesSummary',
+    { count: files.length },
+  )
   return (
     <FileListNote
       tone="warning"
-      summary={`${deletedFilesSummary(files.length, stale)}：`}
+      summary={`${summary}:`}
       files={files}
     />
   )
@@ -175,9 +208,17 @@ export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
 
   const before = stripReviewFields(file.liveContent ?? '')
   const after = stripReviewFields(file.snapshotContent)
+  if (file.binary) {
+    return (
+      <div className="flex min-h-[120px] flex-col items-center justify-center gap-1 px-4 py-8 text-center">
+        <span className="text-sm font-medium text-macos-text-secondary">{t('detail.binaryPreviewTitle')}</span>
+        <span className="text-xs text-macos-text-tertiary">{t('detail.binaryPreviewHint')}</span>
+      </div>
+    )
+  }
   if (before === after) {
     return (
-      <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+      <div className="flex min-h-[120px] items-center justify-center px-4 text-sm text-macos-text-tertiary">
         {t('detail.noContentChange')}
       </div>
     )
@@ -187,22 +228,164 @@ export const ReviewFileDiffView: FC<{ file: ReviewFileDiff }> = ({ file }) => {
   const splitView = shouldUseSplitView(containerWidth)
 
   return (
-    <div ref={measureRef} className="w-full">
+    <div
+      ref={measureRef}
+      className="w-full"
+      data-review-split-view={String(splitView)}
+      data-review-diff-content
+    >
       <ReactDiffViewer
         oldValue={before}
         newValue={after}
         splitView={splitView}
         useDarkTheme={false}
         hideLineNumbers={false}
+        // 审核详情不要库自带的变更统计条（owner 明确点名绿色方块），也不要 long
+        // unchanged block 折叠后的 `@@ -x,y +x,y @@` 指示行。两处都从 prop 关掉，
+        // 不依赖脆弱的 DOM/CSS 黑名单；行号与增删行底色仍由 diff 表正常渲染。
+        hideSummary
+        showDiffOnly={false}
         styles={{
           contentText: { fontSize: '12px', fontFamily: 'monospace' },
           // 库默认给 table 加了 min-width:1000px（只在视口 ≤768px 时失效），弹窗内容区只有
           // 622px 时它就会横向溢出。去掉后 table 贴合容器宽度，长行走 contentText 自带的
           // white-space:pre-wrap / line-break:anywhere 软换行；父容器的 overflow-auto 仍在，
-          // 万一还有溢出也能横向滚动，不用 overflow:hidden 把内容藏起来。
-          diffContainer: { minWidth: 'unset' },
+          // 长行自身换行，表格贴合 section 宽度，不把新增列推到可视区外。
+          diffContainer: { minWidth: 'unset', width: '100%' },
         }}
       />
+    </div>
+  )
+}
+
+const ReviewStatusBadge: FC<{ file: ReviewFileDiff }> = ({ file }) => {
+  const { t } = useTranslation('review')
+  const badge = reviewFileStatusBadge(file)
+  const label = t(`detail.fileStatus.${badge.status}`)
+  return (
+    <span
+      className={`inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-md px-1 text-[10px] font-semibold leading-none ${badge.className}`}
+      title={label}
+      aria-label={label}
+      data-review-status={badge.status}
+    >
+      {badge.code}
+    </span>
+  )
+}
+
+const DiffStat: FC<{ adds: number; dels: number; className?: string }> = ({ adds, dels, className = '' }) => (
+  <span className={`shrink-0 font-mono text-[10px] tabular-nums ${className}`}>
+    <span className="text-emerald-600">+{adds}</span>
+    <span className="ml-1 text-red-500">−{dels}</span>
+  </span>
+)
+
+/** 左栏导航：Tree/List 共用同一文件集合；窄窗抽屉也复用它。 */
+const ReviewFileNavigator: FC<{
+  files: ReviewFileDiff[]
+  activePath: string
+  mode: ReviewFileViewMode
+  collapsed: ReadonlySet<string>
+  onModeChange: (mode: ReviewFileViewMode) => void
+  onToggleDirectory: (path: string) => void
+  onSelect: (path: string) => void
+}> = ({ files, activePath, mode, collapsed, onModeChange, onToggleDirectory, onSelect }) => {
+  const { t } = useTranslation('review')
+  const rows: ReviewNavRow[] = useMemo(
+    () => mode === 'tree' ? buildReviewFileTreeRows(files, collapsed) : buildReviewFileListRows(files),
+    [files, mode, collapsed],
+  )
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-gray-50" data-review-file-navigator data-review-nav-mode={mode}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-3 py-2">
+        <span className="truncate text-[11px] text-macos-text-tertiary">
+          {t('detail.fileCount', { count: files.length })}
+        </span>
+        <span className="inline-flex shrink-0 rounded-md bg-gray-100 p-0.5" role="group" aria-label={t('detail.fileViewMode')}>
+          <button
+            type="button"
+            onClick={() => onModeChange('tree')}
+            aria-pressed={mode === 'tree'}
+            className={`rounded px-2 py-0.5 text-[10px] ${mode === 'tree' ? 'bg-white font-medium text-macos-text shadow-sm' : 'text-macos-text-secondary hover:text-macos-text'}`}
+            data-review-view-mode="tree"
+          >
+            {t('detail.tree')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange('list')}
+            aria-pressed={mode === 'list'}
+            className={`rounded px-2 py-0.5 text-[10px] ${mode === 'list' ? 'bg-white font-medium text-macos-text shadow-sm' : 'text-macos-text-secondary hover:text-macos-text'}`}
+            data-review-view-mode="list"
+          >
+            {t('detail.list')}
+          </button>
+        </span>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-1.5" data-review-file-nav-list>
+        {rows.map((row) => {
+          const indent = 6 + row.depth * 12
+          if (row.kind === 'directory') {
+            return (
+              <button
+                type="button"
+                key={`dir:${row.path}`}
+                onClick={() => onToggleDirectory(row.path)}
+                aria-expanded={!row.collapsed}
+                className="flex w-full items-center gap-1 rounded-md py-1 pr-1.5 text-left text-[11px] text-macos-text-secondary hover:bg-[#E8EAED]"
+                style={{ paddingLeft: indent }}
+                title={row.path}
+                data-review-directory-path={row.path}
+              >
+                {row.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                <span className="shrink-0 text-[10px] text-macos-text-tertiary">{row.fileCount}</span>
+                <DiffStat adds={row.adds} dels={row.dels} />
+              </button>
+            )
+          }
+          const active = row.path === activePath
+          return (
+            <button
+              type="button"
+              key={`file:${row.path}`}
+              onClick={() => onSelect(row.path)}
+              className={`flex w-full items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-[11px] transition-colors ${
+                active
+                  ? 'bg-[#E5E7EB] font-medium text-macos-text'
+                  : 'text-macos-text-secondary hover:bg-[#E8EAED]'
+              }`}
+              style={{ paddingLeft: indent }}
+              title={row.path}
+              data-review-file-path={row.path}
+              data-active={String(active)}
+            >
+              <ReviewStatusBadge file={row.file} />
+              <span className="min-w-0 flex-1 truncate font-mono">{row.name}</span>
+              <DiffStat adds={row.file.adds || 0} dels={row.file.dels || 0} />
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+const ReviewFileSectionHeader: FC<{ file: ReviewFileDiff }> = ({ file }) => {
+  const { t } = useTranslation('review')
+  const badge = reviewFileStatusBadge(file)
+  return (
+    <div
+      className="sticky top-0 z-10 flex min-h-9 items-center gap-2 border-b border-gray-100 bg-gray-50/95 px-3 py-2 backdrop-blur-sm"
+      data-review-file-header={file.path}
+    >
+      <ReviewStatusBadge file={file} />
+      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-macos-text" title={file.path}>
+        {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+      </span>
+      <span className="shrink-0 text-[10px] text-macos-text-tertiary">{t(`detail.fileStatus.${badge.status}`)}</span>
+      <DiffStat adds={file.adds || 0} dels={file.dels || 0} />
     </div>
   )
 }
@@ -225,10 +408,24 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   const [activePath, setActivePath] = useState<string>('')
   const [loading, setLoading] = useState(false)
   const [approving, setApproving] = useState(false)
+  const [viewMode, setViewMode] = useState<ReviewFileViewMode>(() => readReviewFileViewMode())
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set())
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => readReviewSidebarWidth())
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [workbenchWidth, setWorkbenchWidth] = useState<number | null>(null)
+  const workbenchObserverRef = useRef<ResizeObserver | null>(null)
+  const diffScrollRef = useRef<HTMLDivElement | null>(null)
+  const sectionRefs = useRef(new Map<string, HTMLElement>())
+  const scrollFrameRef = useRef<number | null>(null)
+  const splitterCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     if (!isOpen || !entry) return
     let cancelled = false
+    setViewMode(readReviewFileViewMode())
+    setCollapsedDirs(new Set())
+    setSidebarWidth(readReviewSidebarWidth())
+    setDrawerOpen(false)
     setLoading(true)
     setFiles([])
     setBinaryFiles([])
@@ -253,6 +450,126 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
     () => files.find((f) => f.path === activePath) || files[0] || null,
     [files, activePath],
   )
+  const continuousGuard = useMemo(() => getContinuousDiffGuard(files), [files])
+  const continuous = continuousGuard.allowed
+  const renderedFiles = continuous ? files : activeFile ? [activeFile] : []
+  const showSidebar = workbenchWidth === null || workbenchWidth >= 760
+  const activeStatus = activeFile ? reviewFileStatusBadge(activeFile) : null
+
+  const setWorkbenchNode = useCallback((el: HTMLDivElement | null) => {
+    workbenchObserverRef.current?.disconnect()
+    workbenchObserverRef.current = null
+    if (!el) return
+    setWorkbenchWidth(el.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setWorkbenchWidth(el.clientWidth))
+    observer.observe(el)
+    workbenchObserverRef.current = observer
+  }, [])
+
+  useEffect(() => {
+    if (showSidebar && drawerOpen) setDrawerOpen(false)
+  }, [drawerOpen, showSidebar])
+
+  useEffect(() => () => {
+    workbenchObserverRef.current?.disconnect()
+    if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current)
+    splitterCleanupRef.current?.()
+  }, [])
+
+  useEffect(() => {
+    if (!isOpen && splitterCleanupRef.current) {
+      splitterCleanupRef.current()
+      splitterCleanupRef.current = null
+    }
+  }, [isOpen])
+
+  const changeViewMode = useCallback((mode: ReviewFileViewMode) => {
+    setViewMode(mode)
+    persistReviewFileViewMode(mode)
+  }, [])
+
+  const toggleDirectory = useCallback((path: string) => {
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }, [])
+
+  const handleSplitterMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (!showSidebar) return
+    event.preventDefault()
+    event.stopPropagation()
+    const startX = event.clientX
+    const startWidth = sidebarWidth
+    let latestWidth = startWidth
+    const previousCursor = document.body.style.cursor
+    const previousUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    const handleMove = (moveEvent: MouseEvent) => {
+      latestWidth = clampReviewSidebarWidth(startWidth + moveEvent.clientX - startX)
+      setSidebarWidth(latestWidth)
+    }
+    const handleUp = () => {
+      setSidebarWidth(persistReviewSidebarWidth(latestWidth))
+      document.body.style.cursor = previousCursor
+      document.body.style.userSelect = previousUserSelect
+      document.removeEventListener('mousemove', handleMove)
+      document.removeEventListener('mouseup', handleUp)
+      splitterCleanupRef.current = null
+    }
+    splitterCleanupRef.current = handleUp
+    document.addEventListener('mousemove', handleMove)
+    document.addEventListener('mouseup', handleUp)
+  }, [showSidebar, sidebarWidth])
+
+  const resetSidebarWidth = useCallback(() => {
+    setSidebarWidth(persistReviewSidebarWidth(REVIEW_SIDEBAR_DEFAULT_WIDTH))
+  }, [])
+
+  const scrollToFile = useCallback((path: string) => {
+    setActivePath(path)
+    setDrawerOpen(false)
+    if (!continuous) return
+    const container = diffScrollRef.current
+    const section = sectionRefs.current.get(path)
+    if (!container || !section) return
+    const top = section.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+    container.scrollTo({ top, behavior: 'auto' })
+  }, [continuous])
+
+  const handleDiffScroll = useCallback(() => {
+    if (!continuous || scrollFrameRef.current !== null) return
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = null
+      const container = diffScrollRef.current
+      if (!container || files.length === 0) return
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 4) {
+        setActivePath(files[files.length - 1].path)
+        return
+      }
+      const containerTop = container.getBoundingClientRect().top
+      let nextPath = files[0].path
+      for (const file of files) {
+        const section = sectionRefs.current.get(file.path)
+        if (!section) continue
+        const offset = section.getBoundingClientRect().top - containerTop
+        if (offset <= 8) nextPath = file.path
+        else break
+      }
+      setActivePath(nextPath)
+    })
+  }, [continuous, files])
+
+  const fallbackReason = continuousGuard.reason === 'files'
+    ? t('detail.continuousFileLimit', { count: continuousGuard.fileCount })
+    : continuousGuard.reason === 'text'
+      ? t('detail.continuousSizeLimit')
+      : ''
 
   if (!entry) return null
 
@@ -263,6 +580,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       onClose={onClose}
       title=""
       size="xl"
+      initialWidth={1160}
       // 审核详情需要看足量 diff：不再用 size="xl" 的 600px 档位，改为 min(视口高 - 80, 760)。
       // 1280×800 下 = 720（body 从 432 → 592），四类提示块全齐时 diff 仍有 ≥240px；
       // 用户手动拖过/最大化过的高度优先，其它弹窗行为不变。（80 而非 96：实测 96 时最挤场景
@@ -271,7 +589,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       initialViewportGap={80}
       bodyScroll
       footer={
-        <div className="flex justify-between">
+        <div className="flex justify-between" data-review-footer>
           <Button variant="ghost" size="sm" onClick={onClose}>{t('detail.close')}</Button>
           <div className="flex items-center gap-2">
             <Button
@@ -314,10 +632,6 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
         </div>
       }
     >
-      {/* Modal 的 body 在非 autoHeight 下是 overflow-hidden 的定高 flex 列：附加说明块
-          （二进制 / 已过时 / 保留 / 删除）多起来时，固定高度的 diff 会把 body 撑破，
-          下沿被直接裁掉。bodyScroll 让 body 自己可滚（先让 diff 收缩到 min-h-[120px]，
-          极端情况下仍放不下就整块滚动），不允许出现被切掉的下沿。 */}
       <div className="flex items-center gap-4 pb-3 mb-3 border-b border-gray-100">
         <div className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0 bg-amber-50">
           <FileText size={28} className="text-amber-500" />
@@ -350,25 +664,6 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
 
       <ReviewReferenceImpact kind={entry.kind} name={entry.name} />
 
-      {/* 多文件切换 */}
-      {files.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5 mb-2">
-          {files.map((file) => (
-            <button
-              key={file.path}
-              onClick={() => setActivePath(file.path)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                file.path === activeFile?.path
-                  ? 'bg-[#E5E7EB] border border-gray-300 text-macos-text'
-                  : 'text-macos-text-secondary hover:bg-[#E8EAED]'
-              }`}
-            >
-              {file.path}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* 二进制文件：不进快照、不参与 diff，通过时也不会被改写或删除 */}
       <BinaryFilesNote files={binaryFiles} />
 
@@ -385,28 +680,150 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       {/* 本次通过会删除的文件：删除不可逆，审核前必须看得见；已过时的条目标注为「--force 才会删」 */}
       <DeleteFilesNote files={deletedFiles} stale={entry.stale === true} />
 
-      {/* diff 区域：高度随弹窗可用空间自适应（min-h-[120px] ≈ 6 行，保证能看到若干行），
-          长内容在容器内部滚动；不再写死 420px（内容少时留白、附加块多时被裁）。
-          max-h-fit：内容很短时卡片按内容高度收缩（不再在卡片里留一大片空白），
-          长内容时 fit-content 远大于可用高度 → 照旧吃满可用高度、内部滚动。
-          标题行与 diff 容器是 body 的直接 flex 子项（中间不套一层 flex 包装）：
-          套一层 shrink 得比内容矮的包装，会让 diff 容器溢出包装、而溢出量不计入
-          body 的 scrollHeight，底部就变成真的滚不出来（被裁）。 */}
-      <div className="flex shrink-0 items-center justify-between mb-2">
-        <span className="text-sm font-medium text-macos-text">{t('detail.diffTitle')}</span>
-        <span className="text-xs text-macos-text-tertiary">{activeFile?.path || ''}</span>
-      </div>
-      <div className="flex-1 min-h-[120px] max-h-fit overflow-auto rounded-lg border border-gray-100">
+      {/* 左栏与右侧 diff 各自滚动；整个 workbench 保留 min-h-[120px]。极端矮窗时
+          Modal body 自己滚动，底栏是 footer 的 flex-shrink-0，不会被挤出或裁掉。 */}
+      <div
+        ref={setWorkbenchNode}
+        className="relative flex min-h-[120px] flex-1"
+        data-review-workbench-width={workbenchWidth ?? ''}
+      >
         {loading ? (
-          <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+          <div className="flex h-full min-h-[120px] w-full items-center justify-center text-sm text-macos-text-tertiary">
             {t('detail.loading')}
           </div>
-        ) : activeFile ? (
-          <ReviewFileDiffView file={activeFile} />
-        ) : (
-          <div className="h-full flex items-center justify-center text-sm text-macos-text-tertiary">
+        ) : files.length === 0 ? (
+          <div className="flex h-full min-h-[120px] w-full items-center justify-center text-sm text-macos-text-tertiary">
             {t('detail.emptySnapshot')}
           </div>
+        ) : (
+          <>
+            {showSidebar && (
+              <>
+                <div
+                  className="shrink-0 overflow-hidden rounded-macos border border-gray-100 bg-gray-50"
+                  style={{ width: sidebarWidth }}
+                  data-review-sidebar
+                >
+                  <ReviewFileNavigator
+                    files={files}
+                    activePath={activeFile?.path || ''}
+                    mode={viewMode}
+                    collapsed={collapsedDirs}
+                    onModeChange={changeViewMode}
+                    onToggleDirectory={toggleDirectory}
+                    onSelect={scrollToFile}
+                  />
+                </div>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={t('detail.resizeFilesPane')}
+                  aria-valuemin={REVIEW_SIDEBAR_MIN_WIDTH}
+                  aria-valuemax={REVIEW_SIDEBAR_MAX_WIDTH}
+                  aria-valuenow={sidebarWidth}
+                  tabIndex={-1}
+                  onMouseDown={handleSplitterMouseDown}
+                  onDoubleClick={resetSidebarWidth}
+                  className="h-full w-2.5 shrink-0 cursor-col-resize select-none"
+                  data-review-pane-splitter
+                />
+              </>
+            )}
+
+            <div
+              className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-macos border border-gray-100 bg-white"
+              data-review-diff-pane
+            >
+              <div className="flex h-10 shrink-0 items-center gap-2 border-b border-gray-100 bg-white px-2.5">
+                {!showSidebar && (
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-gray-200 px-2 py-1 text-xs text-macos-text-secondary hover:bg-gray-50"
+                    data-review-open-files
+                  >
+                    <Files size={13} />
+                    {t('detail.filesButton', { count: files.length })}
+                  </button>
+                )}
+                <span className="shrink-0 text-xs font-medium text-macos-text">{t('detail.diffTitle')}</span>
+                {!continuous && (
+                  <span className="shrink-0 rounded bg-orange-50 px-1.5 py-0.5 text-[10px] text-orange-600">
+                    {t('detail.singleFileMode')}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-right font-mono text-[10px] text-macos-text-tertiary">
+                  {activeFile?.path || ''}
+                </span>
+                {activeStatus && <span className="shrink-0 text-[10px] text-macos-text-tertiary">{t(`detail.fileStatus.${activeStatus.status}`)}</span>}
+              </div>
+              {!continuous && fallbackReason && (
+                <div className="shrink-0 border-b border-orange-100 bg-orange-50 px-3 py-1.5 text-[11px] leading-4 text-orange-700" data-review-fallback-reason>
+                  {fallbackReason}
+                </div>
+              )}
+              <div
+                ref={diffScrollRef}
+                onScroll={handleDiffScroll}
+                className="min-h-0 flex-1 overflow-y-auto"
+                data-review-diff-scroll
+              >
+                {renderedFiles.map((file) => (
+                  <section
+                    key={file.path}
+                    ref={(node) => {
+                      if (node) sectionRefs.current.set(file.path, node)
+                      else sectionRefs.current.delete(file.path)
+                    }}
+                    className="border-b border-gray-100 last:border-b-0"
+                    data-review-file-section={file.path}
+                  >
+                    <ReviewFileSectionHeader file={file} />
+                    <ReviewFileDiffView file={file} />
+                  </section>
+                ))}
+              </div>
+            </div>
+
+            {!showSidebar && drawerOpen && (
+              <div className="absolute inset-0 z-30 flex" data-review-files-drawer>
+                <div
+                  className="flex h-full flex-col overflow-hidden rounded-r-xl border-r border-gray-200 bg-white shadow-xl"
+                  style={{ width: reviewDrawerWidth(sidebarWidth), maxWidth: 'calc(100% - 36px)' }}
+                  data-review-files-drawer-sheet
+                >
+                  <div className="flex h-9 shrink-0 items-center justify-between border-b border-gray-100 px-3">
+                    <span className="text-xs font-medium text-macos-text">{t('detail.filesButton', { count: files.length })}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDrawerOpen(false)}
+                      className="rounded p-1 text-macos-text-tertiary hover:bg-gray-100"
+                      aria-label={t('detail.close')}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    <ReviewFileNavigator
+                      files={files}
+                      activePath={activeFile?.path || ''}
+                      mode={viewMode}
+                      collapsed={collapsedDirs}
+                      onModeChange={changeViewMode}
+                      onToggleDirectory={toggleDirectory}
+                      onSelect={scrollToFile}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="min-w-0 flex-1 bg-black/10"
+                  aria-label={t('detail.close')}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
     </Modal>

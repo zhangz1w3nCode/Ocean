@@ -204,6 +204,109 @@ export interface DiffFilesResult {
   note?: string
 }
 
+export type ReviewFileStatus = 'added' | 'modified' | 'deleted' | 'renamed' | 'unchanged'
+
+export interface ReviewDetailDiffFile extends DiffFileResult {
+  status: ReviewFileStatus
+  // 仅 renamed：被重命名前的路径。正文的 before/after 仍是旧/新内容。
+  oldPath?: string
+}
+
+export interface ReviewDetailDiffResult {
+  files: ReviewDetailDiffFile[]
+  note?: string
+}
+
+/**
+ * 审核详情的逐文件差异：在 diffReviewFiles 之上补文件状态与保守的重命名识别。
+ *
+ * 重命名只在「一个删除路径 + 一个新增路径」剥完审核字段后内容完全相同、且两侧都只有
+ * 唯一候选时成立；内容相同但存在多个候选就降级为 D + A，不猜。这样统计与行级 diff 仍
+ * 全部来自 diffReviewFiles，不会出现第二套 diff 算法。
+ */
+export function diffReviewDetailFiles(
+  files: readonly DiffFileInput[],
+  opts?: { context?: number },
+): ReviewDetailDiffResult {
+  const normalized = files.map((file, index) => ({ ...file, index }))
+  const normalizedByPath = new Map(normalized.map((file) => [file.relPath, file]))
+  const groups = new Map<string, { added: typeof normalized; deleted: typeof normalized }>()
+  const groupFor = (key: string) => {
+    let group = groups.get(key)
+    if (!group) {
+      group = { added: [], deleted: [] }
+      groups.set(key, group)
+    }
+    return group
+  }
+
+  for (const file of normalized) {
+    if (file.binary) continue
+    if (file.before === null && file.after !== null) {
+      groupFor(stripReviewFields(file.after)).added.push(file)
+    } else if (file.before !== null && file.after === null) {
+      groupFor(stripReviewFields(file.before)).deleted.push(file)
+    }
+  }
+
+  const renamedDeleted = new Set<number>()
+  const renamedByIndex = new Map<number, string>()
+  for (const group of groups.values()) {
+    if (group.added.length !== 1 || group.deleted.length !== 1) continue
+    const added = group.added[0]
+    const deleted = group.deleted[0]
+    if (added.relPath === deleted.relPath) continue
+    renamedDeleted.add(deleted.index)
+    renamedByIndex.set(added.index, deleted.relPath)
+  }
+
+  const compared: Array<DiffFileInput & { sourceIndex: number }> = []
+  for (const file of normalized) {
+    if (renamedDeleted.has(file.index)) continue
+    const oldPath = renamedByIndex.get(file.index)
+    if (oldPath) {
+      const oldFile = normalizedByPath.get(oldPath)
+      compared.push({
+        relPath: file.relPath,
+        before: oldFile?.before ?? null,
+        after: file.after,
+        binary: file.binary,
+        sourceIndex: file.index,
+      })
+    } else {
+      compared.push({ ...file, sourceIndex: file.index })
+    }
+  }
+
+  const diffed = diffReviewFiles(compared, opts)
+  const out: ReviewDetailDiffFile[] = diffed.files.map((file, comparedIndex) => {
+    // diffReviewFiles 与输入一一对应且保持顺序；这里不再按路径反查，避免 O(n²)。
+    const source = compared[comparedIndex]
+    const oldPath = renamedByIndex.get(source.sourceIndex)
+    let status: ReviewFileStatus
+    if (oldPath) {
+      status = 'renamed'
+    } else if (source?.before === null && source?.after !== null) {
+      status = 'added'
+    } else if (source?.before !== null && source?.after === null) {
+      status = 'deleted'
+    } else if (
+      source &&
+      !source.binary &&
+      source.before !== null &&
+      source.after !== null &&
+      stripReviewFields(source.before) === stripReviewFields(source.after)
+    ) {
+      status = 'unchanged'
+    } else {
+      status = 'modified'
+    }
+    return { ...file, status, ...(oldPath ? { oldPath } : {}) }
+  })
+
+  return { files: out, ...(diffed.note ? { note: diffed.note } : {}) }
+}
+
 /**
  * 逐文件 diff：只比较剥离审核字段后的文本，二进制文件只标记不比较。
  * 纯函数（不读文件），review-actions 与 review-git 各自取数后共用这里。

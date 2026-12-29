@@ -158,6 +158,18 @@ const PLURAL_CASES: Array<{
   },
   { key: 'review:detail.fileCount', options: {}, one: '1 file', other: '2 files' },
   {
+    key: 'review:detail.deleteFilesSummary',
+    options: {},
+    one: 'Approval will delete 1 file (tracked, outside the snapshot)',
+    other: 'Approval will delete 2 files (tracked, outside the snapshot)',
+  },
+  {
+    key: 'review:detail.deleteFilesSummaryStale',
+    options: {},
+    one: 'This entry is stale; approval will be rejected. With --force, 1 file will be deleted (tracked, outside the snapshot)',
+    other: 'This entry is stale; approval will be rejected. With --force, 2 files will be deleted (tracked, outside the snapshot)',
+  },
+  {
     key: 'workflows:editor.skippedBinary',
     options: { files: 'a.bin' },
     one: '1 binary file was excluded from the review snapshot (originals unchanged): a.bin',

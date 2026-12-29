@@ -143,7 +143,27 @@
     "staleHint": "已过时：通过会被拒绝（会把线上内容回退到旧版本），请基于最新线上内容重新编辑后再提交。",
     "diffTitle": "变更对比",
     "loading": "加载中…",
-    "emptySnapshot": "快照文件为空"
+    "emptySnapshot": "快照文件为空",
+    "fileViewMode": "文件视图",
+    "tree": "树形",
+    "list": "列表",
+    "filesButton": "文件 ({{count}})",
+    "singleFileMode": "单文件模式",
+    "continuousFileLimit": "文件数超过 {{count}}，为避免卡顿已退回单文件 diff；左侧文件导航仍可用。",
+    "continuousSizeLimit": "文本总量超过 2 MiB，为避免卡顿已退回单文件 diff；左侧文件导航仍可用。",
+    "binaryPreviewTitle": "二进制文件，无法文本预览",
+    "binaryPreviewHint": "该文件不参与文本 diff，通过时也不会被改写或删除。",
+    "resizeFilesPane": "调整文件栏宽度",
+    "deleteFilesSummary": "本次通过会删除 {{count}} 个文件（已跟踪、不在快照内）",
+    "deleteFilesSummaryStale": "该条目已过时，通过会被拒绝；若用 --force 强制通过，将删除 {{count}} 个文件（已跟踪、不在快照内）",
+    "fileStatus": {
+      "added": "新增",
+      "modified": "修改",
+      "deleted": "删除",
+      "renamed": "重命名",
+      "unchanged": "无变化",
+      "binary": "二进制"
+    }
   },
   "settings": {
     "title": "资产 git 托管",

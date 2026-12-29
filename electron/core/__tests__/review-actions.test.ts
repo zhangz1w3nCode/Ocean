@@ -259,4 +259,35 @@ describe('review-actions', () => {
     const newTs = enqueue(root, { kind: 'nodes', name: '新', files: [{ relPath: '新.md', content: '---\nname: 新\n---\n' }] }).timestamp!
     expect(getEntryDetail(root, 'nodes', '新', newTs).files![0].liveContent).toBeNull()
   })
+
+  it('桌面详情可包含快照外删除文件（HEAD 旧内容）与二进制节点；默认口径保持旧行为', () => {
+    const root = setup((r) => {
+      const skill = path.join(r, '.ocean', 'skills', 'demo')
+      fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true })
+      fs.mkdirSync(path.join(skill, 'assets'), { recursive: true })
+      fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: demo\n---\n\n旧正文\n')
+      fs.writeFileSync(path.join(skill, 'scripts', 'old.md'), '旧指南第一行\n旧指南第二行\n')
+      fs.writeFileSync(path.join(skill, 'assets', 'logo.bin'), Buffer.from([0, 1, 2, 3]))
+    })
+    const ts = enqueue(root, {
+      kind: 'skills',
+      name: 'demo',
+      files: [
+        { relPath: 'SKILL.md', content: '---\nname: demo\n---\n\n新正文\n' },
+        { relPath: 'scripts/new.md', content: '# 新增\n' },
+      ],
+    }).timestamp!
+
+    const oldDefault = getEntryDetail(root, 'skills', 'demo', ts)
+    expect(oldDefault.files!.map((file) => file.path).sort()).toEqual(['SKILL.md', 'scripts/new.md'])
+
+    const detail = getEntryDetail(root, 'skills', 'demo', ts, { includeNonSnapshotFiles: true })
+    const deleted = detail.files!.find((file) => file.path === 'scripts/old.md')
+    expect(deleted).toMatchObject({ status: 'deleted', adds: 0, liveContent: '旧指南第一行\n旧指南第二行\n' })
+    expect(deleted!.dels).toBeGreaterThan(0)
+    const binary = detail.files!.find((file) => file.path === 'assets/logo.bin')
+    expect(binary).toMatchObject({ binary: true, liveContent: null, adds: 0, dels: 0 })
+    expect(detail.binaryFiles).toContain('assets/logo.bin')
+    expect(detail.deletedFiles).toContain('scripts/old.md')
+  })
 })

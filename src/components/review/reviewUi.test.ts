@@ -12,6 +12,8 @@ vi.mock('react-diff-viewer-continued', async () => {
     oldValue?: string
     newValue?: string
     splitView?: boolean
+    hideSummary?: boolean
+    showDiffOnly?: boolean
     styles?: { diffContainer?: { minWidth?: string | number } }
   }
   return {
@@ -22,6 +24,8 @@ vi.mock('react-diff-viewer-continued', async () => {
           'data-review-diff': 'stub',
           'data-split-view': String(props.splitView),
           'data-diff-container-min-width': String(props.styles?.diffContainer?.minWidth ?? ''),
+          'data-hide-summary': String(props.hideSummary),
+          'data-show-diff-only': String(props.showDiffOnly),
         },
         `${props.oldValue ?? ''}<<<DIFF>>>${props.newValue ?? ''}`,
       ),
@@ -35,6 +39,8 @@ import { ReviewRejectModal } from './ReviewRejectModal'
 import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
 import { AssetHistorySection } from './AssetHistorySection'
+import { Modal, setLayout } from '../ui/Modal'
+import { initI18n } from '../../i18n'
 
 // Modal 用 window.innerWidth 计算初始尺寸（SSR 无 DOM），这里给最小桩
 ;(globalThis as unknown as { window: unknown }).window = { innerWidth: 1200, innerHeight: 800 }
@@ -83,7 +89,7 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     const detail = renderToString(createElement(ReviewDetailModal, {
       isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
     }))
-    expect(detail).toContain('变更对比')
+    expect(detail).toContain('快照文件为空')
     const reject = renderToString(createElement(ReviewRejectModal, {
       isOpen: true, onClose: () => {}, onConfirm: () => {},
     }))
@@ -98,7 +104,8 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
     }))
     expect(detail).not.toContain('h-[420px]')
-    expect(detail).toContain('flex-1 min-h-[120px] max-h-fit overflow-auto')
+    expect(detail).toContain('relative flex min-h-[120px] flex-1')
+    expect(detail).not.toContain('relative flex min-h-[120px] flex-1 overflow-hidden rounded-lg border border-gray-100')
     // Modal body：定高 + 可滚（overflow-y-auto），不是 overflow-hidden
     expect(detail).toContain('overflow-y-auto')
     expect(detail).not.toMatch(/flex-1 min-h-0 flex flex-col select-text overflow-hidden/)
@@ -112,12 +119,49 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     }))
     // 800 - 80 = 720，且小于 760 上限
     expect(detail).toContain('height:720px')
+    // 没有用户持久化尺寸时，审核详情的新默认宽度是 1160（旧 xl 是 672）
+    expect(detail).toContain('width:1160px')
     // 没改 size 档位，也没打开 autoHeight（autoHeight 会改 body overflow 语义）
     const reject = renderToString(createElement(ReviewRejectModal, {
       isOpen: true, onClose: () => {}, onConfirm: () => {},
     }))
     expect(reject).toContain('height:280px')
     expect(reject).not.toContain('height:720px')
+  })
+
+  it('初始宽度升级只命中旧默认 672，不覆盖用户手动宽度', () => {
+    setLayout('review-width-legacy-test', {
+      pos: { x: 10, y: 40 },
+      dim: { width: 672, height: 720 },
+    })
+    const upgraded = renderToString(createElement(Modal, {
+      isOpen: true,
+      onClose: () => {},
+      title: '',
+      layoutKey: 'review-width-legacy-test',
+      size: 'xl',
+      initialWidth: 1160,
+      initialMaxHeight: 760,
+      children: createElement('div', null, 'content'),
+    }))
+    expect(upgraded).toContain('width:1160px')
+
+    setLayout('review-width-manual-test', {
+      pos: { x: 10, y: 40 },
+      dim: { width: 900, height: 720 },
+    })
+    const preserved = renderToString(createElement(Modal, {
+      isOpen: true,
+      onClose: () => {},
+      title: '',
+      layoutKey: 'review-width-manual-test',
+      size: 'xl',
+      initialWidth: 1160,
+      initialMaxHeight: 760,
+      children: createElement('div', null, 'content'),
+    }))
+    expect(preserved).toContain('width:900px')
+    expect(preserved).not.toContain('width:1160px')
   })
 
   it('基线已过时（stale）：卡片与详情都标「已过时」并给原因（不是静默禁用通过）', () => {    const staleEntry = { ...entry, stale: true }
@@ -166,9 +210,8 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
   })
 
   // 过时条目（基线已落后）：现在通过会被后端拒绝，删除只会在 --force 强过时发生。
-  // 与能正常通过的条目共用同一句常量（deletedFilesSummary），但措辞必须区分，
-  // 否则看起来就是「点通过就会删」。
-  it('过时条目的删除提示：写明「通过会被拒绝 / 仅 --force 才会删」（与 CLI 同一句文案）', () => {
+  // 桌面端经 review i18n 使用独立措辞；CLI 仍保留 deletedFilesSummary，两者语义一致。
+  it('过时条目的删除提示：写明「通过会被拒绝 / 仅 --force 才会删」', () => {
     const stale = renderToString(createElement(DeleteFilesNote, { files: ['nodes/局部2.md'], stale: true }))
     expect(stale).toContain('该条目已过时')
     expect(stale).toContain('通过会被拒绝')
@@ -180,6 +223,35 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     const normal = renderToString(createElement(DeleteFilesNote, { files: ['nodes/局部2.md'] }))
     expect(normal).toContain('本次通过会删除')
     expect(normal).not.toContain('已过时')
+  })
+
+  it('删除提示跟随 en-US / zh-CN 本地化，普通与 stale 都不漏中文、冒号为 ASCII', async () => {
+    await initI18n('en-US')
+    try {
+      const normalOne = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'] }))
+      const normalTwo = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md', 'nodes/b.md'] }))
+      const staleOne = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'], stale: true }))
+      const staleTwo = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md', 'nodes/b.md'], stale: true }))
+      expect(normalOne).toContain('Approval will delete 1 file (tracked, outside the snapshot):')
+      expect(normalTwo).toContain('Approval will delete 2 files (tracked, outside the snapshot):')
+      expect(staleOne).toContain('This entry is stale; approval will be rejected. With --force, 1 file will be deleted (tracked, outside the snapshot):')
+      expect(staleTwo).toContain('This entry is stale; approval will be rejected. With --force, 2 files will be deleted (tracked, outside the snapshot):')
+      for (const html of [normalOne, normalTwo, staleOne, staleTwo]) {
+        expect(html).not.toContain('本次通过会删除')
+        expect(html).not.toContain('该条目已过时')
+        expect(html).not.toContain('通过会被拒绝')
+        expect(html).not.toContain('）：')
+      }
+    } finally {
+      await initI18n('zh-CN')
+    }
+
+    const zhNormal = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'] }))
+    const zhStale = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'], stale: true }))
+    expect(zhNormal).toContain('本次通过会删除 1 个文件（已跟踪、不在快照内）:')
+    expect(zhStale).toContain('该条目已过时，通过会被拒绝；若用 --force 强制通过，将删除 1 个文件（已跟踪、不在快照内）:')
+    expect(zhNormal).not.toContain('）：')
+    expect(zhStale).not.toContain('）：')
   })
 
   // 提示块单行摘要（弹窗高度有限，多块提示会把 diff 挤没）：折叠只看一行，展开必须能看全。
@@ -202,6 +274,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: '巡检.md',
       liveContent: '---\nname: 巡检\ndescription: 旧描述\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
       snapshotContent: '---\nname: 巡检\ndescription: 新描述\nreviewStatus: pending\n---\n\n正文\n',
+      status: 'modified' as const,
+      adds: 1,
+      dels: 1,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     // 审核字段不能出现在 diff 输入里（否则 pending → approved 会淹没真实变更）
@@ -217,6 +292,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: '巡检.md',
       liveContent: '---\nname: 巡检\nreviewStatus: approved\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n',
       snapshotContent: '---\nname: 巡检\nreviewStatus: pending\n---\n\n正文\n',
+      status: 'unchanged' as const,
+      adds: 0,
+      dels: 0,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     expect(html).toContain('无内容变化（仅审核字段变化）')
@@ -228,6 +306,9 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: '巡检.md',
       liveContent: '---\nname: 巡检\nreviewStatus: approved\n---\n\n旧正文\n',
       snapshotContent: '---\nname: 巡检\nreviewStatus: pending\n---\n\n新正文\n',
+      status: 'modified' as const,
+      adds: 1,
+      dels: 1,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     expect(html).toContain('新正文')
@@ -255,10 +336,16 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       path: 'meta-data/flow.json',
       liveContent: '{\n  "nodes": []\n}\n',
       snapshotContent: '{\n  "nodes": [\n    { "id": "n1" }\n  ]\n}\n',
+      status: 'modified' as const,
+      adds: 2,
+      dels: 1,
     }
     const html = renderToString(createElement(ReviewFileDiffView, { file }))
     expect(html).toContain('data-split-view="false"')
     // 覆盖 diffContainer.minWidth —— 库默认 1000px 是本次溢出的直接原因
     expect(html).toContain('data-diff-container-min-width="unset"')
+    // owner 要求：不要库自带变更统计条（绿色方块），也不要折叠块的 @@ 行。
+    expect(html).toContain('data-hide-summary="true"')
+    expect(html).toContain('data-show-diff-only="false"')
   })
 })

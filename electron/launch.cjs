@@ -3075,7 +3075,9 @@ ipcMain.handle('review-detail', (_, kind, name, timestamp) => {
   try {
     const root = getProjectRoot()
     const { actions, queue } = reviewCore()
-    const detail = actions.getEntryDetail(root, kind, name, timestamp)
+    // 桌面详情需要连续 diff 的完整文件集合：除快照文件外，还要带上快照外已跟踪的
+    // 删除文件（含 HEAD 旧内容）与二进制文件。CLI show 不带该选项，行为保持不变。
+    const detail = actions.getEntryDetail(root, kind, name, timestamp, { includeNonSnapshotFiles: true })
     if (!detail.success) return detail
     return {
       success: true,

@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   REVIEW_FIELDS_NOTE,
+  diffReviewDetailFiles,
   diffLines,
   diffReviewFiles,
   hasVisibleDiff,
@@ -59,6 +60,61 @@ describe('stripReviewFields：只剥审核字段', () => {
   it('frontmatter 只有审核字段时连同空壳一起去掉，不留假差异', () => {
     const onlyReview = '---\nreviewStatus: pending\nreviewedAt: 2026-01-01T00:00:00.000Z\n---\n\n正文\n'
     expect(stripReviewFields(onlyReview)).toBe('正文\n')
+  })
+})
+
+describe('diffReviewDetailFiles：状态、统计与保守重命名', () => {
+  it('A/M/D/U 状态与行数都来自 diffReviewFiles；删除是完整 deletion diff', () => {
+    const res = diffReviewDetailFiles([
+      { relPath: 'added.md', before: null, after: 'a\nb\n' },
+      { relPath: 'modified.md', before: 'old\n', after: 'new\n' },
+      { relPath: 'deleted.md', before: 'gone-1\ngone-2\n', after: null },
+      {
+        relPath: 'unchanged.md',
+        before: '---\nreviewStatus: approved\n---\nbody\n',
+        after: '---\nreviewStatus: pending\n---\nbody\n',
+      },
+    ])
+    expect(res.files.map((file) => [file.relPath, file.status, file.adds, file.dels])).toEqual([
+      ['added.md', 'added', 2, 0],
+      ['modified.md', 'modified', 1, 1],
+      ['deleted.md', 'deleted', 0, 2],
+      ['unchanged.md', 'unchanged', 0, 0],
+    ])
+    expect(res.files[2].diff).toContain('-gone-1\n-gone-2')
+  })
+
+  it('唯一删除 + 唯一新增且剥完审核字段完全相同 → renamed', () => {
+    const res = diffReviewDetailFiles([
+      {
+        relPath: 'references/new.md',
+        before: null,
+        after: '---\nreviewStatus: pending\n---\n同一份内容\n',
+      },
+      {
+        relPath: 'references/old.md',
+        before: '---\nreviewStatus: approved\n---\n同一份内容\n',
+        after: null,
+      },
+    ])
+    expect(res.files).toHaveLength(1)
+    expect(res.files[0]).toMatchObject({
+      relPath: 'references/new.md',
+      oldPath: 'references/old.md',
+      status: 'renamed',
+      adds: 0,
+      dels: 0,
+    })
+  })
+
+  it('同一内容存在多个候选时不猜，降级为 D + A', () => {
+    const res = diffReviewDetailFiles([
+      { relPath: 'new.md', before: null, after: 'same\n' },
+      { relPath: 'old-a.md', before: 'same\n', after: null },
+      { relPath: 'old-b.md', before: 'same\n', after: null },
+    ])
+    expect(res.files.map((file) => file.status).sort()).toEqual(['added', 'deleted', 'deleted'])
+    expect(res.files.some((file) => file.status === 'renamed')).toBe(false)
   })
 })
 
