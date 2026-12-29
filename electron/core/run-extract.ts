@@ -3,6 +3,8 @@
 // 设计要点（schema 前置、LLM 只填事实、类型由规则算）：
 // - 模型只输出 claim / scope / evidence_quote / flags / confidence，绝不输出结论类型。
 // - 类型由 decideCandidateType 按固定顺序判定；再按类型校验必填字段，缺一降级 undetermined。
+// - 代码侧另有一致性守卫（不依赖 prompt）：六个类型 flag 全真/全假按低置信 undetermined；
+//   claim 无祈使词却 imperative=true 时降为 false 并记 flagAdjustments。
 // - evidence_quote 必须是锚点窗口内某条事件 content 的逐字子串；否则整条 candidate 作废
 //   （status=discarded + discardReason），这条硬校验不放宽。
 // - 每条候选单独落盘到 .ocean/candidates/<candidate_id>.json；不写数据库、不碰其它资产。
@@ -23,6 +25,7 @@ import {
   writeCandidate,
   type CandidateFlags,
   type CandidateType,
+  type FlagAdjustment,
   type RunCandidate,
 } from './run-candidate'
 import { readExtractConfig, type ExtractConfig } from './run-extract-config'
@@ -51,6 +54,8 @@ export class ExtractJsonError extends Error {
 
 const EXTRACT_INSTRUCTIONS = `你是自我进化链路的事实抽取器。下面给你一个锚点（失败、纠正、验证或决策）以及它前后若干条 run 事件。请只从窗口内提取事实，不要推断窗口里不存在的结论。
 
+注意：flags 判断的是「你输出的这条 claim 本身是不是某种形态」，不是「窗口里是否出现过某种内容」。窗口里出现过命令、步骤或工具，并不代表 claim 就是规则/步骤/工具清单。
+
 只输出一个 JSON 对象，不要 markdown 代码块，不要解释，不要输出 type 字段。`
 
 const EXTRACT_SCHEMA_DIRECTIVE = `JSON 字段必须齐全：
@@ -70,18 +75,50 @@ const EXTRACT_SCHEMA_DIRECTIVE = `JSON 字段必须齐全：
   "confidence": 0.0
 }
 
-flags 判定口径：
-- imperative: 窗口里出现明确的命令式规则或要求（必须/禁止/always/never 等）
-- has_reproduction: 包含可复现问题所需的环境、输入或步骤
-- has_steps: 包含可执行的步骤序列
-- has_tool_list: 包含需要或使用的工具/命令清单
-- has_io_contract: 描述节点或接口的输入输出契约
-- is_task_state: 描述任务当前状态或进度
-- is_role_definition: 描述角色或职责定义
+flags 判定口径（判断的是「你输出的这条 claim 本身是不是 X 的形态」，不是「窗口里是否出现过 X」）：
+- imperative：仅当 claim 本身是祈使句/规则句（含有 必须/禁止/务必/不得/严禁/应当/always/never 等）时为 true；claim 只是在描述某次失败、某条命令或某个事实时一律 false。
+- has_reproduction：仅当 claim 本身包含复现所需的环境、命令或输入时为 true；只说“X 失败了”而没有复现要素时 false。
+- has_steps：仅当 claim 本身是一个有序步骤序列时为 true；窗口里发生过多个事件不等于 claim 有步骤。
+- has_tool_list：仅当 claim 本身需要或列出工具/命令清单时为 true。
+- has_io_contract：仅当 claim 本身声明了输入与输出（契约）时为 true。
+- is_task_state：仅当 claim 本身描述某次任务的状态或进度时为 true。
+- is_role_definition：仅当 claim 本身定义角色或职责时为 true。
+一致性要求：六个类型 flag（imperative/has_reproduction/has_steps/has_tool_list/has_io_contract/is_task_state）不应全部为 true，也不应全部为 false；出现这种情况说明你把「窗口里出现过」误当成「claim 是」，请逐项按 claim 重判。多数单点描述的 claim 只有 1 个 flag 为 true。
 confidence 为 0 到 1 的数字。`
 
+const EXTRACT_FEW_SHOT = `## 判例（few-shot）：每条都判断 claim 本身，不判断窗口里出现什么
+
+### 判例 1（rule）
+窗口：
+seq 1 | role=user | 内容：这个仓库构建老是失败
+seq 2 | role=assistant | 内容：构建前必须先确认 package.json 位于仓库根目录，禁止在子目录直接构建
+seq 3 | kind=tool_result | status=failed | 内容：ENOENT: no such file or directory, open 'package.json'
+正确输出：
+{"claim":"构建前必须先确认 package.json 位于仓库根目录，禁止在子目录直接构建","scope":"仓库根目录","evidence_quote":"构建前必须先确认 package.json 位于仓库根目录，禁止在子目录直接构建","flags":{"imperative":true,"has_reproduction":false,"has_steps":false,"has_tool_list":false,"has_io_contract":false,"is_task_state":false,"is_role_definition":false},"confidence":0.9}
+
+### 判例 2（knowledge；窗口里有命令，但结论不是规则）
+窗口：
+seq 1 | kind=tool_call | tool=exec_command | 内容：rg 'a==b' README.md
+seq 2 | kind=tool_result | status=failed | 内容：zsh:1: == not found
+seq 3 | role=assistant | 内容：未加引号的 == 被 zsh 当成语法了
+正确输出：
+{"claim":"在 zsh 下把 == 作为未加引号的命令行参数会报 zsh:1: == not found，加引号后不再报错","scope":"zsh + exec_command","evidence_quote":"zsh:1: == not found","flags":{"imperative":false,"has_reproduction":true,"has_steps":false,"has_tool_list":false,"has_io_contract":false,"is_task_state":false,"is_role_definition":false},"confidence":0.85}
+
+### 判例 3（skill）
+窗口：
+seq 1 | role=user | 内容：怎么在本地验证服务起来了
+seq 2 | role=assistant | 内容：先看端口占用，再启动 dev server，最后 curl /health 确认返回 200
+正确输出：
+{"claim":"本地服务健康检查步骤：先查端口占用，再启动 dev server，最后 curl /health 确认返回 200","scope":"本地开发环境","evidence_quote":"先看端口占用，再启动 dev server，最后 curl /health 确认返回 200","flags":{"imperative":false,"has_reproduction":false,"has_steps":true,"has_tool_list":true,"has_io_contract":false,"is_task_state":false,"is_role_definition":false},"confidence":0.8}
+
+### 判例 4（resource）
+窗口：
+seq 1 | role=assistant | 内容：重命名知识卡片：打开卡片 -> 修改 title 字段 -> 保存并刷新
+正确输出：
+{"claim":"重命名知识卡片的步骤：打开卡片，修改 title 字段，保存并刷新","scope":"知识卡片","evidence_quote":"打开卡片 -> 修改 title 字段 -> 保存并刷新","flags":{"imperative":false,"has_reproduction":false,"has_steps":true,"has_tool_list":false,"has_io_contract":false,"is_task_state":false,"is_role_definition":false},"confidence":0.75}`
+
 /** promptVersion 只由模板与输出格式约束决定；改模板必须换版本。 */
-export const EXTRACT_PROMPT_VERSION = sha256(`${EXTRACT_INSTRUCTIONS}\n${EXTRACT_SCHEMA_DIRECTIVE}`).slice(0, 12)
+export const EXTRACT_PROMPT_VERSION = sha256(`${EXTRACT_INSTRUCTIONS}\n${EXTRACT_SCHEMA_DIRECTIVE}\n${EXTRACT_FEW_SHOT}`).slice(0, 12)
 
 /** 单条事件进 prompt 的内容上限；截断只影响输入，不影响 evidence 校验（校验用原文）。 */
 export const EXTRACT_EVENT_CONTENT_LIMIT = 8000
@@ -181,7 +218,7 @@ function renderEvents(payload: ExtractPayload): string {
 }
 
 export function renderExtractPrompt(payload: ExtractPayload): string {
-  return [EXTRACT_INSTRUCTIONS, EXTRACT_SCHEMA_DIRECTIVE, renderAnchor(payload.anchor), renderEvents(payload)].join('\n\n')
+  return [EXTRACT_INSTRUCTIONS, EXTRACT_SCHEMA_DIRECTIVE, EXTRACT_FEW_SHOT, renderAnchor(payload.anchor), renderEvents(payload)].join('\n\n')
 }
 
 export function summarizePayload(
@@ -322,6 +359,54 @@ export function parseExtractFacts(raw: string): ExtractFacts {
   }
 }
 
+/** 参与类型判定的六个 flag；is_role_definition 不决定类型，不参与退化判断。 */
+const TYPE_DECISION_FLAGS: (keyof CandidateFlags)[] = [
+  'imperative',
+  'has_reproduction',
+  'has_steps',
+  'has_tool_list',
+  'has_io_contract',
+  'is_task_state',
+]
+
+/** claim 里出现这些词时，才认为它有祈使/规则语义。 */
+const IMPERATIVE_WORDING_RE = /(必须|禁止|务必|不得|严禁|切勿|应当|\balways\b|\bnever\b|\bmust\b|\bshall\b|\brequired\b|\bforbidden\b|do not|don't)/i
+
+export function hasImperativeWording(claim: string): boolean {
+  return IMPERATIVE_WORDING_RE.test(typeof claim === 'string' ? claim : '')
+}
+
+export interface FlagConsistency {
+  /** 参与类型判定的有效 flags（一致性纠偏后的值）。 */
+  flags: CandidateFlags
+  /** 六个类型 flag 全真/全假时为低置信原因，否则 null。 */
+  lowConfidenceReason: 'all_flags_true' | 'all_flags_false' | null
+  /** 一致性改写记录。 */
+  flagAdjustments: FlagAdjustment[]
+}
+
+/**
+ * 代码侧一致性守卫（不依赖 prompt 是否遵守）：
+ * - 六个类型 flag 全为 true 或全为 false：整组标记已失真，按低置信原因强制 undetermined。
+ *   退化判断基于模型「原始」flags（在 imperative 纠偏之前快照），因此即使随后纠偏了 imperative，
+ *   只要原始六个 flag 全真/全假，仍会记 lowConfidenceReason 并按 undetermined 处理。
+ * - claim 没有祈使词却 imperative=true：降为 false 并记录，避免「描述事实」被固定顺序判成 rule。
+ *   该纠偏无论是否退化都执行并记录；最终下发的 flags 是纠偏后的有效值。
+ */
+export function applyFlagConsistency(claim: string, rawFlags: CandidateFlags): FlagConsistency {
+  const allTrue = TYPE_DECISION_FLAGS.every((flag) => rawFlags[flag] === true)
+  const allFalse = TYPE_DECISION_FLAGS.every((flag) => rawFlags[flag] === false)
+  const flags = { ...rawFlags }
+  const flagAdjustments: FlagAdjustment[] = []
+  if (flags.imperative && !hasImperativeWording(claim)) {
+    flags.imperative = false
+    flagAdjustments.push({ flag: 'imperative', from: true, to: false, reason: 'imperative_without_imperative_wording' })
+  }
+  const lowConfidenceReason: FlagConsistency['lowConfidenceReason'] =
+    allTrue ? 'all_flags_true' : allFalse ? 'all_flags_false' : null
+  return { flags, lowConfidenceReason, flagAdjustments }
+}
+
 /** 固定顺序；模型不参与。 */
 export function decideCandidateType(flags: CandidateFlags): CandidateType {
   if (flags.imperative) return 'rule'
@@ -336,6 +421,12 @@ export interface TypeDecision {
   type: CandidateType
   downgradedFrom?: CandidateType
   downgradeReason?: string
+  /** 退化 flag（全真/全假）强制 undetermined 的原因。 */
+  lowConfidenceReason?: string
+  /** 一致性守卫后的有效 flags，供 buildCandidate 落盘。 */
+  effectiveFlags?: CandidateFlags
+  /** 一致性改写记录。 */
+  flagAdjustments?: FlagAdjustment[]
 }
 
 function downgrade(from: CandidateType, reason: string): TypeDecision {
@@ -355,24 +446,46 @@ export function resolveCandidateType(
   evidenceSeq: number | null,
   anchor: RunAnchor,
 ): TypeDecision {
-  const base = decideCandidateType(facts.flags)
-  if (base === 'undetermined') return { type: 'undetermined' }
+  const consistency = applyFlagConsistency(facts.claim, facts.flags)
+  const effectiveFlags = consistency.flags
+  const flagAdjustments = consistency.flagAdjustments.length > 0 ? consistency.flagAdjustments : undefined
+  const withMeta = (decision: TypeDecision): TypeDecision => ({ ...decision, effectiveFlags, flagAdjustments })
+  if (consistency.lowConfidenceReason) {
+    return withMeta({ type: 'undetermined', lowConfidenceReason: consistency.lowConfidenceReason })
+  }
+  const base = decideCandidateType(effectiveFlags)
+  if (base === 'undetermined') return withMeta({ type: 'undetermined' })
   if (base === 'knowledge') {
-    if (facts.scope.trim() === '') return downgrade(base, 'missing_scope')
-    if (evidenceSeq === null) return downgrade(base, 'missing_evidence')
+    if (facts.scope.trim() === '') return withMeta(downgrade(base, 'missing_scope'))
+    if (evidenceSeq === null) return withMeta(downgrade(base, 'missing_evidence'))
   }
   if (base === 'rule') {
     const counterexampleAnchor = anchor.kind === 'tool_failure' || anchor.kind === 'user_correction'
     const cited = evidenceSeq !== null && anchor.evidenceSeqs.includes(evidenceSeq)
-    if (!counterexampleAnchor || !cited) return downgrade(base, 'missing_counterexample_evidence')
+    if (!counterexampleAnchor || !cited) return withMeta(downgrade(base, 'missing_counterexample_evidence'))
   }
   if (base === 'skill') {
-    if (!facts.flags.has_steps) return downgrade(base, 'missing_has_steps')
-    if (!facts.flags.has_tool_list) return downgrade(base, 'missing_has_tool_list')
+    if (!effectiveFlags.has_steps) return withMeta(downgrade(base, 'missing_has_steps'))
+    if (!effectiveFlags.has_tool_list) return withMeta(downgrade(base, 'missing_has_tool_list'))
   }
-  if (base === 'node' && !facts.flags.has_io_contract) return downgrade(base, 'missing_has_io_contract')
-  if (base === 'memory' && !facts.flags.is_task_state) return downgrade(base, 'missing_is_task_state')
-  return { type: base }
+  if (base === 'node' && !effectiveFlags.has_io_contract) return withMeta(downgrade(base, 'missing_has_io_contract'))
+  if (base === 'memory' && !effectiveFlags.is_task_state) return withMeta(downgrade(base, 'missing_is_task_state'))
+  return withMeta({ type: base })
+}
+
+/** 证据已判废时的类型标签：不走反例校验，仅应用一致性守卫，便于排查。 */
+function decideTypeWithoutEvidenceValidation(facts: ExtractFacts): TypeDecision {
+  const consistency = applyFlagConsistency(facts.claim, facts.flags)
+  const flagAdjustments = consistency.flagAdjustments.length > 0 ? consistency.flagAdjustments : undefined
+  if (consistency.lowConfidenceReason) {
+    return {
+      type: 'undetermined',
+      lowConfidenceReason: consistency.lowConfidenceReason,
+      effectiveFlags: consistency.flags,
+      flagAdjustments,
+    }
+  }
+  return { type: decideCandidateType(consistency.flags), effectiveFlags: consistency.flags, flagAdjustments }
 }
 
 /**
@@ -473,10 +586,12 @@ function buildCandidate(
       temperature: model.temperature,
     },
     status,
-    flags: facts.flags,
+    flags: decision.effectiveFlags ?? facts.flags,
     confidence: facts.confidence,
   }
   if (discardReason) candidate.discardReason = discardReason
+  if (decision.lowConfidenceReason) candidate.lowConfidenceReason = decision.lowConfidenceReason
+  if (decision.flagAdjustments) candidate.flagAdjustments = decision.flagAdjustments
   if (decision.downgradedFrom) {
     candidate.typeDowngradedFrom = decision.downgradedFrom
     candidate.typeDowngradeReason = decision.downgradeReason
@@ -627,7 +742,7 @@ export async function extractRun(
     const evidenceSeq = findEvidenceSeq(anchor, windowEvents, facts.evidence_quote)
     if (evidenceSeq === null) {
       const candidate = buildCandidate(
-        runId, anchor, facts, null, { type: decideCandidateType(facts.flags) }, request,
+        runId, anchor, facts, null, decideTypeWithoutEvidenceValidation(facts), request,
         'discarded', 'evidence_quote_not_in_window',
       )
       writeCandidate(root, candidate)

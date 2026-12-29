@@ -20,12 +20,15 @@ import {
 } from '../run-extract-config'
 import {
   EXTRACT_PROMPT_VERSION,
+  applyFlagConsistency,
   buildExtractPayload,
   decideCandidateType,
   emptyExtractFacts,
   extractRun,
   findEvidenceSeq,
+  hasImperativeWording,
   parseExtractFacts,
+  renderExtractPrompt,
   resolveCandidateType,
   type ExtractModelClient,
   type ExtractModelRequest,
@@ -199,20 +202,137 @@ describe('类型判定（固定顺序，模型不参与）', () => {
     const toolAnchor = anchors.find((anchor) => anchor.kind === 'tool_failure')!
     const knowledge = emptyExtractFacts()
     knowledge.flags.has_reproduction = true
-    expect(resolveCandidateType(knowledge, 4, toolAnchor)).toEqual({
+    expect(resolveCandidateType(knowledge, 4, toolAnchor)).toMatchObject({
       type: 'undetermined', downgradedFrom: 'knowledge', downgradeReason: 'missing_scope',
     })
 
     const rule = emptyExtractFacts()
+    rule.claim = '构建前必须确认 package.json 位于项目根目录'
     rule.flags.imperative = true
     rule.scope = 'repo'
     // 验证锚不是反例锚：即使 evidence 命中，也降级
     const decisionAnchor: RunAnchor = { ...toolAnchor, kind: 'decision', evidenceSeqs: [5] }
-    expect(resolveCandidateType(rule, 5, decisionAnchor)).toEqual({
+    expect(resolveCandidateType(rule, 5, decisionAnchor)).toMatchObject({
       type: 'undetermined', downgradedFrom: 'rule', downgradeReason: 'missing_counterexample_evidence',
     })
     // tool_failure 锚 + 引用锚点 evidenceSeq：rule 成立
     expect(resolveCandidateType(rule, 4, toolAnchor).type).toBe('rule')
+  })
+})
+
+describe('一致性守卫（代码侧，不依赖 prompt）', () => {
+  const flags = (overrides: Partial<Record<string, boolean>> = {}) => ({
+    imperative: false,
+    has_reproduction: false,
+    has_steps: false,
+    has_tool_list: false,
+    has_io_contract: false,
+    is_task_state: false,
+    is_role_definition: false,
+    ...overrides,
+  })
+
+  it('六个类型 flag 全 true → 低置信 undetermined，记 lowConfidenceReason', async () => {
+    const allTrue = flags({ imperative: true, has_reproduction: true, has_steps: true, has_tool_list: true, has_io_contract: true, is_task_state: true })
+    const consistency = applyFlagConsistency('必须遵守的规则', allTrue)
+    expect(consistency.lowConfidenceReason).toBe('all_flags_true')
+    expect(consistency.flagAdjustments).toEqual([])
+
+    const anchors = await setup()
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({
+        claim: '工具 exec_command 失败，输出包含 zsh:1: == not found 错误',
+        scope: 'zsh',
+        evidence_quote: "ENOENT: no such file or directory, open 'package.json'",
+        flags: allTrue,
+        confidence: 0.9,
+      }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client, anchorId: anchors[0].anchor_id })
+    const candidate = result.candidates[0]
+    expect(candidate.status).toBe('proposed')
+    expect(candidate.type).toBe('undetermined')
+    expect(candidate.lowConfidenceReason).toBe('all_flags_true')
+    // 原始六个 flag 全真即记低置信；imperative 同时因 claim 无祈使词被纠偏
+    expect(candidate.flags?.imperative).toBe(false)
+    expect(candidate.flagAdjustments?.[0]).toMatchObject({ flag: 'imperative', from: true, to: false })
+  })
+
+  it('六个类型 flag 全 false → 低置信 undetermined，记 lowConfidenceReason', async () => {
+    const allFalse = flags()
+    const consistency = applyFlagConsistency('设计在 2026-12-04 冻结，但 description 与评论冲突', allFalse)
+    expect(consistency.lowConfidenceReason).toBe('all_flags_false')
+
+    const anchors = await setup()
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({
+        claim: '设计在 2026-12-04 冻结，但 description 与评论冲突',
+        scope: '',
+        evidence_quote: "ENOENT: no such file or directory, open 'package.json'",
+        flags: allFalse,
+        confidence: 0.4,
+      }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client, anchorId: anchors[0].anchor_id })
+    const candidate = result.candidates[0]
+    expect(candidate.type).toBe('undetermined')
+    expect(candidate.lowConfidenceReason).toBe('all_flags_false')
+    expect(candidate.flags).toEqual(allFalse)
+  })
+
+  it('claim 无祈使词却 imperative=true → 降为 false 并记录，不判 rule', async () => {
+    const contradict = flags({ imperative: true })
+    expect(hasImperativeWording('工具执行失败了')).toBe(false)
+    const consistency = applyFlagConsistency('工具执行失败了', contradict)
+    expect(consistency.lowConfidenceReason).toBeNull()
+    expect(consistency.flags.imperative).toBe(false)
+    expect(consistency.flagAdjustments).toEqual([
+      { flag: 'imperative', from: true, to: false, reason: 'imperative_without_imperative_wording' },
+    ])
+
+    const anchors = await setup()
+    const toolAnchor = anchors.find((anchor) => anchor.kind === 'tool_failure')!
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({
+        claim: '工具 exec_command 失败，输出包含 ENOENT 错误',
+        scope: 'repo',
+        evidence_quote: "ENOENT: no such file or directory, open 'package.json'",
+        flags: contradict,
+        confidence: 0.8,
+      }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client, anchorId: toolAnchor.anchor_id })
+    const candidate = result.candidates[0]
+    expect(candidate.type).not.toBe('rule')
+    expect(candidate.flags?.imperative).toBe(false)
+    expect(candidate.flagAdjustments?.[0]).toMatchObject({ flag: 'imperative', from: true, to: false })
+  })
+
+  it('claim 含祈使词时保留 imperative=true（不误伤真规则）', () => {
+    expect(hasImperativeWording('构建前必须先确认 package.json')).toBe(true)
+    expect(hasImperativeWording('never call this twice')).toBe(true)
+    const consistency = applyFlagConsistency('构建前必须先确认 package.json', flags({ imperative: true }))
+    expect(consistency.flags.imperative).toBe(true)
+    expect(consistency.flagAdjustments).toEqual([])
+  })
+})
+
+describe('few-shot 不影响解析路径', () => {
+  it('prompt 含多条判例，但 parseExtractFacts 仍只解析单条模型响应', async () => {
+    const anchors = await setup()
+    const anchor = anchors[0]
+    const payload = buildExtractPayload(anchor, BASE_EVENTS, { windowBefore: 3, windowAfter: 3 })
+    const prompt = renderExtractPrompt(payload)
+    expect(prompt).toContain('判例（few-shot）')
+    // 四条判例各有一个 "claim":，prompt 里会出现多个 JSON，但解析只针对模型响应
+    expect((prompt.match(/"claim":/g) || []).length).toBeGreaterThanOrEqual(4)
+    const parsed = parseExtractFacts(JSON.stringify(validRule))
+    expect(parsed.claim).toBe(validRule.claim)
+    expect(parsed.flags).toEqual(validRule.flags)
+  })
+
+  it('promptVersion 是 12 位十六进制（模板变更即换版本）', () => {
+    expect(EXTRACT_PROMPT_VERSION).toMatch(/^[a-f0-9]{12}$/)
   })
 })
 

@@ -36,6 +36,14 @@ export interface CandidateFlags {
   is_role_definition: boolean
 }
 
+/** 一致性守卫对 flag 的改写记录（目前仅 imperative 矛盾会触发）。 */
+export interface FlagAdjustment {
+  flag: keyof CandidateFlags
+  from: boolean
+  to: boolean
+  reason: string
+}
+
 export interface RunCandidate {
   candidate_id: string
   run_id: string
@@ -57,9 +65,17 @@ export interface RunCandidate {
   }
   status: CandidateStatus
   discardReason?: string
-  /** 模型输出的原始事实标记，保留下来便于日后按新规则重算类型。 */
+  /**
+   * 参与类型判定的 flags（一致性守卫生效后的有效值）。
+   * - imperative 与 claim 矛盾时已降为 false，原值见 flagAdjustments；
+   * - 原始六个类型 flag 全真/全假的退化情况由 lowConfidenceReason 标记并强制 undetermined。
+   */
   flags?: CandidateFlags
   confidence?: number
+  /** 基于模型原始六个类型 flag 判定的退化原因（all_flags_true / all_flags_false）。 */
+  lowConfidenceReason?: string
+  /** 一致性守卫对 flags 的改写记录；无改写时省略。 */
+  flagAdjustments?: FlagAdjustment[]
   /** 必填字段不满足时，类型降级为 undetermined，这里保留原判定。 */
   typeDowngradedFrom?: CandidateType
   typeDowngradeReason?: string

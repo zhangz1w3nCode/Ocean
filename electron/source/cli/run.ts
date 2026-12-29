@@ -472,7 +472,7 @@ function printCandidateTable(candidates: RunCandidate[]): void {
       candidate.status,
       candidate.evidence?.seq == null ? '' : String(candidate.evidence.seq),
       preview(candidate.claim || ''),
-      preview(candidate.discardReason ?? ''),
+      preview(candidate.discardReason ?? candidate.lowConfidenceReason ?? ''),
     ]),
   )
 }
@@ -543,6 +543,8 @@ function handleCandidate(root: string, args: CliArgs): void {
     ['model.temperature', candidate.model?.temperature == null ? '' : String(candidate.model.temperature)],
     ['confidence', candidate.confidence == null ? '' : String(candidate.confidence)],
     ['discardReason', candidate.discardReason ?? ''],
+    ['lowConfidenceReason', candidate.lowConfidenceReason ?? ''],
+    ['flagAdjustments', candidate.flagAdjustments && candidate.flagAdjustments.length ? JSON.stringify(candidate.flagAdjustments) : ''],
     ['typeDowngradedFrom', candidate.typeDowngradedFrom ?? ''],
     ['typeDowngradeReason', candidate.typeDowngradeReason ?? ''],
   ])
