@@ -73,7 +73,8 @@ export function anchorsPath(root: string, runId: string): string {
   return path.join(runDir(root, runId), 'anchors.jsonl')
 }
 
-function atomicWrite(file: string, content: string): void {
+/** tmp + rename 原子写文本；供 run store 与 candidate store 共用。 */
+export function atomicWrite(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
   try {

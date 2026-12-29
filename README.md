@@ -205,7 +205,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
 | `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
-| `run` | Session run record collection, anchoring and inspection (`ingest` / `scan` / `list` / `show` / `anchor` / `anchors`) |
+| `run` | Session run record collection, anchoring, fact extraction and inspection (`ingest` / `scan` / `list` / `show` / `anchor` / `anchors` / `extract` / `candidates` / `candidate`) |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -340,6 +340,76 @@ The vocabulary lives in `.ocean/setting/anchors.json` (optional). A missing or b
   ]
 }
 ```
+
+### Extraction: anchors → candidates (`ocean run extract`)
+
+`ocean run extract` turns anchors into structured candidates. The model is only allowed to fill fact fields; the candidate type is computed by code, never by the model. Each candidate is written atomically to `.ocean/candidates/<candidate_id>.json` (one file per candidate; no database and no other `.ocean` assets).
+
+```bash
+ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
+ocean run candidates [--run <run_id>] [--json]
+ocean run candidate <candidate_id> [--json]
+```
+
+The model must return exactly one JSON object with `claim`, `scope`, `evidence_quote`, `flags` (`imperative`, `has_reproduction`, `has_steps`, `has_tool_list`, `has_io_contract`, `is_task_state`, `is_role_definition`) and `confidence`. It must not output a type. Code derives the type in this fixed order:
+
+| condition (first match wins) | type |
+|---|---|
+| `imperative=true` | `rule` |
+| `has_reproduction=true` | `knowledge` |
+| `has_steps=true` and `has_tool_list=true` | `skill` |
+| `has_steps=true` and `has_tool_list=false` | `resource` |
+| `has_io_contract=true` | `node` |
+| `is_task_state=true` | `memory` |
+| otherwise | `undetermined` |
+
+Required fields are then checked per type. A missing requirement downgrades the candidate to `undetermined` (it stays `proposed`, with `typeDowngradedFrom` / `typeDowngradeReason`):
+
+- `rule`: `imperative` plus counterexample evidence — the quoted event must be inside the anchor's `evidenceSeqs`, and the anchor must be `tool_failure` or `user_correction`.
+- `knowledge`: non-empty `scope` and a valid `evidence_quote`.
+- `skill`: `has_steps` + `has_tool_list`. `node`: `has_io_contract`. `memory`: `is_task_state`.
+
+`evidence_quote` is a hard check: it must be a verbatim, case-sensitive substring of the text the model actually saw — one kept event's `content` after per-event head/tail truncation and window-budget drops (see the input budget guards below). A miss discards the whole candidate (`status=discarded`, `discardReason=evidence_quote_not_in_window`). Model transport errors (timeout / HTTP / network) write `discarded` with `discardReason=model_error: ...` and are listed in `errors`; a non-JSON response writes `discarded` with `invalid json: ...`. Other anchors in the same batch still run. `--dry-run` prints payload summaries only: it never creates the client, never calls the model, and never writes candidates.
+
+Candidate shape:
+
+```json
+{
+  "candidate_id": "cand-0123456789abcdef",
+  "run_id": "…",
+  "anchor_id": "…",
+  "type": "rule",
+  "claim": "…",
+  "scope": "…",
+  "evidence": { "seq": 42, "quote": "verbatim text" },
+  "model": { "providerId": "…", "model": "…", "promptVersion": "…", "temperature": 0 },
+  "status": "proposed"
+}
+```
+
+Configuration lives in `.ocean/setting/extract.json` (optional; a missing or broken file falls back to the defaults):
+
+```json
+{
+  "enabled": true,
+  "providerId": "",
+  "model": "",
+  "temperature": 0,
+  "maxTokens": 1024,
+  "windowBefore": 3,
+  "windowAfter": 3,
+  "maxCandidatesPerRun": 5,
+  "maxEventChars": 8000,
+  "headChars": 6000,
+  "tailChars": 2000,
+  "maxWindowChars": 12000,
+  "maxInputTokensEstimate": 8000
+}
+```
+
+An empty `providerId` / `model` falls back to the same provider resolution used by workflow artifact review (`.ocean/llm-config.json`, first enabled provider / its `defaultModel`). The request timeout is the shared 90s LLM timeout. `--limit` and `maxCandidatesPerRun` both cap the number of anchors processed in one invocation; the smaller one wins.
+
+Input budget guards (all configurable; defaults shown above). Each event `content` is truncated to `maxEventChars` by keeping the first `headChars` and the last `tailChars` and inserting `…[truncated N chars]…` in between, so tail-side errors and conclusions survive. After truncation each anchor window is capped at `maxWindowChars` characters; an over-budget window drops events by priority — `status=ok` `tool_result` first, then the oldest assistant messages — and never drops `user` messages or `status=failed` events. Dropped `seq` values are recorded in the payload summary `droppedSeqs`. If the window is still over budget (for example it is all user messages) the anchor is skipped without calling the model (`skipReason=window_over_budget`). A fixed rough estimate (Chinese ~1.5 chars/token, ASCII/other ~4 chars/token) also skips an anchor whose prompt exceeds `maxInputTokensEstimate` (`skipReason=input_tokens_over_budget`). Skipped anchors are counted in `skipped` and never write candidates.
 
 ## Web Mode (Personal, Local)
 
@@ -482,7 +552,8 @@ your-project/
 │   │                   └── {node}/{invoke}/v{N}/detail.md   # Versioned artifacts
 │   ├── tasks/                   # Task library
 │   ├── runs/                    # Run records (meta.json + events.jsonl + anchors.jsonl per run)
-│   ├── setting/                 # Project settings (general.json, optional anchors.json)
+│   ├── candidates/              # Extracted candidates (one <candidate_id>.json per candidate)
+│   ├── setting/                 # Project settings (general.json, optional anchors.json / extract.json)
 │   └── asset-root.json          # Source selection: claude | pi | codex
 ```
 

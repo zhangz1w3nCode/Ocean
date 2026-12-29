@@ -289,6 +289,8 @@
     "err.dd26873c00": "Failed to read HEAD content: {{p1}}",
     "err.fe484e4599": "Asset management repository is unavailable; references cannot be filled: {{p1}}",
     "err.fefb0f8c16": "Invalid domain path: {{p1}}",
-    "err.ff69e51997": "Workflow name is too long (limit: 100 characters)"
+    "err.ff69e51997": "Workflow name is too long (limit: 100 characters)",
+    "err.09b180b6c0": "Request timed out ({{p1}}ms)",
+    "err.b2f922e549": "Invalid candidate_id: {{p1}}"
   }
 }
