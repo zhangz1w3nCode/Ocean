@@ -66,6 +66,12 @@ export interface RunCandidate {
   status: CandidateStatus
   discardReason?: string
   /**
+   * 是否为「一次性观测」：抽取出口的价值过滤判定为不可复用资产（例如 verification
+   * 锚点上只描述本次测试计数/耗时的 claim）。ephemeral=true 的候选一律
+   * status=discarded、discardReason=ephemeral_observation，默认不出现在 candidates 列表。
+   */
+  ephemeral: boolean
+  /**
    * 参与类型判定的 flags（一致性守卫生效后的有效值）。
    * - imperative 与 claim 矛盾时已降为 false，原值见 flagAdjustments；
    * - 原始六个类型 flag 全真/全假的退化情况由 lowConfidenceReason 标记并强制 undetermined。
@@ -115,8 +121,36 @@ export function readCandidate(root: string, id: string): RunCandidate | null {
   }
 }
 
-/** 列出全部候选；坏文件跳过，按 candidate_id 排序（稳定输出）。 */
-export function listCandidates(root: string, filter?: { runId?: string }): RunCandidate[] {
+export interface CandidateListOptions {
+  /** 按 run 过滤。 */
+  runId?: string
+  /** 默认只显示 status=proposed；为 true 时同时显示 discarded（含 ephemeral）。 */
+  includeDiscarded?: boolean
+  /** 默认隐藏 ephemeral=true；为 true 时显示（即使 status=discarded）。 */
+  includeEphemeral?: boolean
+}
+
+/**
+ * candidates 列表的可见性口径（默认只显示 status=proposed）：
+ * - 默认：status=proposed 且 ephemeral=false；
+ * - --include-discarded：额外显示 status=discarded（ephemeral 也属于 discarded，一并显示）；
+ * - --include-ephemeral：额外显示 ephemeral=true（即使它是 discarded），但不连带其它 discarded。
+ */
+export function isCandidateVisible(
+  candidate: RunCandidate,
+  options: Pick<CandidateListOptions, 'includeDiscarded' | 'includeEphemeral'> = {},
+): boolean {
+  const ephemeral = candidate.ephemeral === true
+  const statusVisible = candidate.status === 'proposed'
+    || (options.includeDiscarded === true && candidate.status === 'discarded')
+    || (options.includeEphemeral === true && ephemeral)
+  if (!statusVisible) return false
+  if (ephemeral && options.includeEphemeral !== true && options.includeDiscarded !== true) return false
+  return true
+}
+
+/** 列出候选；坏文件跳过，按 candidate_id 排序（稳定输出），并按可见性口径过滤。 */
+export function listCandidates(root: string, filter: CandidateListOptions = {}): RunCandidate[] {
   const dir = candidatesDir(root)
   if (!fs.existsSync(dir)) return []
   const out: RunCandidate[] = []
@@ -134,7 +168,9 @@ export function listCandidates(root: string, filter?: { runId?: string }): RunCa
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
     if (typeof parsed.candidate_id !== 'string' || typeof parsed.run_id !== 'string') continue
     if (filter?.runId !== undefined && parsed.run_id !== filter.runId) continue
-    out.push(parsed as RunCandidate)
+    const candidate = parsed as RunCandidate
+    if (!isCandidateVisible(candidate, filter)) continue
+    out.push(candidate)
   }
   return out.sort((a, b) => a.candidate_id.localeCompare(b.candidate_id))
 }

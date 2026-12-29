@@ -27,6 +27,7 @@ import {
   extractRun,
   findEvidenceSeq,
   hasImperativeWording,
+  isEphemeralObservation,
   parseExtractFacts,
   renderExtractPrompt,
   resolveCandidateType,
@@ -512,6 +513,114 @@ describe('extractRun', () => {
   })
 })
 
+describe('瞬时观测价值过滤（verification 出口）', () => {
+  const flags = (overrides: Partial<Record<string, boolean>> = {}) => ({
+    imperative: false,
+    has_reproduction: false,
+    has_steps: false,
+    has_tool_list: false,
+    has_io_contract: false,
+    is_task_state: false,
+    is_role_definition: false,
+    ...overrides,
+  })
+
+  async function setupVerification(): Promise<RunAnchor> {
+    const events: RunEvent[] = [
+      event(1, { role: 'user', content: '跑一下测试' }),
+      event(2, { kind: 'tool_call', role: 'assistant', tool: 'exec_command', content: 'pnpm vitest run' }),
+      event(3, {
+        kind: 'test_result',
+        role: 'tool',
+        tool: 'exec_command',
+        status: 'ok',
+        content: 'Test Files  4 passed (4)\n      Tests  34 passed (34)',
+      }),
+    ]
+    await ingestRun(root, events)
+    const anchors = buildAnchors(RUN_ID, events)
+    writeRunAnchors(root, RUN_ID, anchors)
+    writeConfig()
+    const anchor = anchors.find((item) => item.kind === 'verification')
+    if (!anchor) throw new Error('fixture missing verification anchor')
+    return anchor
+  }
+
+  it('isEphemeralObservation：只对 verification 生效，因果/条件反例保留', () => {
+    expect(isEphemeralObservation('测试结果为 5 个失败、840 个通过、54 个跳过', 'verification')).toBe(true)
+    expect(isEphemeralObservation('耗时 1.2s，退出码 1', 'verification')).toBe(true)
+    expect(isEphemeralObservation('测试结果为 5 个失败、840 个通过', 'tool_failure')).toBe(false)
+    expect(isEphemeralObservation('X 条件下这条测试必然失败，因为 Y', 'verification')).toBe(false)
+    expect(isEphemeralObservation('如果 package.json 缺失，这条测试会失败', 'verification')).toBe(false)
+  })
+
+  it('verification + 纯计数 claim → ephemeral 丢弃，类型仍按原映射保留', async () => {
+    const anchor = await setupVerification()
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({
+        claim: '测试结果为 4 个测试文件通过、34 个测试通过',
+        scope: 'repo',
+        evidence_quote: 'Tests  34 passed (34)',
+        flags: flags({ is_task_state: true }),
+        confidence: 0.9,
+      }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client, anchorId: anchor.anchor_id })
+    expect(result.calls).toBe(1)
+    expect(result.candidates[0]).toMatchObject({
+      type: 'memory',
+      status: 'discarded',
+      discardReason: 'ephemeral_observation',
+      ephemeral: true,
+    })
+    expect(readCandidate(root, result.candidates[0].candidate_id)).toMatchObject({
+      ephemeral: true,
+      status: 'discarded',
+      discardReason: 'ephemeral_observation',
+    })
+  })
+
+  it('verification + 含「因为」的 claim → 保留 proposed，类型按原映射', async () => {
+    const anchor = await setupVerification()
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({
+        claim: '测试结果为 1 个失败，原因是 package.json 缺失导致构建入口无法解析',
+        scope: 'vitest',
+        evidence_quote: 'Tests  34 passed (34)',
+        flags: flags({ has_reproduction: true }),
+        confidence: 0.9,
+      }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client, anchorId: anchor.anchor_id })
+    expect(result.candidates[0]).toMatchObject({
+      type: 'knowledge',
+      status: 'proposed',
+      ephemeral: false,
+    })
+    expect(result.candidates[0].discardReason).toBeUndefined()
+  })
+
+  it('非 verification 锚点的计数类 claim → 不误杀', async () => {
+    const anchors = await setup()
+    const toolAnchor = anchors.find((anchor) => anchor.kind === 'tool_failure')!
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({
+        claim: '工具输出包含 34 个通过、1 个失败',
+        scope: 'exec_command',
+        evidence_quote: "ENOENT: no such file or directory, open 'package.json'",
+        flags: flags({ is_task_state: true }),
+        confidence: 0.8,
+      }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client, anchorId: toolAnchor.anchor_id })
+    expect(result.candidates[0]).toMatchObject({
+      type: 'memory',
+      status: 'proposed',
+      ephemeral: false,
+    })
+  })
+})
+
 describe('候选存储', () => {
   it('candidate_id 稳定、非法 id 拒绝、按 run 过滤、坏文件跳过', async () => {
     const id1 = candidateId('run-a', 'anchor-a', EXTRACT_PROMPT_VERSION)
@@ -529,6 +638,7 @@ describe('候选存储', () => {
       evidence: { seq: 1, quote: 'q' },
       model: { providerId: 'p', model: 'm', promptVersion: EXTRACT_PROMPT_VERSION, temperature: 0 },
       status: 'proposed',
+      ephemeral: false,
     }
     writeCandidate(root, candidate)
     writeCandidate(root, { ...candidate, candidate_id: candidateId('run-b', 'anchor-b', EXTRACT_PROMPT_VERSION), run_id: 'run-b' })

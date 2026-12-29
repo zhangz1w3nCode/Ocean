@@ -254,6 +254,45 @@ describe.skipIf(!CLI_EXISTS)('ocean run extract / candidates（子进程）', ()
     expect(bad.stderr).toContain('非法的 candidate_id')
   })
 
+  it('candidates 默认只显示 proposed；--include-discarded / --include-ephemeral 可放开', () => {
+    const project = root()
+    const candidatesDir = path.join(project, '.ocean', 'candidates')
+    fs.mkdirSync(candidatesDir, { recursive: true })
+    const write = (id: string, status: 'proposed' | 'discarded', ephemeral: boolean): void => {
+      fs.writeFileSync(path.join(candidatesDir, `${id}.json`), JSON.stringify({
+        candidate_id: id,
+        run_id: 'run-x',
+        anchor_id: `anchor-${id.slice(-4)}`,
+        type: 'memory',
+        claim: '测试结果为 34 个通过',
+        scope: 'repo',
+        evidence: { seq: 1, quote: 'q' },
+        model: { providerId: 'p', model: 'm', promptVersion: 'abc123', temperature: 0 },
+        status,
+        ephemeral,
+        ...(status === 'discarded' && !ephemeral ? { discardReason: 'evidence_quote_not_in_window' } : {}),
+        ...(ephemeral ? { discardReason: 'ephemeral_observation' } : {}),
+      }, null, 2))
+    }
+    const proposedId = 'cand-1111111111111111'
+    const discardedId = 'cand-2222222222222222'
+    const ephemeralId = 'cand-3333333333333333'
+    write(proposedId, 'proposed', false)
+    write(discardedId, 'discarded', false)
+    write(ephemeralId, 'discarded', true)
+
+    const ids = (args: string[]): string[] => {
+      const r = run(project, ['run', 'candidates', ...args, '--json'])
+      expect(r.code).toBe(0)
+      return JSON.parse(r.stdout).map((candidate: any) => candidate.candidate_id)
+    }
+
+    expect(ids([])).toEqual([proposedId])
+    expect(ids(['--include-discarded'])).toEqual([proposedId, discardedId, ephemeralId])
+    expect(ids(['--include-ephemeral'])).toEqual([proposedId, ephemeralId])
+    expect(ids(['--include-discarded', '--include-ephemeral'])).toEqual([proposedId, discardedId, ephemeralId])
+  })
+
   it('没有锚点时 extract 报错且不写候选', () => {
     const project = root()
     expect(run(project, ['run', 'ingest', path.join(fixtures, 'run-codex.jsonl'), '--json']).code).toBe(0)

@@ -975,7 +975,7 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
   ocean run anchors [run_id] [--json]
   ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
-  ocean run candidates [--run <run_id>] [--json]
+  ocean run candidates [--run <run_id>] [--include-discarded] [--include-ephemeral] [--json]
   ocean run candidate <candidate_id> [--json]
 
 子命令:
@@ -986,7 +986,7 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   anchor                       对一个 run 打锚并覆盖写 anchors.jsonl；已有结果默认跳过
   anchors                      读取已计算的锚点；不带 run_id 时汇总全部 run（--json 为数组）
   extract                      对锚点窗口调用 LLM 抽事实并写 .ocean/candidates/<id>.json
-  candidates                   列出候选（可 --run 过滤；--json 为数组）
+  candidates                   列出候选（默认只列 status=proposed；可 --run 过滤；--json 为数组）
   candidate                    查看单个候选（含 model / evidence / discardReason）
 
 flag:
@@ -999,6 +999,8 @@ flag:
   --anchor <anchor_id>         extract 只处理指定锚点
   --dry-run                    extract 只打印 payload 摘要，不调用模型、不写候选
   --run <run_id>               candidates 按 run 过滤
+  --include-discarded          candidates 同时列出 status=discarded 的候选
+  --include-ephemeral          candidates 同时列出 ephemeral=true 的瞬时观测（默认隐藏）
   --json                       JSON 格式输出
   --root <path>                覆盖项目根目录
 

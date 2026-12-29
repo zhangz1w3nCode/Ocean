@@ -19,7 +19,7 @@ import {
   resolveLlmProvider,
   type ResolvedProvider,
 } from './llm_review'
-import type { RunAnchor } from './run-anchor'
+import type { AnchorKind, RunAnchor } from './run-anchor'
 import {
   candidateId,
   writeCandidate,
@@ -376,6 +376,39 @@ export function hasImperativeWording(claim: string): boolean {
   return IMPERATIVE_WORDING_RE.test(typeof claim === 'string' ? claim : '')
 }
 
+/**
+ * verification 锚的「瞬时观测」信号：本次运行的计数/状态词。
+ * 只收可确定指向一次运行结果的词（测试结果、N 个通过/失败/跳过、全部通过、耗时、退出码），
+ * 不把裸的「失败/通过」当成信号，避免把一般性知识误判为一次性观测。
+ */
+const EPHEMERAL_RESULT_SIGNAL_RE = /(测试结果|运行结果|执行结果|测试汇总|\d+\s*个?\s*(?:通过|失败|跳过)|(?:全部|均|统统|都)(?:通过|失败|跳过)|\d+\s*(?:passed|failed|skipped)|\b(?:passed|failed|skipped)\b|耗时|退出码|退出状态|\bexit\s*code\b|\bduration\b)/i
+
+/**
+ * 因果/条件解释词：claim 一旦带有解释，就不再是「只描述本次运行结果」，
+ * 即使含有计数/状态词也必须保留为正常候选。
+ */
+const EPHEMERAL_CAUSAL_RE = /(因为|由于|原因是|只要|一旦|条件|如果|假如|若(?=.{0,40}(?:则|就|会|必然|一定|失败|成功))|\bbecause\b|\bif\b)/i
+
+/**
+ * 抽取出口的价值过滤：verification 锚点上只描述本次运行结果的 claim 是一次性观测，
+ * 不是可复用资产。判定完全由锚点类型 + claim 文本决定，确定性、可单测。
+ *
+ * 只有同时满足以下条件才返回 true：
+ * 1. anchorKind === 'verification'（非 verification 锚点一律不判，避免误伤）；
+ * 2. claim 命中本次运行结果的计数/状态词；
+ * 3. claim 不含因果或条件解释词（例如「因为/由于/条件是」）。
+ *
+ * 反例（必须保留）：verification 锚点上的 claim 带因果/条件解释（如
+ * 「X 条件下这条测试必然失败，因为 Y」）→ false，仍按原映射进入候选。
+ */
+export function isEphemeralObservation(claim: string, anchorKind: AnchorKind): boolean {
+  if (anchorKind !== 'verification') return false
+  const text = typeof claim === 'string' ? claim : ''
+  if (text.trim() === '') return false
+  if (EPHEMERAL_CAUSAL_RE.test(text)) return false
+  return EPHEMERAL_RESULT_SIGNAL_RE.test(text)
+}
+
 export interface FlagConsistency {
   /** 参与类型判定的有效 flags（一致性纠偏后的值）。 */
   flags: CandidateFlags
@@ -570,6 +603,7 @@ function buildCandidate(
   model: ExtractModelRequest,
   status: 'proposed' | 'discarded',
   discardReason?: string,
+  ephemeral = false,
 ): RunCandidate {
   const candidate: RunCandidate = {
     candidate_id: candidateId(runId, anchor.anchor_id, EXTRACT_PROMPT_VERSION),
@@ -586,6 +620,7 @@ function buildCandidate(
       temperature: model.temperature,
     },
     status,
+    ephemeral,
     flags: decision.effectiveFlags ?? facts.flags,
     confidence: facts.confidence,
   }
@@ -751,7 +786,15 @@ export async function extractRun(
     }
 
     const decision = resolveCandidateType(facts, evidenceSeq, anchor)
-    const candidate = buildCandidate(runId, anchor, facts, evidenceSeq, decision, request, 'proposed')
+    // 价值过滤：verification 锚点上只描述本次运行结果的瞬时观测不进候选池。
+    // 类型仍按原映射保留（便于追溯），但整条 candidate 记为 discarded + ephemeral。
+    const ephemeral = isEphemeralObservation(facts.claim, anchor.kind)
+    const candidate = buildCandidate(
+      runId, anchor, facts, evidenceSeq, decision, request,
+      ephemeral ? 'discarded' : 'proposed',
+      ephemeral ? 'ephemeral_observation' : undefined,
+      ephemeral,
+    )
     writeCandidate(root, candidate)
     result.candidates.push(candidate)
   }

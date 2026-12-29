@@ -420,6 +420,7 @@ function handleAnchors(root: string, args: CliArgs): void {
 function printExtractSummary(result: ExtractRunResult): void {
   const proposed = result.candidates.filter((candidate) => candidate.status === 'proposed').length
   const discarded = result.candidates.filter((candidate) => candidate.status === 'discarded').length
+  const ephemeral = result.candidates.filter((candidate) => candidate.ephemeral === true).length
   printDataTable(['Field', 'Value'], [
     ['run_id', result.run_id],
     ['enabled', String(result.enabled)],
@@ -433,6 +434,7 @@ function printExtractSummary(result: ExtractRunResult): void {
     ['calls', String(result.calls)],
     ['proposed', String(proposed)],
     ['discarded', String(discarded)],
+    ['ephemeral', String(ephemeral)],
     ['errors', String(result.errors.length)],
     ['tokens', result.usage.callsWithUsage === 0
       ? '(接口未返回用量)'
@@ -463,13 +465,14 @@ function printCandidateTable(candidates: RunCandidate[]): void {
     return
   }
   printDataTable(
-    ['CANDIDATE_ID', 'RUN_ID', 'ANCHOR_ID', 'TYPE', 'STATUS', 'EVIDENCE_SEQ', 'CLAIM', 'REASON'],
+    ['CANDIDATE_ID', 'RUN_ID', 'ANCHOR_ID', 'TYPE', 'STATUS', 'EPHEMERAL', 'EVIDENCE_SEQ', 'CLAIM', 'REASON'],
     candidates.map((candidate) => [
       candidate.candidate_id,
       candidate.run_id,
       candidate.anchor_id,
       candidate.type,
       candidate.status,
+      candidate.ephemeral === true ? 'true' : '',
       candidate.evidence?.seq == null ? '' : String(candidate.evidence.seq),
       preview(candidate.claim || ''),
       preview(candidate.discardReason ?? candidate.lowConfidenceReason ?? ''),
@@ -510,7 +513,9 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
 
 function handleCandidates(root: string, args: CliArgs): void {
   const runId = strFlag('run', args)
-  const candidates = listCandidates(root, runId === undefined ? undefined : { runId })
+  const includeDiscarded = switchFlag('include-discarded', args)
+  const includeEphemeral = switchFlag('include-ephemeral', args)
+  const candidates = listCandidates(root, { runId, includeDiscarded, includeEphemeral })
   if (args.flags.json) {
     printJson(candidates)
     return
@@ -533,6 +538,7 @@ function handleCandidate(root: string, args: CliArgs): void {
     ['anchor_id', candidate.anchor_id],
     ['type', candidate.type],
     ['status', candidate.status],
+    ['ephemeral', candidate.ephemeral === true ? 'true' : 'false'],
     ['claim', candidate.claim],
     ['scope', candidate.scope],
     ['evidence.seq', candidate.evidence?.seq == null ? '' : String(candidate.evidence.seq)],
