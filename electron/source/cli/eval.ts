@@ -1,4 +1,4 @@
-// ocean eval CLI 适配层：trace / candidate / batches 三组子命令。
+// ocean eval CLI 适配层：trace / candidate / batches / compare 四组子命令。
 //
 // 与其它域 CLI 相同的分工：这里只做参数解析、文件遍历与输出格式；
 // 归一逻辑在 core/run-record.ts，落盘与幂等在 core/run-store.ts。
@@ -32,6 +32,12 @@ import {
   writeTraceAnchors,
 } from '../../core/run-store'
 import {
+  COMPARE_METRIC_ORDER,
+  compareBatches,
+  type BatchComparison,
+  type CompareMetric,
+} from '../../core/run-compare'
+import {
   type CliArgs,
   printAction,
   printDataTable,
@@ -42,6 +48,7 @@ import {
   switchFlag,
   UsageError,
 } from './common'
+import { table } from './ui'
 
 const HARNESS_VALUES = ['codex', 'pi', 'auto'] as const
 type HarnessChoice = (typeof HARNESS_VALUES)[number]
@@ -736,6 +743,162 @@ function handleBatch(root: string, args: CliArgs): void {
   ])
 }
 
+const intFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+
+function formatInt(value: number): string {
+  return intFormatter.format(Math.round(value))
+}
+
+function formatDecimal(value: number, digits: number): string {
+  return new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value)
+}
+
+function withSign(value: number, text: string): string {
+  if (value > 0) return `+${text}`
+  if (value < 0) return `-${text}`
+  return text
+}
+
+function formatMetricValue(metric: CompareMetric, value: number | null): string {
+  if (value === null) return '—'
+  switch (metric.unit) {
+    case 'count':
+    case 'tokens':
+    case 'milliseconds':
+      return formatInt(value)
+    case 'tokensPerCandidate':
+    case 'tokensPerCall':
+      return formatDecimal(value, 1)
+    case 'ratio':
+      return `${formatDecimal(value * 100, 1)}%`
+    case 'multiple':
+      return `${formatDecimal(value, 2)}×`
+  }
+}
+
+function formatMetricDiff(metric: CompareMetric, value: number | null): string {
+  if (value === null) return '—'
+  switch (metric.unit) {
+    case 'count':
+    case 'tokens':
+    case 'milliseconds':
+      return withSign(value, formatInt(Math.abs(value)))
+    case 'tokensPerCandidate':
+    case 'tokensPerCall':
+      return withSign(value, formatDecimal(Math.abs(value), 1))
+    case 'ratio':
+      return withSign(value, `${formatDecimal(Math.abs(value) * 100, 1)} pp`)
+    case 'multiple':
+      return withSign(value, `${formatDecimal(Math.abs(value), 2)}×`)
+  }
+}
+
+function formatChangeRate(value: number | null): string {
+  if (value === null) return '—'
+  return withSign(value, `${formatDecimal(Math.abs(value) * 100, 1)}%`)
+}
+
+function printComparability(comparison: BatchComparison): void {
+  rawOut('一、可比性判定')
+  const checks = [
+    comparison.comparability.sameTrace,
+    comparison.comparability.sameModelPrompt,
+    comparison.comparability.sameConfigScale,
+  ]
+  checks.forEach((check, index) => {
+    rawOut(`${index + 1}. ${check.label}：${check.detail}`)
+  })
+}
+
+function printCompareTable(comparison: BatchComparison): void {
+  const rows: string[][] = []
+  const pushMetric = (metric: CompareMetric): void => {
+    rows.push([
+      metric.label,
+      formatMetricValue(metric, metric.a),
+      formatMetricValue(metric, metric.b),
+      formatMetricDiff(metric, metric.diff),
+      formatChangeRate(metric.changeRate),
+    ])
+  }
+
+  for (const key of COMPARE_METRIC_ORDER) {
+    pushMetric(comparison.metrics[key])
+    if (key === 'discardedTotal') {
+      for (const metric of comparison.discardedByReason) pushMetric(metric)
+    }
+  }
+
+  rawOut('二、指标对比（A=左，B=右；差值=B-A，变化率=(B-A)/A）')
+  rawOut(table(['指标', 'A', 'B', '差值', '变化率'], rows, {
+    align: ['left', 'right', 'right', 'right', 'right'],
+  }))
+  rawOut('变化率显示 — 表示 A=0 或该项不可计算；产出率为比例，差值以百分点（pp）展示，变化率仍是相对 A 的百分比。')
+  rawOut('输入放大 A/B 仅在各自 outputTokens>0 时给出，差值与变化率仅在三项可比性均为是时给出。')
+}
+
+function isBatchComparable(batch: BatchRecord): boolean {
+  return Boolean(
+    batch.model &&
+    batch.anchors &&
+    batch.results &&
+    batch.totals &&
+    batch.config &&
+    typeof batch.config === 'object' &&
+    Array.isArray(batch.results.discarded) &&
+    typeof batch.configHash === 'string' &&
+    typeof batch.durationMs === 'number' &&
+    typeof batch.model.model === 'string' &&
+    typeof batch.model.promptVersion === 'string' &&
+    typeof batch.anchors.attempted === 'number' &&
+    typeof batch.results.proposed === 'number' &&
+    typeof batch.totals.calls === 'number' &&
+    typeof batch.totals.inputTokens === 'number' &&
+    typeof batch.totals.outputTokens === 'number' &&
+    typeof batch.totals.totalTokens === 'number',
+  )
+}
+
+function readBatchForCompare(root: string, id: string): BatchRecord {
+  if (!BATCH_ID_RE.test(id)) throw new UsageError(`${invalidBatchIdMessage}: ${id}`)
+  const batch = readBatch(root, id)
+  if (!batch || !isBatchComparable(batch)) throw new Error(`${batchNotFoundMessage}: ${id}`)
+  return batch
+}
+
+function handleCompare(root: string, args: CliArgs): void {
+  const idA = args.positional[0]
+  const idB = args.positional[1]
+  if (!idA || !idB) {
+    throw new UsageError('缺少参数 batch_a / batch_b：ocean eval compare <batch_a> <batch_b> [--json]')
+  }
+  const a = readBatchForCompare(root, idA)
+  const b = readBatchForCompare(root, idB)
+  const comparison = compareBatches(a, b)
+
+  if (args.flags.json) {
+    printJson(comparison)
+    return
+  }
+
+  rawOut('ocean eval compare')
+  rawOut(`A: ${comparison.a.batchId} | trace=${comparison.a.traceId} | model=${comparison.a.model} | prompt=${comparison.a.promptVersion} | configHash=${comparison.a.configHash} | attempted=${comparison.a.attempted}`)
+  rawOut(`B: ${comparison.b.batchId} | trace=${comparison.b.traceId} | model=${comparison.b.model} | prompt=${comparison.b.promptVersion} | configHash=${comparison.b.configHash} | attempted=${comparison.b.attempted}`)
+  const selfWarning = comparison.warnings.find((warning) => warning.code === 'self_compare')
+  if (selfWarning) rawOut(`提示：${selfWarning.message}`)
+  rawOut('')
+
+  printComparability(comparison)
+  rawOut('')
+  printCompareTable(comparison)
+  rawOut('')
+  rawOut('三、提示')
+  rawOut(comparison.disclaimer)
+}
+
 /** 组内二级子命令：ocean eval <group> <sub> ... 把 sub 从 positional 提到 subcommand。 */
 function groupArgs(args: CliArgs): CliArgs {
   return { ...args, subcommand: args.positional[0] ?? '', positional: args.positional.slice(1) }
@@ -801,7 +964,10 @@ export async function handleEval(root: string, args: CliArgs): Promise<void> {
     case 'batch':
       handleBatch(root, args)
       break
+    case 'compare':
+      handleCompare(root, args)
+      break
     default:
-      throw new UsageError(`未知的 eval 子命令: ${args.subcommand || '(缺少)'}\n可用：trace | candidate | batches | batch\n运行 'ocean eval --help' 查看详细用法。`)
+      throw new UsageError(`未知的 eval 子命令: ${args.subcommand || '(缺少)'}\n可用：trace | candidate | batches | batch | compare\n运行 'ocean eval --help' 查看详细用法。`)
   }
 }

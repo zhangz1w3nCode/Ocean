@@ -1055,6 +1055,31 @@ flag:
   0 成功（含 dry-run）；1 门禁拒绝（reason 见输出）；2 用法错误 / 候选状态不是 proposed。`)
         break
       }
+      if (subcommand === 'compare') {
+        out(`ocean eval compare — 比较两个抽取批次的成本与产出量（只读）
+
+用法:
+  ocean eval compare <batch_a> <batch_b> [--json]
+
+输出:
+  1) 可比性判定：同 trace / 同模型同提示词 / 同配置同规模（是/否 + 说明）
+     同 trace 不同 → 标「跨 trace，仅供参考」
+     模型或提示词不同 → 标「换了模型/提示词，不可归因」
+     同配置同规模同时核对 configHash 与 anchors.attempted；--limit 不进 configHash
+  2) 指标对比：calls / tokens / 每候选成本 / 单次输入 / 产出率 /
+     丢弃数（按 reason 分组）/ durationMs / 输入放大，含 A、B、差值、变化率
+  3) 固定提示：只反映成本与产出量，不含质量判断
+
+说明:
+  只读已有 .ocean/eval/batches/<batch_id>.json；不新增采集、不调用模型。
+  A 与 B 相同（自比）仍允许，会提示所有差值应为 0。
+  批次不存在或无法解析时明确报错并给出 batch_id。
+
+flag:
+  --json                       JSON 输出（含可比性、指标、差值与变化率，便于桌面端复用）
+  --root <path>                覆盖项目根目录`)
+        break
+      }
       out(`ocean eval — 评估数据：会话 trace 采集、打锚、事实抽取、候选与批次
 
 用法:
@@ -1062,6 +1087,7 @@ flag:
   ocean eval candidate <list|show|promote> ...
   ocean eval batches [--trace <id>] [--limit N] [--json]
   ocean eval batch <batch_id> [--json]
+  ocean eval compare <batch_a> <batch_b> [--json]
 
 trace — 会话采集、打锚与事实抽取:
   ocean eval trace ingest <file|-> [--harness codex|pi|auto] [--json]
@@ -1082,13 +1108,16 @@ batches / batch — 抽取批次账本:
   ocean eval batches [--trace <id>] [--limit N] [--json]
   ocean eval batch <batch_id> [--json]
 
+compare — 批次成本与产出对比（只读）:
+  ocean eval compare <batch_a> <batch_b> [--json]
+
 说明:
   ingest 写入 .ocean/traces/<trace_id>/；extract 写 .ocean/candidates/<id>.json 与
   .ocean/eval/batches/<batch_id>.json（append-only，同 id 不覆盖）。
   batches 按 finishedAt 倒序；坏文件跳过不影响其它批次。
-  评测定义：待接入。
+  compare 只读批次文件，不新增采集、不调用模型；成本对比不包含质量判断。
 
-运行 'ocean eval trace --help' 或 'ocean eval candidate --help' 查看分组用法。`)
+运行 'ocean eval trace --help'、'ocean eval candidate --help' 或 'ocean eval compare --help' 查看分组用法。`)
       break
     default:
       out(`未知命名空间: ${namespace}
