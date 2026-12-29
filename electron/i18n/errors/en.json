@@ -319,6 +319,21 @@
     "err.f97509bcfa": "Target name must not contain ..",
     "err.43f4d4fa1c": "trace does not exist",
     "err.7c997c1f6d": "Batch already exists: {{p1}}",
-    "err.9f5fe23a3b": "Extraction is disabled in .ocean/setting/extract.json"
+    "err.9f5fe23a3b": "Extraction is disabled in .ocean/setting/extract.json",
+    "err.0ca597ffc1": "id may only contain letters, digits, dot, underscore, colon and hyphen, and must be at most 200 characters",
+    "err.24b865c7bf": "eval.json retireThreshold must be a finite number; falling back to the default",
+    "err.2cc72cc221": "Failed to read the strength ledger {{p1}}: {{p2}}",
+    "err.35e58e3053": "actor must be human or agent:<id>, got: {{p1}}",
+    "err.536294e57a": "Asset must be in <kind>/<name> form, e.g. nodes/example",
+    "err.55d8e892b0": "eval.json strength must be an object; using the default strength config",
+    "err.618897d0a0": "strength.jsonl line {{p1}} is not valid JSON; skipped: {{p2}}",
+    "err.710a2835c7": "strength.jsonl line {{p1}} has a duplicate event id ({{p2}}); skipped",
+    "err.9771485dc1": "eval.json top level must be an object; using the default config",
+    "err.a955d8bc4c": "Failed to parse eval.json; using the default config: {{p1}}",
+    "err.baeb94acad": "eval.json strength.{{p1}} must be a finite number; falling back to the default",
+    "err.ca53959f7d": "eval.json strength.maxEntries must be a positive integer; falling back to the default",
+    "err.d75714f509": "commit must be a 7-40 character hex SHA, got: {{p1}}",
+    "err.dd7682b773": "strength.jsonl line {{p1}} is not a valid strength event; skipped",
+    "err.f3228ebfd5": "Unknown event: {{p1}}"
   }
 }

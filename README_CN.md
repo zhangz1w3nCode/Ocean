@@ -205,7 +205,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `task` | 任务增删改查、上下文、trace、检索 |
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
 | `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
-| `eval` | 评估数据命名空间：trace 采集 / 打锚 / 抽取（`eval trace ...`）、候选（`eval candidate list` / `show` / `promote`）与抽取批次（`eval batches` / `batch`） |
+| `eval` | 评估数据命名空间：trace 采集 / 打锚 / 抽取（`eval trace ...`）、候选（`eval candidate list` / `show` / `promote`）、抽取批次（`eval batches` / `batch`）与资产后验强度账本（`eval strength record` / `list` / `show`） |
 | `setting` | 项目设置：LLM 模型查看（`setting llm`）与资产来源（`setting source`） |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
@@ -237,6 +237,16 @@ ocean reference init --json                  # 存量资产补 reference 并入�
 五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；带 label 时会覆盖该目标落库的 `relation`（正文 `|旧` 变成 `relation: 新`；正文无 label 时补上 CLI 的 label）。CLI 不改写正文。`doctor` 对 error 级问题 exit 1，包括悬空目标（指向不存在的资产）；同名歧义裸名、畸形 `[[`、旧前缀与 ignored 链接按 warning 处理。
 
 `ocean reference init [--json]` 用于给存量资产一次性补齐引用。资产枚举 = **审核分支 HEAD 已跟踪的资产 ∪ 磁盘上的新资产**：HEAD 有、工作区被 dirty 删除主文档的资产仍按 HEAD 底稿处理，不会静默缺席。对已托管到审核分支 HEAD 的资产，快照以 **HEAD 内容为底稿**（仅 HEAD 尚未包含的全新资产才用工作区磁盘内容），按正文用与「一次正常保存」相同的规则重算 `reference`，再把**重写后的主文档**（剥离 `reviewStatus` 等审核字段）与线上比较：完全一致才跳过；只要不一致就写入一条待审快照并入队——包括 type+name 集合相同但 `relation`/格式漂移的情况（这正是正常保存会为 reference 变更入队的内容；`source` 对已托管资产为 `update`、新资产为 `create`）。裸名解析（`[[same]]`）同样使用 HEAD ∪ 磁盘新增的名称索引：dirty 删掉两个同名资产中的一个，不会把歧义变成一条错误的 reference。已有 pending 条目时跳过且不覆盖；若该资产当前正文存在解析问题，会把诊断作为 `warning` 一并列出。正文畸形、`reference` 字段重复/非法、裸名歧义或未知、非法链接路径、名称首尾含空白、主文档非文本或 symlink，都按单项 `failed` 处理且不阻断其它资产（非文本/symlink 主文档仍计入 `total`）。两个文件归一化后同名时（例如 `nodes/a.md` 与 `nodes/a .md`，或 `skills/s/` 与 `skills/s /`），每个冲突文件都记 `failed` 并列出全部路径，`total` 恒等于处理数 + failed 数。命令仅在托管项目（`.ocean/.git`）可用，未托管时 exit 2 并提示先运行 `ocean review init`。`--json` 下成功与入口级失败都在 stdout 返回同一个对象形状（`schemaVersion`、`success`、`total`、`results`、`counts`，失败时另有 `error`）；退出码语义不变（未托管 2、仓库损坏 1）。命令幂等：连续执行第二次不会新增队列条目。
+
+### 资产后验强度（`ocean eval strength`）
+
+`ocean eval strength` 把 ExpeL 式规则强度事件追加到文件账本 `.ocean/eval/strength.jsonl`，不改资产 frontmatter，也不改任何资产文件。默认分值为 `create +2`、`agree +1`、`edit +1`、`disagree -1`；当活跃条目数达到 `strength.maxEntries` 时，`agree` / `disagree` 使用 `strength.listFullPenalty`（默认 `-3`）。配置位于 `.ocean/setting/eval.json`，不存在时使用内置默认值。重复的 `--id` 是幂等的（省略 `--id` 会生成新的事件 id）；`score <= retireThreshold`（默认 `0`）只给出 `retired` 退役建议，不删除也不修改资产。
+
+```bash
+ocean eval strength record nodes/example --event create --id review-123 --json
+ocean eval strength list --json
+ocean eval strength show nodes/example --json
+```
 
 ### Trace 采集（`ocean eval trace`）
 
