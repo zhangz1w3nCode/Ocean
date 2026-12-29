@@ -8,20 +8,26 @@ import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 import { useAssetSearch } from '../hooks/useAssetSearch'
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
+import { AssetListFooter } from '../components/asset/AssetListFooter'
 
 export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { t } = useTranslation('knowledge')
-  const { knowledgeFiles, isLoaded, dataSource, addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles } =
-    useKnowledgeStore()
+  const {
+    knowledgeFiles, isLoaded, dataSource, total: listTotal, nextCursor, isLoadingMore,
+    addKnowledgeFile, updateKnowledgeFile, deleteKnowledgeFile, loadKnowledgeFiles, loadMore: loadListMore,
+  } = useKnowledgeStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
 
   // 详情弹窗状态
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -55,13 +61,16 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
   }, [knowledgeFiles])
 
   // 过滤知识文件（排除 INDEX.md，支持标签/category 搜索）
-  // 索引开 → IPC（防抖 175ms，主进程对 knowledge 把 summary/category/tags 纳入搜索）；
+  // 索引开 → IPC 分页（防抖 80ms，主进程对 knowledge 把 summary/category/tags 纳入搜索）；
   // 索引关 → 原 filterKnowledgeFiles 同步语义。
-  const { results: filteredKnowledges } = useAssetSearch<KnowledgeFile>({
+  const {
+    results: filteredKnowledges, paged, searching, total, hasMore, loadingMore, loadMore: loadMoreResults,
+  } = useAssetSearch<KnowledgeFile>({
     kind: 'knowledges',
     items: knowledgeFiles,
     query: searchQuery,
     dataSource,
+    listPaging: { total: listTotal, hasMore: nextCursor !== null, loadMore: loadListMore, loadingMore: isLoadingMore },
     localFilter: (knowledge) =>
       knowledge.name.toLowerCase() !== 'index' &&
       (knowledge.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -69,6 +78,13 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         knowledge.content?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         knowledge.category?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         knowledge.tags?.some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()))),
+  })
+
+  useInfiniteScroll({
+    rootRef: scrollRef,
+    sentinelRef: footerRef,
+    enabled: paged && hasMore && !loadingMore,
+    onLoadMore: loadMoreResults,
   })
 
   // 按分类分组
@@ -114,6 +130,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
     knowledgeFiles,
     handleCardClick,
     (knowledge) => knowledge.filepath || knowledge.name,
+    { hasMore: nextCursor !== null, loadMore: loadListMore },
   )
 
   // 关闭详情弹窗
@@ -300,7 +317,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
         </div>
 
         {/* 页面内容 */}
-        <div className="flex-1 p-6 overflow-y-auto">
+        <div ref={scrollRef} data-testid="asset-scroll" data-asset-page="knowledges" className="flex-1 p-6 overflow-y-auto">
           {filteredKnowledges.length > 0 ? (
             <div className="max-w-6xl mx-auto space-y-6">
               {groupedKnowledges.map(([category, knowledges]) => (
@@ -327,6 +344,15 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
                   </div>
                 </div>
               ))}
+              {paged ? (
+                <AssetListFooter
+                  kind="knowledges"
+                  loaded={filteredKnowledges.length}
+                  total={total}
+                  loading={loadingMore || searching}
+                  sentinelRef={footerRef}
+                />
+              ) : null}
             </div>
           ) : (
             /* 空状态 */

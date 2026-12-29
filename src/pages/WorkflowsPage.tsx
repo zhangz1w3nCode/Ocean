@@ -10,19 +10,26 @@ import { useAppStore } from '../stores/appStore'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Workflow } from '../types'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 import { useAssetSearch } from '../hooks/useAssetSearch'
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
+import { AssetListFooter } from '../components/asset/AssetListFooter'
 
 export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { t } = useTranslation('workflows')
-  const { workflows, addWorkflow, deleteWorkflow, isLoaded, dataSource, loadWorkflows } = useWorkflowStore()
+  const {
+    workflows, addWorkflow, deleteWorkflow, isLoaded, dataSource, total: listTotal, nextCursor, isLoadingMore,
+    loadWorkflows, loadMore: loadListMore,
+  } = useWorkflowStore()
   const { startEditing } = useAppStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
   // 旧单文件工作流（.ocean/workflows/*.md）迁移提示：可关闭（P2-24）
@@ -62,15 +69,25 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     try { localStorage.setItem(LEGACY_NOTICE_KEY, '1') } catch {}
   }
 
-  // 过滤工作流：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
-  const { results: filteredWorkflows } = useAssetSearch<Workflow>({
+  // 过滤工作流：索引开 → IPC 分页（防抖 80ms）；索引关 → 原同步 filter
+  const {
+    results: filteredWorkflows, paged, searching, total, hasMore, loadingMore, loadMore: loadMoreResults,
+  } = useAssetSearch<Workflow>({
     kind: 'workflows',
     items: workflows,
     query: searchQuery,
     dataSource,
+    listPaging: { total: listTotal, hasMore: nextCursor !== null, loadMore: loadListMore, loadingMore: isLoadingMore },
     localFilter: (wf) =>
       wf.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       !!wf.description?.toLowerCase().includes(searchQuery.toLowerCase()),
+  })
+
+  useInfiniteScroll({
+    rootRef: scrollRef,
+    sentinelRef: footerRef,
+    enabled: paged && hasMore && !loadingMore,
+    onLoadMore: loadMoreResults,
   })
 
   // 新建工作流：不写盘、不入队，直接进入画布的编辑会话（编辑器是唯一写入口）
@@ -121,7 +138,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     setIsDetailOpen(true)
   }
 
-  useRequestedAssetDetail('workflows', isLoaded, workflows, handleCardClick)
+  useRequestedAssetDetail('workflows', isLoaded, workflows, handleCardClick, undefined, { hasMore: nextCursor !== null, loadMore: loadListMore })
 
   // 关闭详情弹窗
   const handleDetailClose = () => {
@@ -176,7 +193,7 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       </div>
 
       {/* 页面内容 */}
-      <div className="flex-1 p-6 overflow-y-auto">
+      <div ref={scrollRef} data-testid="asset-scroll" data-asset-page="workflows" className="flex-1 p-6 overflow-y-auto">
         {!legacyDismissed && (
           <LegacyWorkflowNotice files={legacyWorkflows} onDismiss={dismissLegacyNotice} />
         )}
@@ -194,6 +211,15 @@ export const WorkflowsPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
                 />
               ))}
             </div>
+            {paged ? (
+              <AssetListFooter
+                kind="workflows"
+                loaded={filteredWorkflows.length}
+                total={total}
+                loading={loadingMore || searching}
+                sentinelRef={footerRef}
+              />
+            ) : null}
           </div>
         ) : (
           /* 空状态 */

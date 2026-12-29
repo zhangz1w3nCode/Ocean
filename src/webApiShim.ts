@@ -129,8 +129,8 @@ const WEB_STUB_METHODS: Record<string, () => unknown> = {
   indexSetEnabled: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
   indexRebuild: () => ({ success: false, error: i18n.t('settings:index.webDesktopOnly'), status: null }),
   // 网页端没有本地索引：明确返回 unavailable，页面回落既有 loader
-  assetsListByKind: () => ({ success: true, source: 'unavailable', reason: 'web', items: [] }),
-  assetsSearch: () => ({ success: true, source: 'unavailable', reason: 'web', items: [] }),
+  assetsListByKind: () => ({ success: true, source: 'unavailable', reason: 'web', items: [], nextCursor: null, total: 0 }),
+  assetsSearch: () => ({ success: true, source: 'unavailable', reason: 'web', items: [], nextCursor: null, total: 0 }),
 }
 
 function ensureEventSource(): void {

@@ -4,21 +4,28 @@ import { Plus, Search, Layers } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { NodeCard, NodeModal, NodeDetailModal } from '../components/node'
 import { useNodeStore } from '../stores/nodeStore'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { NodeDefinition } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 import { useAssetSearch } from '../hooks/useAssetSearch'
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
+import { AssetListFooter } from '../components/asset/AssetListFooter'
 
 export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
   const { t } = useTranslation('nodes')
-  const { nodeDefinitions, isLoaded, dataSource, addNodeDefinition, updateNodeDefinition, deleteNodeDefinition, loadNodeDefinitions } = useNodeStore()
+  const {
+    nodeDefinitions, isLoaded, dataSource, total: listTotal, nextCursor, isLoadingMore,
+    addNodeDefinition, updateNodeDefinition, deleteNodeDefinition, loadNodeDefinitions, loadMore: loadListMore,
+  } = useNodeStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
 
   // 弹窗状态
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -51,7 +58,7 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     setIsDetailOpen(true)
   }
 
-  useRequestedAssetDetail('nodes', isLoaded, nodeDefinitions, handleCardClick)
+  useRequestedAssetDetail('nodes', isLoaded, nodeDefinitions, handleCardClick, undefined, { hasMore: nextCursor !== null, loadMore: loadListMore })
 
   // 关闭详情弹窗
   const handleDetailClose = () => {
@@ -134,16 +141,26 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
     setDeletingNodeId(null)
   }
 
-  // 过滤节点：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
-  const { results: filteredNodes } = useAssetSearch<NodeDefinition>({
+  // 过滤节点：索引开 → IPC 分页（防抖 80ms）；索引关 → 原同步 filter
+  const {
+    results: filteredNodes, paged, searching, total, hasMore, loadingMore, loadMore: loadMoreResults,
+  } = useAssetSearch<NodeDefinition>({
     kind: 'nodes',
     items: nodeDefinitions,
     query: searchQuery,
     dataSource,
+    listPaging: { total: listTotal, hasMore: nextCursor !== null, loadMore: loadListMore, loadingMore: isLoadingMore },
     localFilter: (node) =>
       node.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       node.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       node.content?.toLowerCase().includes(searchQuery.toLowerCase()),
+  })
+
+  useInfiniteScroll({
+    rootRef: scrollRef,
+    sentinelRef: footerRef,
+    enabled: paged && hasMore && !loadingMore,
+    onLoadMore: loadMoreResults,
   })
 
   const innerContent = (
@@ -185,7 +202,7 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
       </div>
 
       {/* 页面内容 */}
-      <div className="flex-1 p-6 overflow-y-auto">
+      <div ref={scrollRef} data-testid="asset-scroll" data-asset-page="nodes" className="flex-1 p-6 overflow-y-auto">
         {filteredNodes.length > 0 ? (
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="nodes">
@@ -200,6 +217,15 @@ export const NodesPage: FC<{ nested?: boolean }> = ({ nested = false }) => {
                 />
               ))}
             </div>
+            {paged ? (
+              <AssetListFooter
+                kind="nodes"
+                loaded={filteredNodes.length}
+                total={total}
+                loading={loadingMore || searching}
+                sentinelRef={footerRef}
+              />
+            ) : null}
           </div>
         ) : (
           /* 空状态 */

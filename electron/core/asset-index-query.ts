@@ -310,3 +310,184 @@ export function searchAssets(
     db.close()
   }
 }
+
+// ============================================================================
+// 分页（keyset）查询：列表与搜索都按 path 升序做 keyset 分页，不使用 OFFSET。
+//
+// 排序键固定为 assets.path（schema 里 UNIQUE NOT NULL），因此单列即可构造
+// 严格全序；这与旧全量查询 `ORDER BY path` 的顺序完全一致，首页前 N 条可对拍。
+// cursor 只对渲染层是不透明字符串，内部是 base64url(JSON{v,k,p})。
+// ============================================================================
+
+export const ASSET_LIST_DEFAULT_LIMIT = 60
+export const ASSET_LIST_MAX_LIMIT = 200
+
+export interface AssetIndexPageOptions extends AssetIndexQueryOptions {
+  /** 上一页返回的 nextCursor；null/缺省表示第一页 */
+  cursor?: string | null
+  /** 页大小，默认 60，最大 200 */
+  limit?: number
+}
+
+export interface AssetIndexPage {
+  items: any[]
+  nextCursor: string | null
+  total: number
+}
+
+export interface AssetIndexCursor {
+  v: 1
+  k: 'path'
+  p: string
+}
+
+/** cursor 编码排序键（path）；渲染层不要解析，只原样回传。 */
+export function encodeAssetIndexCursor(rowPath: string): string {
+  const payload: AssetIndexCursor = { v: 1, k: 'path', p: rowPath }
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
+}
+
+/** 解码 cursor；空值返回 null（第一页）。非法 cursor 直接抛错，避免静默从头发送造成死循环。 */
+export function decodeAssetIndexCursor(cursor: string | null | undefined): string | null {
+  if (cursor === null || cursor === undefined || cursor === '') return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8'))
+  } catch {
+    throw new Error('invalid-cursor')
+  }
+  if (!isRecord(parsed) || parsed.v !== 1 || parsed.k !== 'path' || typeof parsed.p !== 'string') {
+    throw new Error('invalid-cursor')
+  }
+  return parsed.p
+}
+
+/** limit 归一化：非数字用默认值，小于 1 取 1，大于 200 截到 200。 */
+export function normalizeAssetPageLimit(limit: number | undefined): number {
+  if (limit === undefined || limit === null || !Number.isFinite(Number(limit))) return ASSET_LIST_DEFAULT_LIMIT
+  const value = Math.floor(Number(limit))
+  if (value < 1) return 1
+  return Math.min(value, ASSET_LIST_MAX_LIMIT)
+}
+
+const finalizePage = (
+  db: Database,
+  rows: AssetIndexRow[],
+  limit: number,
+  total: number,
+  kind: AssetKind,
+  options: AssetIndexQueryOptions,
+): AssetIndexPage => {
+  const hasMore = rows.length > limit
+  const pageRows = hasMore ? rows.slice(0, limit) : rows
+  const nodeBodies = kind === 'workflows' ? readNodeBodies(db) : undefined
+  const items = pageRows
+    .map((row) => materializeIndexRow(row, options, nodeBodies))
+    .filter((item): item is any => item !== null)
+  const nextCursor = hasMore && pageRows.length > 0
+    ? encodeAssetIndexCursor(pageRows[pageRows.length - 1].path)
+    : null
+  return { items, nextCursor, total }
+}
+
+/**
+ * 列表分页：按 path 升序 keyset 分页。
+ * - total 是整类 COUNT(*)，与当前页无关（供“已加载 60 / 1,200”）。
+ * - 多取 1 行判断是否还有下一页，避免额外 COUNT 或 OFFSET。
+ */
+export function listAssetsPage(
+  dbPath: string,
+  kind: AssetKind,
+  options: AssetIndexPageOptions = {},
+): AssetIndexPage {
+  if (!fs.existsSync(dbPath)) return { items: [], nextCursor: null, total: 0 }
+  const limit = normalizeAssetPageLimit(options.limit)
+  const after = decodeAssetIndexCursor(options.cursor)
+  const db = openReadOnly(dbPath)
+  try {
+    const countRow = db
+      .prepare('SELECT COUNT(*) AS count FROM assets WHERE kind = ?')
+      .get(kind) as { count?: number } | undefined
+    const total = Number(countRow?.count ?? 0)
+    const rows = (after === null
+      ? db
+          .prepare('SELECT * FROM assets WHERE kind = ? ORDER BY path LIMIT ?')
+          .all(kind, limit + 1)
+      : db
+          .prepare('SELECT * FROM assets WHERE kind = ? AND path > ? ORDER BY path LIMIT ?')
+          .all(kind, after, limit + 1)) as AssetIndexRow[]
+    return finalizePage(db, rows, limit, total, kind, options)
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * 搜索分页，语义与 searchAssets 一致（≥3 字符 trigram，1–2 字符 / FTS 无命中时 LIKE），
+ * 区别只是把结果按 path keyset 分页并返回 total。
+ */
+export function searchAssetsPage(
+  dbPath: string,
+  kind: AssetKind,
+  query: string,
+  options: AssetIndexPageOptions = {},
+): AssetIndexPage {
+  if (!fs.existsSync(dbPath)) return { items: [], nextCursor: null, total: 0 }
+  const text = String(query ?? '')
+  if (!text) return listAssetsPage(dbPath, kind, options)
+  const limit = normalizeAssetPageLimit(options.limit)
+  const after = decodeAssetIndexCursor(options.cursor)
+  const charCount = Array.from(text).length
+  const db = openReadOnly(dbPath)
+  try {
+    if (charCount >= 3) {
+      const phrase = `"${text.replace(/"/g, '""')}"`
+      const match = `${SEARCH_COLUMNS[kind]} : ${phrase}`
+      try {
+        const countRow = db
+          .prepare(
+            'SELECT COUNT(*) AS count FROM assets WHERE kind = ? AND id IN (SELECT rowid FROM asset_fts WHERE asset_fts MATCH ?)',
+          )
+          .get(kind, match) as { count?: number } | undefined
+        const total = Number(countRow?.count ?? 0)
+        if (total > 0) {
+          const rows = (after === null
+            ? db
+                .prepare(
+                  'SELECT * FROM assets WHERE kind = ? AND id IN (SELECT rowid FROM asset_fts WHERE asset_fts MATCH ?) ORDER BY path LIMIT ?',
+                )
+                .all(kind, match, limit + 1)
+            : db
+                .prepare(
+                  'SELECT * FROM assets WHERE kind = ? AND id IN (SELECT rowid FROM asset_fts WHERE asset_fts MATCH ?) AND path > ? ORDER BY path LIMIT ?',
+                )
+                .all(kind, match, after, limit + 1)) as AssetIndexRow[]
+          return finalizePage(db, rows, limit, total, kind, options)
+        }
+      } catch {
+        // FTS 语法/索引异常：退回 LIKE，保证“输入什么都能查”
+      }
+    }
+
+    const pattern = `%${escapeLike(text)}%`
+    const includeBody = kind !== 'workflows'
+    const predicate = includeBody
+      ? "(name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+      : "(name LIKE ? ESCAPE '\\' OR search_text LIKE ? ESCAPE '\\')"
+    const params = includeBody ? [kind, pattern, pattern, pattern] : [kind, pattern, pattern]
+    const countRow = db
+      .prepare(`SELECT COUNT(*) AS count FROM assets WHERE kind = ? AND ${predicate}`)
+      .get(...params) as { count?: number } | undefined
+    const total = Number(countRow?.count ?? 0)
+    const rows = (after === null
+      ? db
+          .prepare(`SELECT * FROM assets WHERE kind = ? AND ${predicate} ORDER BY path LIMIT ?`)
+          .all(...params, limit + 1)
+      : db
+          .prepare(`SELECT * FROM assets WHERE kind = ? AND ${predicate} AND path > ? ORDER BY path LIMIT ?`)
+          .all(...params, after, limit + 1)) as AssetIndexRow[]
+    return finalizePage(db, rows, limit, total, kind, options)
+  } finally {
+    db.close()
+  }
+}

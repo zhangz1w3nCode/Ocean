@@ -3398,10 +3398,10 @@ const readAgentSide = (root) => {
 
 const withIndexQuery = (kind, run) => {
   if (!currentProjectPath) {
-    return { success: false, source: 'unavailable', reason: 'no-project', items: [], error: 'no-project' }
+    return { success: false, source: 'unavailable', reason: 'no-project', items: [], nextCursor: null, total: 0, error: 'no-project' }
   }
   if (!ASSET_INDEX_LIST_KINDS.has(kind)) {
-    return { success: false, source: 'unavailable', reason: 'invalid-kind', items: [], error: 'invalid-kind' }
+    return { success: false, source: 'unavailable', reason: 'invalid-kind', items: [], nextCursor: null, total: 0, error: 'invalid-kind' }
   }
   let enabled = false
   try {
@@ -3411,36 +3411,44 @@ const withIndexQuery = (kind, run) => {
     enabled = false
   }
   if (!enabled) {
-    return { success: true, source: 'unavailable', reason: 'disabled', items: [] }
+    return { success: true, source: 'unavailable', reason: 'disabled', items: [], nextCursor: null, total: 0 }
   }
   try {
     // getStatus 在「开启但索引缺失 / schema 版本不符」时会触发整库重建；
     // 构建中直接回落 loader，不阻塞页面。
     const status = getAssetIndexManager().getStatus()
     if (!status || status.state !== 'ready') {
-      return { success: true, source: 'unavailable', reason: status ? status.state : 'unavailable', items: [] }
+      return { success: true, source: 'unavailable', reason: status ? status.state : 'unavailable', items: [], nextCursor: null, total: 0 }
     }
-    const { listAssetsByKind, searchAssets } = require('./dist/core/asset-index-query.js')
+    const { listAssetsPage, searchAssetsPage } = require('./dist/core/asset-index-query.js')
     const dbPath = require('./dist/core/asset-index.js').resolveAssetIndexDbPath(
       app.getPath('userData'),
       currentProjectPath,
     )
-    const items = run({ listAssetsByKind, searchAssets, dbPath, agentSide: readAgentSide(currentProjectPath) })
-    return { success: true, source: 'index', items }
+    const page = run({ listAssetsPage, searchAssetsPage, dbPath, agentSide: readAgentSide(currentProjectPath) })
+    return { success: true, source: 'index', ...page }
   } catch (error) {
     console.error('索引取数失败:', error)
-    return { success: false, source: 'unavailable', reason: 'error', items: [], error: String(error) }
+    return { success: false, source: 'unavailable', reason: 'error', items: [], nextCursor: null, total: 0, error: String(error) }
   }
 }
 
-ipcMain.handle('assets-list-by-kind', (_event, kind) =>
-  withIndexQuery(kind, ({ listAssetsByKind, dbPath, agentSide }) =>
-    listAssetsByKind(dbPath, kind, { agentSide }),
+ipcMain.handle('assets-list-by-kind', (_event, kind, options) =>
+  withIndexQuery(kind, ({ listAssetsPage, dbPath, agentSide }) =>
+    listAssetsPage(dbPath, kind, {
+      agentSide,
+      cursor: options && options.cursor ? String(options.cursor) : null,
+      limit: options && options.limit !== undefined ? Number(options.limit) : undefined,
+    }),
   ),
 )
 
-ipcMain.handle('assets-search', (_event, kind, query) =>
-  withIndexQuery(kind, ({ searchAssets, dbPath, agentSide }) =>
-    searchAssets(dbPath, kind, String(query ?? ''), { agentSide }),
+ipcMain.handle('assets-search', (_event, kind, query, options) =>
+  withIndexQuery(kind, ({ searchAssetsPage, dbPath, agentSide }) =>
+    searchAssetsPage(dbPath, kind, String(query ?? ''), {
+      agentSide,
+      cursor: options && options.cursor ? String(options.cursor) : null,
+      limit: options && options.limit !== undefined ? Number(options.limit) : undefined,
+    }),
   ),
 )
