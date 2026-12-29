@@ -21,6 +21,7 @@ import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
 import { handleRun } from '../source/cli/run'
+import { handleEvolve } from '../source/cli/evolve'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
@@ -283,6 +284,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   task        任务库 CRUD
   reference   资产引用图查询与自检
   run         会话 run record 采集、打锚、事实抽取与查看（ingest | scan | list | show | anchor | anchors | extract | candidates | candidate）
+  evolve      自我进化：候选物化入审核队列（promote）
   config      配置管理
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
@@ -1021,10 +1023,48 @@ flag:
   extract 每轮最多处理 .ocean/setting/extract.json 的 maxCandidatesPerRun 个锚点；
   evidence_quote 不在锚点窗口事件 content 内时整条候选记为 discarded，不发送到后续审核。`)
       break
+    case 'evolve':
+      out(`ocean evolve — 自我进化：把候选物化成资产草稿并送入审核队列
+
+用法:
+  ocean evolve promote <candidate_id> [--name <name>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
+
+子命令:
+  promote                      读取 .ocean/candidates/<id>.json（必须 status=proposed），
+                               生成资产内容并入 review 队列；不直接 approve
+
+类型映射:
+  knowledge → knowledges       resource → resources
+  skill → skills               node → nodes
+  rule / memory / undetermined → 拒绝（no_matching_asset_type；
+                                rule 与 memory 需要等资产类型扩展落地）
+
+S1 结构门禁（全部先于写入）:
+  目标名合法（非空、不含 / \\ ..、不以 . 开头、≤100 字符）
+  目标资产已存在 → asset_exists（绝不覆盖）
+  frontmatter name/description 非空；正文非空
+  正文 [[path]] / [[path|label]] 引用必须能解析到已存在资产，否则 broken_reference
+  evidence.quote 必须仍能在对应 run 的事件里找到，否则 evidence_gone
+
+写入与溯源:
+  资产内容按同类资产的 frontmatter/正文习惯生成；托管态下经现有 saveAsset → reviewQueue 入队；
+  队列快照 provenance 记录 candidate_id / run_id / anchor_id / actor；
+  物化成功后候选 status=promoted，并写 promotedAt 与 assetRef（kind/name）。
+
+flag:
+  --name <name>                目标资产名；缺省按 claim 生成稳定 slug
+  --actor human[:name]|agent:<id>  provenance actor（缺省 human）
+  --dry-run                    打印将写入的路径、frontmatter 与门禁结果；不写任何文件
+  --json                       JSON 格式输出
+  --root <path>                覆盖项目根目录
+
+退出码:
+  0 成功（含 dry-run）；1 门禁拒绝（reason 见输出）；2 用法错误 / 候选状态不是 proposed。`)
+      break
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | run | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | run | evolve | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -1126,6 +1166,14 @@ async function main(): Promise<void> {
           break
         }
         await handleRun(root, args)
+        break
+
+      case 'evolve':
+        if (!args.subcommand) {
+          printHelp('evolve')
+          break
+        }
+        handleEvolve(root, args)
         break
 
       // === config ===
