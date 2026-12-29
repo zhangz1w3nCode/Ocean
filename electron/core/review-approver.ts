@@ -3,7 +3,7 @@
 // 两个正交概念，都不要和历史遗留的 QueueMeta.source（create/update，审核卡展示用）混在一起：
 // - 审批人 approver：`--by <human[:name]|agent:<id>>`，CLI approve 必填，写进提交 trailer `Reviewed-by:`。
 //   人和 Agent 过去共用同一套 git 身份，事后无法区分谁批的；这里把审批人显式落进提交与资产审核记录。
-// - 来源 source：快照 metadata 里的 { kind: 'run'|'instance'|'manual', ref, actor }，approve 时写进
+// - 来源 source：快照 metadata 里的 { kind: 'trace'|'instance'|'manual', ref, actor }，approve 时写进
 //   提交 trailer `Source: <kind>:<ref> (actor: <actor>)`；没有来源的历史快照视为 legacy，写 `Source: legacy:unknown`。
 //
 // 本文件同时承载「会到达界面」的中文错误文案：文案放在 electron/core（被 i18n 主错误字典扫描），
@@ -11,17 +11,17 @@
 //
 // 约定：actor 与 --by 使用同一套 `human[:name]|agent:<id>` 记法，才能做「自批」判定（actor === --by）。
 
-export type ReviewSourceKind = 'run' | 'instance' | 'manual'
-export const REVIEW_SOURCE_KINDS: readonly ReviewSourceKind[] = ['run', 'instance', 'manual']
+export type ReviewSourceKind = 'trace' | 'instance' | 'manual'
+export const REVIEW_SOURCE_KINDS: readonly ReviewSourceKind[] = ['trace', 'instance', 'manual']
 
 export interface ReviewSource {
   kind: ReviewSourceKind
   ref: string
   actor: string
-  // 自我进化 promote 的溯源扩展：candidate / run / anchor 三项与 ref/actor 一起落在
+  // 自我进化 promote 的溯源扩展：candidate / trace / anchor 三项与 ref/actor 一起落在
   // .review.json 的 provenance 里（旧调用方不带这些字段，读取时按 undefined 处理）。
   candidate_id?: string
-  run_id?: string
+  trace_id?: string
   anchor_id?: string
 }
 
@@ -47,7 +47,7 @@ export function isReviewSourceKind(value: unknown): value is ReviewSourceKind {
 }
 
 /**
- * 归一化来源对象：kind 必须是 run|instance|manual，ref 与 actor 都必须是非空字符串。
+ * 归一化来源对象：kind 必须是 trace|instance|manual，ref 与 actor 都必须是非空字符串。
  * 任何一项不满足都返回 null（调用方按 legacy 处理）。
  */
 export function normalizeReviewSource(value: unknown): ReviewSource | null {
@@ -58,7 +58,7 @@ export function normalizeReviewSource(value: unknown): ReviewSource | null {
   const actor = typeof obj.actor === 'string' ? obj.actor.trim() : ''
   if (!ref || !actor) return null
   const source: ReviewSource = { kind: obj.kind, ref, actor }
-  const optional = ['candidate_id', 'run_id', 'anchor_id'] as const
+  const optional = ['candidate_id', 'trace_id', 'anchor_id'] as const
   for (const key of optional) {
     const value = typeof obj[key] === 'string' ? (obj[key] as string).trim() : ''
     if (value) source[key] = value
@@ -93,7 +93,7 @@ export function parseReviewer(raw: string): Reviewer | null {
   return null
 }
 
-/** 展示用来源串：`run:cand-xxx (actor: agent:codex)`；无来源返回 null（由调用方显示 legacy）。 */
+/** 展示用来源串：`trace:cand-xxx (actor: agent:codex)`；无来源返回 null（由调用方显示 legacy）。 */
 export function describeReviewSource(source: ReviewSource | null | undefined): string | null {
   if (!source) return null
   return `${source.kind}:${source.ref} (actor: ${source.actor})`

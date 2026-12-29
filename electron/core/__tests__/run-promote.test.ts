@@ -3,11 +3,11 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { initReviewGit } from '../review-git'
-import { ingestRun } from '../run-store'
-import type { RunEvent } from '../run-record'
+import { ingestTrace } from '../run-store'
+import type { TraceEvent } from '../run-record'
 import {
   type CandidateType,
-  type RunCandidate,
+  type Candidate,
   candidateId,
   readCandidate,
   writeCandidate,
@@ -19,15 +19,15 @@ import {
 } from '../run-promote'
 import { listQueue, readEntry } from '../review-queue'
 
-const RUN_ID = 'run-promote-1'
+const TRACE_ID = 'run-promote-1'
 const ANCHOR_ID = 'anchor-promote-1'
 const QUOTE = 'promote 必须复用现有审核队列入队'
 
 let root: string
 
-function events(): RunEvent[] {
+function events(): TraceEvent[] {
   return [{
-    run_id: RUN_ID,
+    trace_id: TRACE_ID,
     harness: 'codex',
     harness_version: '1',
     project_root: root,
@@ -43,15 +43,15 @@ function events(): RunEvent[] {
   }]
 }
 
-function makeCandidate(type: CandidateType, overrides: Partial<RunCandidate> = {}): RunCandidate {
-  const id = candidateId(RUN_ID, ANCHOR_ID, `prompt-${type}`)
+function makeCandidate(type: CandidateType, overrides: Partial<Candidate> = {}): Candidate {
+  const id = candidateId(TRACE_ID, ANCHOR_ID, `prompt-${type}`)
   return {
     candidate_id: id,
-    run_id: RUN_ID,
+    trace_id: TRACE_ID,
     anchor_id: ANCHOR_ID,
     type,
     claim: QUOTE,
-    scope: 'ocean evolve 候选物化',
+    scope: 'ocean eval candidate promote 候选物化',
     evidence: { seq: 1, quote: QUOTE },
     model: { providerId: 'test', model: 'test-model', promptVersion: 'prompt-v1', temperature: 0 },
     status: 'proposed',
@@ -61,7 +61,7 @@ function makeCandidate(type: CandidateType, overrides: Partial<RunCandidate> = {
 }
 
 async function seedRun(): Promise<void> {
-  await ingestRun(root, events())
+  await ingestTrace(root, events())
 }
 
 function oceanSnapshot(): string[] {
@@ -96,7 +96,7 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-describe('evolve promote：类型映射与物化', () => {
+describe('eval candidate promote：类型映射与物化', () => {
   it('四种可映射类型各自 promote 成功，落盘到审核队列且 frontmatter/正文正确', async () => {
     const cases: Array<{ type: CandidateType; kind: string; rel: string }> = [
       { type: 'knowledge', kind: 'knowledges', rel: 'k.md' },
@@ -127,14 +127,14 @@ describe('evolve promote：类型映射与物化', () => {
 
       const meta = JSON.parse(fs.readFileSync(path.join(queueDir, '.review.json'), 'utf-8'))
       expect(meta.provenance).toMatchObject({
-        kind: 'run',
+        kind: 'trace',
         actor: 'agent:codex',
         candidate_id: candidate.candidate_id,
-        run_id: RUN_ID,
+        trace_id: TRACE_ID,
         anchor_id: ANCHOR_ID,
       })
       expect(meta.provenance.ref).toContain(candidate.candidate_id)
-      expect(meta.provenance.ref).toContain(RUN_ID)
+      expect(meta.provenance.ref).toContain(TRACE_ID)
 
       const persisted = readCandidate(root, candidate.candidate_id)!
       expect(persisted.status).toBe('promoted')
@@ -155,7 +155,7 @@ describe('evolve promote：类型映射与物化', () => {
   })
 })
 
-describe('evolve promote：拒绝路径', () => {
+describe('eval candidate promote：拒绝路径', () => {
   it('rule / memory / undetermined → no_matching_asset_type，且不写任何文件', () => {
     for (const type of ['rule', 'memory', 'undetermined'] as CandidateType[]) {
       expect(CANDIDATE_ASSET_KIND[type]).toBeNull()
@@ -200,7 +200,7 @@ describe('evolve promote：拒绝路径', () => {
     writeCandidate(root, first)
     expect(promoteCandidate(root, first.candidate_id, { name: 'same' }).success).toBe(true)
 
-    const second = makeCandidate('node', { candidate_id: candidateId(RUN_ID, ANCHOR_ID, 'prompt-second') })
+    const second = makeCandidate('node', { candidate_id: candidateId(TRACE_ID, ANCHOR_ID, 'prompt-second') })
     writeCandidate(root, second)
     const before = oceanSnapshot()
     const res = promoteCandidate(root, second.candidate_id, { name: 'same' })
@@ -240,10 +240,10 @@ describe('evolve promote：拒绝路径', () => {
     expect(res.success, res.message).toBe(true)
   })
 
-  it('evidence 找不到（run 被清理）→ evidence_gone，且不写任何文件', () => {
+  it('evidence 找不到（trace 被清理）→ evidence_gone，且不写任何文件', () => {
     const candidate = makeCandidate('node')
     writeCandidate(root, candidate)
-    fs.rmSync(path.join(root, '.ocean', 'runs', RUN_ID), { recursive: true, force: true })
+    fs.rmSync(path.join(root, '.ocean', 'traces', TRACE_ID), { recursive: true, force: true })
     const before = oceanSnapshot()
     const res = promoteCandidate(root, candidate.candidate_id, { name: 'gone' })
     expect(res.success).toBe(false)
@@ -251,7 +251,7 @@ describe('evolve promote：拒绝路径', () => {
     expect(oceanSnapshot()).toEqual(before)
   })
 
-  it('evidence.quote 与 run 事件不一致 → evidence_gone', () => {
+  it('evidence.quote 与 trace 事件不一致 → evidence_gone', () => {
     const candidate = makeCandidate('node', { evidence: { seq: 1, quote: '这句话不在事件里' } })
     writeCandidate(root, candidate)
     const res = promoteCandidate(root, candidate.candidate_id, { name: 'mismatch' })

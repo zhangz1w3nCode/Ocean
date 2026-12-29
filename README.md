@@ -71,7 +71,7 @@ flowchart TB
     cli --> assets
 ```
 
-- **For agents** -- the `ocean` CLI: 8 namespaces covering every asset type and workflow execution, machine-readable output
+- **For agents** -- the `ocean` CLI: namespaces covering every asset type, workflow execution, review, and eval data, machine-readable output
 - **For humans** -- the desktop GUI (and local web): visual editing, knowledge graph, drag-and-drop orchestration
 - **One set of data** -- both entries operate on the same Markdown files; edit them with any text editor and Ocean picks them up. Zero data lock-in.
 
@@ -205,7 +205,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
 | `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
-| `run` | Session run record collection, anchoring, fact extraction and inspection (`ingest` / `scan` / `list` / `show` / `anchor` / `anchors` / `extract` / `candidates` / `candidate`) |
+| `eval` | Eval data namespaces: trace collection / anchoring / extraction (`eval trace ...`), candidates (`eval candidate list` / `show` / `promote`), and extraction batches (`eval batches` / `batch`) |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -238,38 +238,38 @@ ocean reference init --json                  # backfill reference for existing a
 
 `ocean reference init [--json]` backfills references for existing assets. Assets are enumerated from **the review branch HEAD plus brand-new assets that exist only on disk**, so a tracked asset whose primary file was deleted from a dirty worktree is still processed from HEAD instead of silently disappearing. For assets already tracked on the review branch HEAD it builds the snapshot from the **branch HEAD content** (the working copy is only used for brand-new assets that HEAD does not yet contain), recomputes each asset's `reference` from its body with the same rules as a normal save, and then compares the **rewritten main Markdown** (review-only fields such as `reviewStatus` stripped) against live. Bare-name resolution (`[[same]]`) uses the same HEAD-plus-new-disk name index, so deleting one of two same-named HEAD assets in a dirty worktree cannot turn an ambiguity into a bogus reference. Assets whose rewritten main Markdown already matches live are skipped; anything that differs is enqueued as a pending snapshot — including a `relation`/format drift where the `type`+`name` set is unchanged (this is what a normal save would enqueue for the reference change; `source` is `update` for tracked assets and `create` for new ones). Assets that already have a pending entry are skipped without being overwritten, but if their current body has a parse problem the diagnostic is surfaced as a `warning`. A malformed body, an invalid/duplicate `reference` field, an ambiguous or unknown bare name, an invalid link path, a name with leading/trailing whitespace, or a non-text/symlink primary file is reported per-asset as `failed` without blocking the others (non-text/symlink primaries still count toward `total`). When two files normalize to the same asset name (for example `nodes/a.md` with `nodes/a .md`, or `skills/s/` with `skills/s /`), every conflicting file is reported as `failed` with all paths listed, and `total` always equals processed plus failed. The command only works on managed projects (`.ocean/.git`); otherwise it exits 2 and asks you to run `ocean review init` first. With `--json` the same object shape (`schemaVersion`, `success`, `total`, `results`, `counts`, plus `error` for entry-level failures) is printed to stdout for both success and failure; exit codes stay 2 for unmanaged projects and 1 for a broken repository. It is idempotent: a second run adds no new queue entries.
 
-### Run records (`ocean run`)
+### Traces (`ocean eval trace`)
 
-`ocean run` collects local Codex / Pi session JSONL into `.ocean/runs/<run_id>/` — `meta.json` plus `events.jsonl`, with one normalized event schema (`message`, `tool_call`, `tool_result`, `error`; `user_correction` / `test_result` are reserved for later stages). It is collection only: no extraction, review, database writes, or changes to other `.ocean` assets.
+`ocean eval trace` collects local Codex / Pi session JSONL into `.ocean/traces/<trace_id>/` — `meta.json` plus `events.jsonl`, with one normalized event schema (`message`, `tool_call`, `tool_result`, `error`; `user_correction` / `test_result` are reserved for later stages). It is collection only: no extraction, review, database writes, or changes to other `.ocean` assets.
 
 ```bash
-ocean run ingest path/to/session.jsonl                 # auto: first line session_meta → codex, session → pi
-ocean run ingest path/to/session.jsonl --harness pi --json
-ocean run scan --dir ~/.codex/sessions --since 2026-12-01 --json
-ocean run list --json                                  # a JSON array
-ocean run show <run_id> --limit 20 --json
+ocean eval trace ingest path/to/session.jsonl          # auto: first line session_meta → codex, session → pi
+ocean eval trace ingest path/to/session.jsonl --harness pi --json
+ocean eval trace scan --dir ~/.codex/sessions --since 2026-12-01 --json
+ocean eval trace list --json                           # a JSON array
+ocean eval trace show <trace_id> --limit 20 --json
 ```
 
 - `ingest` accepts a file or `-` (stdin); `--harness` defaults to `auto`.
 - `scan` recursively picks only `.jsonl`, does not follow symlinks, and filters by file mtime for `--since YYYY-MM-DD`.
-- Writes are idempotent on `run_id + seq`: re-ingesting the same session adds no event rows. Files are replaced atomically (tmp + rename), and concurrent ingests of the same run are serialized within the process.
-- Damaged JSONL lines are skipped, counted as `damaged`, and never abort the run.
+- Writes are idempotent on `trace_id + seq`: re-ingesting the same session adds no event rows. Files are replaced atomically (tmp + rename), and concurrent ingests of the same trace are serialized within the process.
+- Damaged JSONL lines are skipped, counted as `damaged`, and never abort the ingest.
 - `sk-...`, `ghp_` / `gho_` / `ghs_`, `Bearer` tokens, and `api_key=` values are stored as `[REDACTED]`.
 
-### Run anchors (`ocean run anchor`)
+### Trace anchors (`ocean eval trace anchor`)
 
-`ocean run anchor` applies four explainable rules to one run's normalized events and writes `.ocean/runs/<run_id>/anchors.jsonl` (one JSON anchor per line). It is pure rules: no model calls, no database, and no changes to `events.jsonl` or any other `.ocean` asset. Recomputing the same input produces the same anchors and the same `anchor_id` (a stable hash of `run_id`, `kind`, `startSeq`, `endSeq`).
+`ocean eval trace anchor` applies four explainable rules to one trace's normalized events and writes `.ocean/traces/<trace_id>/anchors.jsonl` (one JSON anchor per line). It is pure rules: no model calls, no database, and no changes to `events.jsonl` or any other `.ocean` asset. Recomputing the same input produces the same anchors and the same `anchor_id` (a stable hash of `trace_id`, `kind`, `startSeq`, `endSeq`).
 
 ```bash
-ocean run anchor <run_id> [--json] [--force]
-ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
-ocean run anchors [run_id] [--json]
+ocean eval trace anchor <trace_id> [--json] [--force]
+ocean eval trace anchor --all [--since YYYY-MM-DD] [--json] [--force]
+ocean eval trace anchors [trace_id] [--json]
 ```
 
-- `anchor` atomically rewrites `anchors.jsonl`. A run that already has `anchors.jsonl` is skipped unless `--force` is passed.
-- `anchor --all` processes every run; `--since` filters by the run's `last_ts` (falling back to `updated_at`), not by file mtime.
-- `anchors` is read-only. Without a `run_id` it merges all computed runs, and `--json` always prints an array (empty when nothing is anchored).
-- Anchor fields: `anchor_id`, `run_id`, `kind`, `startSeq`, `endSeq`, `evidenceSeqs`, `ruleId`, `confidence` (`rule` or `heuristic`), `detail`; recovered tool failures also carry `recovered: true`.
+- `anchor` atomically rewrites `anchors.jsonl`. A trace that already has `anchors.jsonl` is skipped unless `--force` is passed.
+- `anchor --all` processes every trace; `--since` filters by the trace's `last_ts` (falling back to `updated_at`), not by file mtime.
+- `anchors` is read-only. Without a `trace_id` it merges all computed traces, and `--json` always prints an array (empty when nothing is anchored).
+- Anchor fields: `anchor_id`, `trace_id`, `kind`, `startSeq`, `endSeq`, `evidenceSeqs`, `ruleId`, `confidence` (`rule` or `heuristic`), `detail`; recovered tool failures also carry `recovered: true`.
 
 | kind | rule |
 |---|---|
@@ -341,14 +341,15 @@ The vocabulary lives in `.ocean/setting/anchors.json` (optional). A missing or b
 }
 ```
 
-### Extraction: anchors → candidates (`ocean run extract`)
+### Extraction: anchors → candidates (`ocean eval trace extract`)
 
-`ocean run extract` turns anchors into structured candidates. The model is only allowed to fill fact fields; the candidate type is computed by code, never by the model. Each candidate is written atomically to `.ocean/candidates/<candidate_id>.json` (one file per candidate; no database and no other `.ocean` assets).
+`ocean eval trace extract` turns anchors into structured candidates. The model is only allowed to fill fact fields; the candidate type is computed by code, never by the model. Each candidate is written atomically to `.ocean/candidates/<candidate_id>.json` (one file per candidate; no database and no other `.ocean` assets).
 
 ```bash
-ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
-ocean run candidates [--run <run_id>] [--json]
-ocean run candidate <candidate_id> [--json]
+ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
+ocean eval candidate list [--trace <trace_id>] [--include-discarded] [--include-ephemeral] [--json]
+ocean eval candidate show <candidate_id> [--json]
+ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
 ```
 
 The model must return exactly one JSON object with `claim`, `scope`, `evidence_quote`, `flags` (`imperative`, `has_reproduction`, `has_steps`, `has_tool_list`, `has_io_contract`, `is_task_state`, `is_role_definition`) and `confidence`. It must not output a type. Code derives the type in this fixed order:
@@ -376,7 +377,7 @@ Candidate shape:
 ```json
 {
   "candidate_id": "cand-0123456789abcdef",
-  "run_id": "…",
+  "trace_id": "…",
   "anchor_id": "…",
   "type": "rule",
   "claim": "…",
@@ -403,6 +404,20 @@ Configuration lives in `.ocean/setting/extract.json` (optional; a missing or bro
 ```
 
 An empty `providerId` / `model` falls back to the same provider resolution used by workflow artifact review (`.ocean/llm-config.json`, first enabled provider / its `defaultModel`). The request timeout is the shared 90s LLM timeout. `--limit` and `maxCandidatesPerRun` both cap the number of anchors processed in one invocation; the smaller one wins.
+
+### Candidates and extraction batches (`ocean eval candidate` / `ocean eval batches`)
+
+`ocean eval candidate list` reads `.ocean/candidates/*.json` and, by default, shows only `status=proposed` candidates that are not ephemeral. `ocean eval candidate show <candidate_id>` prints one candidate. `ocean eval candidate promote` applies the S1 structure gates and enqueues a draft asset into the review queue; it never approves the asset directly.
+
+```bash
+ocean eval candidate list --trace <trace_id> --json
+ocean eval candidate show <candidate_id> --json
+ocean eval candidate promote <candidate_id> --name <asset-name> --actor human:e2e --dry-run --json
+ocean eval batches --trace <trace_id> --limit 10 --json
+ocean eval batch <batch_id> --json
+```
+
+Each real `ocean eval trace extract` run appends one record to `.ocean/eval/batches/<batch_id>.json` (append-only; an existing id is never overwritten). Batch records carry `trace_id` and the model usage / skipped-anchor / result counters. `ocean eval batches` lists them newest-first; `ocean eval batch` shows one record. Promote success writes the candidate back with `status=promoted`, `promotedAt`, and `assetRef`; the review snapshot provenance records `candidate_id` / `trace_id` / `anchor_id` / `actor`.
 
 ## Web Mode (Personal, Local)
 
@@ -544,8 +559,9 @@ your-project/
 │   │               └── artifacts/
 │   │                   └── {node}/{invoke}/v{N}/detail.md   # Versioned artifacts
 │   ├── tasks/                   # Task library
-│   ├── runs/                    # Run records (meta.json + events.jsonl + anchors.jsonl per run)
+│   ├── traces/                  # Traces (meta.json + events.jsonl + anchors.jsonl per trace)
 │   ├── candidates/              # Extracted candidates (one <candidate_id>.json per candidate)
+│   ├── eval/                    # Eval ledgers (batches/<batch_id>.json)
 │   ├── setting/                 # Project settings (general.json, optional anchors.json / extract.json)
 │   └── asset-root.json          # Source selection: claude | pi | codex
 ```

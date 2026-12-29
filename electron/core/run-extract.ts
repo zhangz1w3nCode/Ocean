@@ -1,4 +1,4 @@
-// Run 事实抽取（自我进化链路第 3 步：anchor → candidate）。
+// 事实抽取（自我进化链路第 3 步：anchor → candidate）。
 //
 // 设计要点（schema 前置、LLM 只填事实、类型由规则算）：
 // - 模型只输出 claim / scope / evidence_quote / flags / confidence，绝不输出结论类型。
@@ -19,18 +19,18 @@ import {
   resolveLlmProvider,
   type ResolvedProvider,
 } from './llm_review'
-import type { AnchorKind, RunAnchor } from './run-anchor'
+import type { AnchorKind, TraceAnchor } from './run-anchor'
 import {
   candidateId,
   writeCandidate,
   type CandidateFlags,
   type CandidateType,
   type FlagAdjustment,
-  type RunCandidate,
+  type Candidate,
 } from './run-candidate'
 import { readExtractConfig, type ExtractConfig } from './run-extract-config'
-import { sha256, type RunEvent } from './run-record'
-import { metaPath, readEventsTolerant, readRunAnchors } from './run-store'
+import { sha256, type TraceEvent } from './run-record'
+import { metaPath, readEventsTolerant, readTraceAnchors } from './run-store'
 
 /** CLI 层可识别的抽取错误（配置/前置条件问题，不是模型响应问题）。 */
 export class ExtractError extends Error {
@@ -52,7 +52,7 @@ export class ExtractJsonError extends Error {
 // Prompt 与 payload
 // ---------------------------------------------------------------------------
 
-const EXTRACT_INSTRUCTIONS = `你是自我进化链路的事实抽取器。下面给你一个锚点（失败、纠正、验证或决策）以及它前后若干条 run 事件。请只从窗口内提取事实，不要推断窗口里不存在的结论。
+const EXTRACT_INSTRUCTIONS = `你是自我进化链路的事实抽取器。下面给你一个锚点（失败、纠正、验证或决策）以及它前后若干条 trace 事件。请只从窗口内提取事实，不要推断窗口里不存在的结论。
 
 注意：flags 判断的是「你输出的这条 claim 本身是不是某种形态」，不是「窗口里是否出现过某种内容」。窗口里出现过命令、步骤或工具，并不代表 claim 就是规则/步骤/工具清单。
 
@@ -135,7 +135,7 @@ export interface ExtractWindowEvent {
 }
 
 export interface ExtractPayload {
-  anchor: RunAnchor
+  anchor: TraceAnchor
   windowStart: number
   windowEnd: number
   events: ExtractWindowEvent[]
@@ -157,8 +157,8 @@ export interface ExtractPayloadSummary {
 }
 
 export function buildExtractPayload(
-  anchor: RunAnchor,
-  events: readonly RunEvent[],
+  anchor: TraceAnchor,
+  events: readonly TraceEvent[],
   config: Pick<ExtractConfig, 'windowBefore' | 'windowAfter'>,
 ): ExtractPayload {
   const windowStart = anchor.startSeq - config.windowBefore
@@ -187,7 +187,7 @@ export function buildExtractPayload(
   }
 }
 
-function renderAnchor(anchor: RunAnchor): string {
+function renderAnchor(anchor: TraceAnchor): string {
   const lines = [
     '## 锚点',
     `anchor_id: ${anchor.anchor_id}`,
@@ -246,7 +246,7 @@ export function summarizePayload(
 // ---------------------------------------------------------------------------
 
 export interface ExtractModelRequest {
-  runId: string
+  traceId: string
   anchorId: string
   providerId: string
   model: string
@@ -477,7 +477,7 @@ function downgrade(from: CandidateType, reason: string): TypeDecision {
 export function resolveCandidateType(
   facts: ExtractFacts,
   evidenceSeq: number | null,
-  anchor: RunAnchor,
+  anchor: TraceAnchor,
 ): TypeDecision {
   const consistency = applyFlagConsistency(facts.claim, facts.flags)
   const effectiveFlags = consistency.flags
@@ -525,9 +525,9 @@ function decideTypeWithoutEvidenceValidation(facts: ExtractFacts): TypeDecision 
  * 证据指针硬校验：必须在窗口事件的原始 content 里逐字命中（区分大小写）。
  * 优先在锚点 evidenceSeqs 里找，其次按 seq 升序找窗口其余事件。
  */
-export function findEvidenceSeq(anchor: RunAnchor, events: readonly RunEvent[], quote: string): number | null {
+export function findEvidenceSeq(anchor: TraceAnchor, events: readonly TraceEvent[], quote: string): number | null {
   if (typeof quote !== 'string' || quote === '') return null
-  const bySeq = new Map<number, RunEvent>()
+  const bySeq = new Map<number, TraceEvent>()
   for (const event of events) bySeq.set(event.seq, event)
   const ordered: number[] = []
   const seen = new Set<number>()
@@ -550,7 +550,7 @@ export function findEvidenceSeq(anchor: RunAnchor, events: readonly RunEvent[], 
 // 抽取执行
 // ---------------------------------------------------------------------------
 
-export interface ExtractRunOptions {
+export interface ExtractTraceOptions {
   anchorId?: string
   limit?: number
   dryRun?: boolean
@@ -558,7 +558,7 @@ export interface ExtractRunOptions {
   client?: ExtractModelClient
 }
 
-export interface ExtractRunError {
+export interface ExtractTraceError {
   anchor_id: string
   message: string
 }
@@ -578,8 +578,8 @@ export interface ExtractCallDetail {
   durationMs: number
 }
 
-export interface ExtractRunResult {
-  run_id: string
+export interface ExtractTraceResult {
+  trace_id: string
   enabled: boolean
   dry_run: boolean
   providerId: string
@@ -594,8 +594,8 @@ export interface ExtractRunResult {
   calls: number
   callDetails: ExtractCallDetail[]
   payloads: ExtractPayloadSummary[]
-  candidates: RunCandidate[]
-  errors: ExtractRunError[]
+  candidates: Candidate[]
+  errors: ExtractTraceError[]
   usage: ExtractUsageSummary
 }
 
@@ -604,8 +604,8 @@ function emptyUsage(): ExtractUsageSummary {
 }
 
 function buildCandidate(
-  runId: string,
-  anchor: RunAnchor,
+  traceId: string,
+  anchor: TraceAnchor,
   facts: ExtractFacts,
   evidenceSeq: number | null,
   decision: TypeDecision,
@@ -613,10 +613,10 @@ function buildCandidate(
   status: 'proposed' | 'discarded',
   discardReason?: string,
   ephemeral = false,
-): RunCandidate {
-  const candidate: RunCandidate = {
-    candidate_id: candidateId(runId, anchor.anchor_id, EXTRACT_PROMPT_VERSION),
-    run_id: runId,
+): Candidate {
+  const candidate: Candidate = {
+    candidate_id: candidateId(traceId, anchor.anchor_id, EXTRACT_PROMPT_VERSION),
+    trace_id: traceId,
     anchor_id: anchor.anchor_id,
     type: decision.type,
     claim: facts.claim,
@@ -644,10 +644,10 @@ function buildCandidate(
 }
 
 function selectAnchors(
-  anchors: RunAnchor[],
+  anchors: TraceAnchor[],
   config: ExtractConfig,
-  options: ExtractRunOptions,
-): RunAnchor[] {
+  options: ExtractTraceOptions,
+): TraceAnchor[] {
   let pool = [...anchors].sort((a, b) =>
     a.startSeq - b.startSeq
     || a.endSeq - b.endSeq
@@ -661,19 +661,19 @@ function selectAnchors(
 }
 
 /**
- * 抽取一个 run 的锚点。dryRun 只构建 payload 摘要，不创建客户端、不发网络请求、不写候选。
+ * 抽取一个 trace 的锚点。dryRun 只构建 payload 摘要，不创建客户端、不发网络请求、不写候选。
  * 模型错误（超时/HTTP/非 JSON）按锚点隔离：写一条 discarded candidate 并记入 errors，
  * 不影响其它锚点。
  */
-export async function extractRun(
+export async function extractTrace(
   root: string,
-  runId: string,
-  options: ExtractRunOptions = {},
-): Promise<ExtractRunResult> {
+  traceId: string,
+  options: ExtractTraceOptions = {},
+): Promise<ExtractTraceResult> {
   const config = readExtractConfig(root)
   const dryRun = options.dryRun === true
-  const result: ExtractRunResult = {
-    run_id: runId,
+  const result: ExtractTraceResult = {
+    trace_id: traceId,
     enabled: config.enabled,
     dry_run: dryRun,
     providerId: config.providerId,
@@ -694,17 +694,17 @@ export async function extractRun(
   }
   if (!config.enabled) return result
 
-  if (!fs.existsSync(metaPath(root, runId))) {
-    throw new ExtractError(`run 不存在: ${runId}`)
+  if (!fs.existsSync(metaPath(root, traceId))) {
+    throw new ExtractError(`trace 不存在: ${traceId}`)
   }
-  const anchors = readRunAnchors(root, runId)
+  const anchors = readTraceAnchors(root, traceId)
   if (anchors.length === 0) {
-    throw new ExtractError(`run ${runId} 还没有锚点：请先运行 ocean run anchor ${runId}`)
+    throw new ExtractError(`trace ${traceId} 还没有锚点：请先运行 ocean eval trace anchor ${traceId}`)
   }
   result.totalAnchors = anchors.length
   const selected = selectAnchors(anchors, config, options)
   result.selectedAnchors = selected.length
-  const { events } = readEventsTolerant(root, runId)
+  const { events } = readEventsTolerant(root, traceId)
 
   let provider: ResolvedProvider | null = null
   let client = options.client
@@ -734,7 +734,7 @@ export async function extractRun(
     if (dryRun) continue
 
     const request: ExtractModelRequest = {
-      runId,
+      traceId,
       anchorId: anchor.anchor_id,
       providerId: result.providerId,
       model: result.model,
@@ -762,7 +762,7 @@ export async function extractRun(
         ? error.message
         : String(error)
       const candidate = buildCandidate(
-        runId, anchor, emptyExtractFacts(), null, { type: 'undetermined' }, request,
+        traceId, anchor, emptyExtractFacts(), null, { type: 'undetermined' }, request,
         'discarded', `model_error: ${message}`,
       )
       writeCandidate(root, candidate)
@@ -791,7 +791,7 @@ export async function extractRun(
     } catch (error: any) {
       const reason = error instanceof ExtractJsonError ? error.message : `invalid json: ${error?.message ?? String(error)}`
       const candidate = buildCandidate(
-        runId, anchor, emptyExtractFacts(), null, { type: 'undetermined' }, request,
+        traceId, anchor, emptyExtractFacts(), null, { type: 'undetermined' }, request,
         'discarded', reason,
       )
       writeCandidate(root, candidate)
@@ -802,7 +802,7 @@ export async function extractRun(
     const evidenceSeq = findEvidenceSeq(anchor, windowEvents, facts.evidence_quote)
     if (evidenceSeq === null) {
       const candidate = buildCandidate(
-        runId, anchor, facts, null, decideTypeWithoutEvidenceValidation(facts), request,
+        traceId, anchor, facts, null, decideTypeWithoutEvidenceValidation(facts), request,
         'discarded', 'evidence_quote_not_in_window',
       )
       writeCandidate(root, candidate)
@@ -815,7 +815,7 @@ export async function extractRun(
     // 类型仍按原映射保留（便于追溯），但整条 candidate 记为 discarded + ephemeral。
     const ephemeral = isEphemeralObservation(facts.claim, anchor.kind)
     const candidate = buildCandidate(
-      runId, anchor, facts, evidenceSeq, decision, request,
+      traceId, anchor, facts, evidenceSeq, decision, request,
       ephemeral ? 'discarded' : 'proposed',
       ephemeral ? 'ephemeral_observation' : undefined,
       ephemeral,

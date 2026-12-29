@@ -1,9 +1,9 @@
-// Run candidate 落盘与查询（自我进化链路第 3 步：anchor → candidate）。
+// Candidate 落盘与查询（自我进化链路第 3 步：anchor → candidate）。
 //
 // 目录：<project>/.ocean/candidates/<candidate_id>.json
 // 设计约束：
 // - 一条候选一个 JSON 文件，tmp + rename 原子替换，不写数据库、不碰其它 .ocean 资产。
-// - candidate_id 由 run_id + anchor_id + promptVersion 的哈希决定：同一输入重跑稳定覆写，
+// - candidate_id 由 trace_id + anchor_id + promptVersion 的哈希决定：同一输入重跑稳定覆写，
 //   prompt 版本变化则生成新文件，保留旧版本便于对比。
 // - 读取全部容错：坏文件跳过；单个候选损坏不会让 candidates 列表失败。
 import * as fs from 'node:fs'
@@ -44,9 +44,9 @@ export interface FlagAdjustment {
   reason: string
 }
 
-export interface RunCandidate {
+export interface Candidate {
   candidate_id: string
-  run_id: string
+  trace_id: string
   anchor_id: string
   type: CandidateType
   claim: string
@@ -97,8 +97,8 @@ export function candidatesDir(root: string): string {
   return path.join(root, '.ocean', 'candidates')
 }
 
-export function candidateId(runId: string, anchorId: string, promptVersion: string): string {
-  return `cand-${sha256(JSON.stringify([runId, anchorId, promptVersion])).slice(0, 16)}`
+export function candidateId(traceId: string, anchorId: string, promptVersion: string): string {
+  return `cand-${sha256(JSON.stringify([traceId, anchorId, promptVersion])).slice(0, 16)}`
 }
 
 export function candidatePath(root: string, id: string): string {
@@ -107,27 +107,27 @@ export function candidatePath(root: string, id: string): string {
 }
 
 /** 原子写入一条候选（覆盖同 candidate_id 的旧文件）。 */
-export function writeCandidate(root: string, candidate: RunCandidate): string {
+export function writeCandidate(root: string, candidate: Candidate): string {
   const file = candidatePath(root, candidate.candidate_id)
   atomicWrite(file, JSON.stringify(candidate, null, 2) + '\n')
   return file
 }
 
-export function readCandidate(root: string, id: string): RunCandidate | null {
+export function readCandidate(root: string, id: string): Candidate | null {
   const file = candidatePath(root, id)
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'))
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    if (typeof parsed.candidate_id !== 'string' || typeof parsed.run_id !== 'string') return null
-    return parsed as RunCandidate
+    if (typeof parsed.candidate_id !== 'string' || typeof parsed.trace_id !== 'string') return null
+    return parsed as Candidate
   } catch {
     return null
   }
 }
 
 export interface CandidateListOptions {
-  /** 按 run 过滤。 */
-  runId?: string
+  /** 按 trace 过滤。 */
+  traceId?: string
   /** 默认只显示 status=proposed；为 true 时同时显示 discarded（含 ephemeral）。 */
   includeDiscarded?: boolean
   /** 默认隐藏 ephemeral=true；为 true 时显示（即使 status=discarded）。 */
@@ -141,7 +141,7 @@ export interface CandidateListOptions {
  * - --include-ephemeral：额外显示 ephemeral=true（即使它是 discarded），但不连带其它 discarded。
  */
 export function isCandidateVisible(
-  candidate: RunCandidate,
+  candidate: Candidate,
   options: Pick<CandidateListOptions, 'includeDiscarded' | 'includeEphemeral'> = {},
 ): boolean {
   const ephemeral = candidate.ephemeral === true
@@ -154,10 +154,10 @@ export function isCandidateVisible(
 }
 
 /** 列出候选；坏文件跳过，按 candidate_id 排序（稳定输出），并按可见性口径过滤。 */
-export function listCandidates(root: string, filter: CandidateListOptions = {}): RunCandidate[] {
+export function listCandidates(root: string, filter: CandidateListOptions = {}): Candidate[] {
   const dir = candidatesDir(root)
   if (!fs.existsSync(dir)) return []
-  const out: RunCandidate[] = []
+  const out: Candidate[] = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile() || entry.isSymbolicLink()) continue
     if (!entry.name.endsWith('.json')) continue
@@ -170,9 +170,9 @@ export function listCandidates(root: string, filter: CandidateListOptions = {}):
       continue
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
-    if (typeof parsed.candidate_id !== 'string' || typeof parsed.run_id !== 'string') continue
-    if (filter?.runId !== undefined && parsed.run_id !== filter.runId) continue
-    const candidate = parsed as RunCandidate
+    if (typeof parsed.candidate_id !== 'string' || typeof parsed.trace_id !== 'string') continue
+    if (filter?.traceId !== undefined && parsed.trace_id !== filter.traceId) continue
+    const candidate = parsed as Candidate
     if (!isCandidateVisible(candidate, filter)) continue
     out.push(candidate)
   }

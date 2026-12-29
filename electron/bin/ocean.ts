@@ -20,8 +20,7 @@ import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
-import { handleRun } from '../source/cli/run'
-import { handleEvolve } from '../source/cli/evolve'
+import { handleEval } from '../source/cli/eval'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
@@ -283,8 +282,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   reference   资产引用图查询与自检
-  run         会话 run record 采集、打锚、事实抽取与查看（ingest | scan | list | show | anchor | anchors | extract | candidates | candidate | batches | batch）
-  evolve      自我进化：候选物化入审核队列（promote）
+  eval        评估数据：trace 采集 / 打锚 / 抽取 / 候选 / 批次（trace | candidate | batches）
   config      配置管理
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
@@ -898,7 +896,7 @@ flag:
 
 审批溯源：
   --by 必填（human[:name] 或 agent:<id>，缺失/格式非法 exit 2）；提交追加 trailer「Reviewed-by: <by>」，
-  资产主 Markdown frontmatter 追加「approver」。快照 metadata 带 provenance（run|instance|manual）时写
+  资产主 Markdown frontmatter 追加「approver」。快照 metadata 带 provenance（trace|instance|manual）时写
   「Source: <kind>:<ref> (actor: <actor>)」；没有来源的历史快照视为 legacy，允许通过但告警并写「Source: legacy:unknown」
   （不要求所有历史快照补 source，避免卡死现有队列）。来源 actor 与 --by 相同视为自批：默认拒绝（exit 1），
   加 --allow-self-approve 才放行，并写「Self-approved: true」并在输出告警。
@@ -975,69 +973,58 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
     case 'reference':
       out(referenceHelp())
       break
-    case 'run':
-      out(`ocean run — 会话 run record 采集、打锚、事实抽取与查看
+    case 'eval':
+      if (subcommand === 'trace') {
+        out(`ocean eval trace — 会话 trace 采集、打锚与事实抽取
 
 用法:
-  ocean run ingest <file|-> [--harness codex|pi|auto] [--json]
-  ocean run scan --dir <path> [--harness codex|pi|auto] [--since YYYY-MM-DD] [--json]
-  ocean run list [--json]
-  ocean run show <run_id> [--json] [--limit N]
-  ocean run anchor <run_id> [--json] [--force]
-  ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
-  ocean run anchors [run_id] [--json]
-  ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
-  ocean run candidates [--run <run_id>] [--include-discarded] [--include-ephemeral] [--json]
-  ocean run candidate <candidate_id> [--json]
-  ocean run batches [--run <run_id>] [--limit N] [--json]
-  ocean run batch <batch_id> [--json]
+  ocean eval trace ingest <file|-> [--harness codex|pi|auto] [--json]
+  ocean eval trace scan --dir <path> [--harness codex|pi|auto] [--since YYYY-MM-DD] [--json]
+  ocean eval trace list [--json]
+  ocean eval trace show <trace_id> [--limit N] [--json]
+  ocean eval trace anchor <trace_id> [--force] [--json]
+  ocean eval trace anchor --all [--since YYYY-MM-DD] [--force] [--json]
+  ocean eval trace anchors [trace_id] [--json]
+  ocean eval trace extract <trace_id> [--anchor <id>] [--limit N] [--dry-run] [--json]
 
 子命令:
-  ingest                       把单个 Codex/Pi 会话 JSONL 归一后写入 .ocean/runs/<run_id>/
+  ingest                       把单个 Codex/Pi 会话 JSONL 归一后写入 .ocean/traces/<trace_id>/
   scan                         递归扫描目录下的 .jsonl（不跟随符号链接）并逐个 ingest
-  list                         列出已有 run（--json 为数组）
-  show                         查看单个 run 的元信息与事件（--limit 取最近 N 条）
-  anchor                       对一个 run 打锚并覆盖写 anchors.jsonl；已有结果默认跳过
-  anchors                      读取已计算的锚点；不带 run_id 时汇总全部 run（--json 为数组）
+  list                         列出已有 trace（--json 为数组）
+  show                         查看单个 trace 的元信息与事件（--limit 取最近 N 条）
+  anchor                       对一个 trace 打锚并覆盖写 anchors.jsonl；已有结果默认跳过
+  anchors                      读取已计算的锚点；不带 trace_id 时汇总全部 trace（--json 为数组）
   extract                      对锚点窗口调用 LLM 抽事实并写 .ocean/candidates/<id>.json
-  candidates                   列出候选（默认只列 status=proposed；可 --run 过滤；--json 为数组）
-  candidate                    查看单个候选（含 model / evidence / discardReason）
-  batches                      列出抽取批次记录（按 finishedAt 倒序；--run 过滤；--json 为数组）
-  batch                        查看单个批次记录（calls / totals / skipped 等）
 
 flag:
   --harness codex|pi|auto      会话格式；缺省 auto（首行 session_meta → codex，session → pi）
   --dir <path>                 scan 的根目录（必填）
-  --since YYYY-MM-DD           scan 按文件 mtime 过滤；anchor --all 按 run 的 last_ts 过滤
+  --since YYYY-MM-DD           scan 按文件 mtime 过滤；anchor --all 按 trace 的 last_ts 过滤
   --limit N                    show 只显示最近 N 条事件；extract 限制本次处理的锚点数
   --force                      anchor 已有 anchors.jsonl 也重算覆盖
-  --all                        anchor 处理所有 run
-  --anchor <anchor_id>         extract 只处理指定锚点
+  --all                        anchor 处理所有 trace
+  --anchor <id>                extract 只处理指定锚点
   --dry-run                    extract 只打印 payload 摘要，不调用模型、不写候选
-  --run <run_id>               candidates 按 run 过滤
-                               batches 也支持：只列该 run 的批次
-  --include-discarded          candidates 同时列出 status=discarded 的候选
-  --include-ephemeral          candidates 同时列出 ephemeral=true 的瞬时观测（默认隐藏）
   --json                       JSON 格式输出
   --root <path>                覆盖项目根目录
 
 幂等:
-  同一 run_id + seq 已存在则跳过；重复 ingest 不新增事件行。
-  anchor 的 anchor_id 只由 run_id + kind + startSeq + endSeq 决定，重算结果稳定；
-  默认跳过已有 anchors.jsonl，--force 才覆盖。
-  extract 每轮最多处理 .ocean/setting/extract.json 的 maxCandidatesPerRun 个锚点；
-  evidence_quote 不在锚点窗口事件 content 内时整条候选记为 discarded，不发送到后续审核。
-  extract 每次真实执行后写一条 .ocean/eval/batches/<batch_id>.json（append-only，同 id 不覆盖）；
-  --json 时 stdout 带 batch_id；非 --json 时额外打印一行 \`batch: <id>\`。
-  batches 列表按 finishedAt 倒序；坏文件跳过不影响其它批次。`)
-      break
-    case 'evolve':
-      out(`ocean evolve — 自我进化：把候选物化成资产草稿并送入审核队列
+  同一 trace_id + seq 已存在则跳过；重复 ingest 不新增事件行。
+  anchor 的 anchor_id 只由 trace_id + kind + startSeq + endSeq 决定，重算结果稳定；
+  默认跳过已有 anchors.jsonl，--force 才覆盖。`)
+        break
+      }
+      if (subcommand === 'candidate') {
+        out(`ocean eval candidate — 候选查看与物化入审核队列
 
 用法:
-  ocean evolve promote <candidate_id> [--name <name>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
+  ocean eval candidate list [--trace <id>] [--include-discarded] [--include-ephemeral] [--json]
+  ocean eval candidate show <candidate_id> [--json]
+  ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
 
 子命令:
+  list                         列出候选（默认只列 status=proposed；可 --trace 过滤；--json 为数组）
+  show                         查看单个候选（含 model / evidence / discardReason）
   promote                      读取 .ocean/candidates/<id>.json（必须 status=proposed），
                                生成资产内容并入 review 队列；不直接 approve
 
@@ -1052,27 +1039,61 @@ S1 结构门禁（全部先于写入）:
   目标资产已存在 → asset_exists（绝不覆盖）
   frontmatter name/description 非空；正文非空
   正文 [[path]] / [[path|label]] 引用必须能解析到已存在资产，否则 broken_reference
-  evidence.quote 必须仍能在对应 run 的事件里找到，否则 evidence_gone
-
-写入与溯源:
-  资产内容按同类资产的 frontmatter/正文习惯生成；托管态下经现有 saveAsset → reviewQueue 入队；
-  队列快照 provenance 记录 candidate_id / run_id / anchor_id / actor；
-  物化成功后候选 status=promoted，并写 promotedAt 与 assetRef（kind/name）。
+  evidence.quote 必须仍能在对应 trace 的事件里找到，否则 evidence_gone
 
 flag:
-  --name <name>                目标资产名；缺省按 claim 生成稳定 slug
-  --actor human[:name]|agent:<id>  provenance actor（缺省 human）
-  --dry-run                    打印将写入的路径、frontmatter 与门禁结果；不写任何文件
+  --trace <trace_id>            list 按 trace 过滤
+  --include-discarded           list 同时列出 status=discarded 的候选
+  --include-ephemeral           list 同时列出 ephemeral=true 的瞬时观测（默认隐藏）
+  --name <name>                 promote 目标资产名；缺省按 claim 生成稳定 slug
+  --actor human[:name]|agent:<id>  promote provenance actor（缺省 human）
+  --dry-run                    promote 打印将写入的路径、frontmatter 与门禁结果；不写任何文件
   --json                       JSON 格式输出
   --root <path>                覆盖项目根目录
 
-退出码:
+退出码（promote）:
   0 成功（含 dry-run）；1 门禁拒绝（reason 见输出）；2 用法错误 / 候选状态不是 proposed。`)
+        break
+      }
+      out(`ocean eval — 评估数据：会话 trace 采集、打锚、事实抽取、候选与批次
+
+用法:
+  ocean eval trace <ingest|scan|list|show|anchor|anchors|extract> ...
+  ocean eval candidate <list|show|promote> ...
+  ocean eval batches [--trace <id>] [--limit N] [--json]
+  ocean eval batch <batch_id> [--json]
+
+trace — 会话采集、打锚与事实抽取:
+  ocean eval trace ingest <file|-> [--harness codex|pi|auto] [--json]
+  ocean eval trace scan --dir <path> [--harness codex|pi|auto] [--since YYYY-MM-DD] [--json]
+  ocean eval trace list [--json]
+  ocean eval trace show <trace_id> [--limit N] [--json]
+  ocean eval trace anchor <trace_id> [--force] [--json]
+  ocean eval trace anchor --all [--since YYYY-MM-DD] [--force] [--json]
+  ocean eval trace anchors [trace_id] [--json]
+  ocean eval trace extract <trace_id> [--anchor <id>] [--limit N] [--dry-run] [--json]
+
+candidate — 候选查看与物化:
+  ocean eval candidate list [--trace <id>] [--include-discarded] [--include-ephemeral] [--json]
+  ocean eval candidate show <candidate_id> [--json]
+  ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
+
+batches / batch — 抽取批次账本:
+  ocean eval batches [--trace <id>] [--limit N] [--json]
+  ocean eval batch <batch_id> [--json]
+
+说明:
+  ingest 写入 .ocean/traces/<trace_id>/；extract 写 .ocean/candidates/<id>.json 与
+  .ocean/eval/batches/<batch_id>.json（append-only，同 id 不覆盖）。
+  batches 按 finishedAt 倒序；坏文件跳过不影响其它批次。
+  评测定义：待接入。
+
+运行 'ocean eval trace --help' 或 'ocean eval candidate --help' 查看分组用法。`)
       break
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | run | evolve | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | eval | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -1168,20 +1189,12 @@ async function main(): Promise<void> {
         handleReference(root, args)
         break
 
-      case 'run':
+      case 'eval':
         if (!args.subcommand) {
-          printHelp('run')
+          printHelp('eval')
           break
         }
-        await handleRun(root, args)
-        break
-
-      case 'evolve':
-        if (!args.subcommand) {
-          printHelp('evolve')
-          break
-        }
-        handleEvolve(root, args)
+        await handleEval(root, args)
         break
 
       // === config ===

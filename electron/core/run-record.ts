@@ -1,20 +1,20 @@
-// Run record 采集与归一（自我进化链路第 1 步）。
+// Trace record 采集与归一（自我进化链路第 1 步）。
 //
 // 输入：Codex / Pi 的本地会话 JSONL 行；输出：统一事件数组。
 // 这里只做「读得懂、洗得干净、序号稳定」，不做打锚、事实抽取、审核或任何写库动作。
 //
 // 统一事件字段（所有事件都带，缺省值用 null / ok / 0）：
-//   run_id, harness, harness_version, project_root, seq, ts, role, kind,
+//   trace_id, harness, harness_version, project_root, seq, ts, role, kind,
 //   tool, args_digest, status, duration_ms, content
 //
 // kind 枚举里 user_correction / test_result 预留给后续 PR；本 PR 只产出
 // message / tool_call / tool_result / error，避免用不可靠的启发式制造假事件。
 import * as crypto from 'node:crypto'
 
-export const RUN_HARNESSES = ['codex', 'pi'] as const
-export type RunHarness = (typeof RUN_HARNESSES)[number]
+export const TRACE_HARNESSES = ['codex', 'pi'] as const
+export type TraceHarness = (typeof TRACE_HARNESSES)[number]
 
-export const RUN_EVENT_KINDS = [
+export const TRACE_EVENT_KINDS = [
   'message',
   'tool_call',
   'tool_result',
@@ -22,29 +22,29 @@ export const RUN_EVENT_KINDS = [
   'user_correction',
   'test_result',
 ] as const
-export type RunEventKind = (typeof RUN_EVENT_KINDS)[number]
+export type TraceEventKind = (typeof TRACE_EVENT_KINDS)[number]
 
-export type RunEventRole = 'user' | 'assistant' | 'tool'
-export type RunEventStatus = 'ok' | 'failed'
+export type TraceEventRole = 'user' | 'assistant' | 'tool'
+export type TraceEventStatus = 'ok' | 'failed'
 
-export interface RunEvent {
-  run_id: string
-  harness: RunHarness
+export interface TraceEvent {
+  trace_id: string
+  harness: TraceHarness
   harness_version: string
   project_root: string
   seq: number
   ts: string
-  role: RunEventRole | null
-  kind: RunEventKind
+  role: TraceEventRole | null
+  kind: TraceEventKind
   tool: string | null
   args_digest: string | null
-  status: RunEventStatus
+  status: TraceEventStatus
   duration_ms: number | null
   content: string
 }
 
 export interface AdaptResult {
-  events: RunEvent[]
+  events: TraceEvent[]
   /** JSON 损坏 / 不是对象 / 缺少 type 的行数；已跳过，不抛异常。 */
   damaged: number
 }
@@ -74,7 +74,7 @@ export function sha256(value: string): string {
 }
 
 /** 只看第一条非空行：session_meta → codex；session → pi。 */
-export function detectHarness(lines: string[]): RunHarness | null {
+export function detectHarness(lines: string[]): TraceHarness | null {
   for (const line of lines) {
     if (!line.trim()) continue
     try {
@@ -90,7 +90,7 @@ export function detectHarness(lines: string[]): RunHarness | null {
   return null
 }
 
-export function adaptLines(lines: string[], harness: RunHarness): AdaptResult {
+export function adaptLines(lines: string[], harness: TraceHarness): AdaptResult {
   return harness === 'codex' ? adaptCodex(lines) : adaptPi(lines)
 }
 
@@ -98,16 +98,16 @@ export function adaptLines(lines: string[], harness: RunHarness): AdaptResult {
 // 内部工具
 // ---------------------------------------------------------------------------
 
-/** 尚未补齐 run 级元数据的事件草稿。 */
-type Draft = Omit<RunEvent, 'run_id' | 'harness' | 'harness_version' | 'project_root' | 'seq'>
+/** 尚未补齐 trace 级元数据的事件草稿。 */
+type Draft = Omit<TraceEvent, 'trace_id' | 'harness' | 'harness_version' | 'project_root' | 'seq'>
 
 function finalize(
   drafts: Draft[],
-  harness: RunHarness,
-  meta: { run_id: string; harness_version: string; project_root: string },
-): RunEvent[] {
+  harness: TraceHarness,
+  meta: { trace_id: string; harness_version: string; project_root: string },
+): TraceEvent[] {
   return drafts.map((draft, index) => ({
-    run_id: meta.run_id,
+    trace_id: meta.trace_id,
     harness,
     harness_version: meta.harness_version,
     project_root: meta.project_root,
@@ -162,14 +162,14 @@ function stringifyArgs(value: unknown): string {
 }
 
 /** Codex function_call_output 的状态：显式状态优先，其次看 shell 退出码。 */
-function codexOutputStatus(payload: any, output: string): RunEventStatus {
+function codexOutputStatus(payload: any, output: string): TraceEventStatus {
   if (payload && (payload.status === 'failed' || payload.status === 'error' || payload.error)) return 'failed'
   const match = /Process exited with code\s+(-?\d+)/i.exec(output) || /Exit code:\s*(-?\d+)/i.exec(output)
   if (match && match[1] !== '0') return 'failed'
   return 'ok'
 }
 
-function fallbackRunId(harness: RunHarness, lines: string[]): string {
+function fallbackTraceId(harness: TraceHarness, lines: string[]): string {
   return `${harness}-${sha256(lines.join('\n')).slice(0, 16)}`
 }
 
@@ -300,13 +300,13 @@ export function adaptCodex(lines: string[]): AdaptResult {
     }
   }
 
-  const runId = typeof meta?.id === 'string' && meta.id
+  const traceId = typeof meta?.id === 'string' && meta.id
     ? meta.id
     : typeof meta?.session_id === 'string' && meta.session_id
       ? meta.session_id
-      : fallbackRunId('codex', lines)
+      : fallbackTraceId('codex', lines)
   const events = finalize(drafts, 'codex', {
-    run_id: runId,
+    trace_id: traceId,
     harness_version: typeof meta?.cli_version === 'string' ? meta.cli_version : '',
     project_root: typeof meta?.cwd === 'string' ? meta.cwd : '',
   })
@@ -447,9 +447,9 @@ export function adaptPi(lines: string[]): AdaptResult {
     // system / bashExecution 等不在本 PR 的事件范围内。
   }
 
-  const runId = typeof meta?.id === 'string' && meta.id ? meta.id : fallbackRunId('pi', lines)
+  const traceId = typeof meta?.id === 'string' && meta.id ? meta.id : fallbackTraceId('pi', lines)
   const events = finalize(drafts, 'pi', {
-    run_id: runId,
+    trace_id: traceId,
     // Pi 会话首行只有 session format version（当前为 3），没有 app 版本；如实记录该字段。
     harness_version: meta?.version != null ? String(meta.version) : '',
     project_root: typeof meta?.cwd === 'string' ? meta.cwd : '',

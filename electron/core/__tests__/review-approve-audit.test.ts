@@ -34,18 +34,18 @@ describe('review approve 审计：审批人 + 来源', () => {
       kind: 'nodes',
       name: '巡检',
       files: nodeFile('巡检'),
-      provenance: { kind: 'run', ref: 'run-1', actor: 'agent:codex' },
+      provenance: { kind: 'trace', ref: 'trace-1', actor: 'agent:codex' },
     }).timestamp!
 
     const res = approveEntry(root, 'nodes', '巡检', ts, { by: 'human:alice' })
     expect(res.success).toBe(true)
     expect(res.approver).toBe('human:alice')
-    expect(res.source).toEqual({ kind: 'run', ref: 'run-1', actor: 'agent:codex' })
+    expect(res.source).toEqual({ kind: 'trace', ref: 'trace-1', actor: 'agent:codex' })
     expect(res.legacySource).toBeUndefined()
 
     const body = commitBody(root)
     expect(body).toContain('Reviewed-by: human:alice')
-    expect(body).toContain('Source: run:run-1 (actor: agent:codex)')
+    expect(body).toContain('Source: trace:trace-1 (actor: agent:codex)')
     expect(body).not.toContain('legacy:unknown')
     expect(body).not.toContain('Self-approved')
 
@@ -58,7 +58,7 @@ describe('review approve 审计：审批人 + 来源', () => {
     const approved = listApproved(root)
     expect(approved).toHaveLength(1)
     expect(approved[0].approver).toBe('human:alice')
-    expect(approved[0].source).toBe('run:run-1 (actor: agent:codex)')
+    expect(approved[0].source).toBe('trace:trace-1 (actor: agent:codex)')
   })
 
   it('legacy 快照（无 source）：允许通过 + 告警 + Source: legacy:unknown', () => {
@@ -79,7 +79,7 @@ describe('review approve 审计：审批人 + 来源', () => {
       kind: 'nodes',
       name: '自批',
       files: nodeFile('自批'),
-      provenance: { kind: 'run', ref: 'run-2', actor: 'agent:codex' },
+      provenance: { kind: 'trace', ref: 'trace-2', actor: 'agent:codex' },
     }).timestamp!
     const before = String(runGit(root, ['rev-list', '--count', 'HEAD']).stdout).trim()
 
@@ -98,7 +98,7 @@ describe('review approve 审计：审批人 + 来源', () => {
       kind: 'nodes',
       name: '放行',
       files: nodeFile('放行'),
-      provenance: { kind: 'run', ref: 'run-3', actor: 'agent:codex' },
+      provenance: { kind: 'trace', ref: 'trace-3', actor: 'agent:codex' },
     }).timestamp!
     const res = approveEntry(root, 'nodes', '放行', ts, { by: 'agent:codex', allowSelfApprove: true })
     expect(res.success).toBe(true)
@@ -106,7 +106,7 @@ describe('review approve 审计：审批人 + 来源', () => {
     expect(res.warnings).toContain(selfApproveOverrideMessage)
     const body = commitBody(root)
     expect(body).toContain('Self-approved: true')
-    expect(body).toContain('Source: run:run-3 (actor: agent:codex)')
+    expect(body).toContain('Source: trace:trace-3 (actor: agent:codex)')
   })
 
   it('不同 actor 不是自批：agent 审批人可批准 human 产生的变更', () => {

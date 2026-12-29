@@ -27,7 +27,7 @@ describe('run-record adapters', () => {
       'error',
     ])
     expect(events[0]).toMatchObject({
-      run_id: 'codex-fixture-run',
+      trace_id: 'codex-fixture-run',
       harness: 'codex',
       harness_version: '0.154.0-fixture',
       project_root: '/tmp/ocean-fixture-project',
@@ -39,7 +39,7 @@ describe('run-record adapters', () => {
     expect(events[3]).toMatchObject({ role: 'tool', kind: 'tool_result', tool: 'exec_command', status: 'ok', duration_ms: 250 })
     expect(events[5].status).toBe('failed')
     expect(events[6]).toMatchObject({ kind: 'error', status: 'failed' })
-    expect(events.every((event) => event.run_id === 'codex-fixture-run')).toBe(true)
+    expect(events.every((event) => event.trace_id === 'codex-fixture-run')).toBe(true)
   })
 
   it('adaptPi 归一 text / toolCall / toolResult / error', () => {
@@ -55,7 +55,7 @@ describe('run-record adapters', () => {
       'error',
     ])
     expect(events[0]).toMatchObject({
-      run_id: 'pi-fixture-run',
+      trace_id: 'pi-fixture-run',
       harness: 'pi',
       harness_version: '3',
       project_root: '/tmp/ocean-fixture-pi',

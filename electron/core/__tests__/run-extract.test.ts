@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { buildAnchors, type RunAnchor } from '../run-anchor'
+import { buildAnchors, type TraceAnchor } from '../run-anchor'
 import {
   candidateId,
   candidatePath,
@@ -10,7 +10,7 @@ import {
   listCandidates,
   readCandidate,
   writeCandidate,
-  type RunCandidate,
+  type Candidate,
 } from '../run-candidate'
 import {
   DEFAULT_EXTRACT_CONFIG,
@@ -24,7 +24,7 @@ import {
   buildExtractPayload,
   decideCandidateType,
   emptyExtractFacts,
-  extractRun,
+  extractTrace,
   findEvidenceSeq,
   hasImperativeWording,
   isEphemeralObservation,
@@ -34,14 +34,14 @@ import {
   type ExtractModelClient,
   type ExtractModelRequest,
 } from '../run-extract'
-import type { RunEvent } from '../run-record'
-import { ingestRun, writeRunAnchors } from '../run-store'
+import type { TraceEvent } from '../run-record'
+import { ingestTrace, writeTraceAnchors } from '../run-store'
 
-const RUN_ID = 'run-extract-fixture'
+const TRACE_ID = 'run-extract-fixture'
 
-function event(seq: number, overrides: Partial<RunEvent> = {}): RunEvent {
+function event(seq: number, overrides: Partial<TraceEvent> = {}): TraceEvent {
   return {
-    run_id: RUN_ID,
+    trace_id: TRACE_ID,
     harness: 'codex',
     harness_version: 'test',
     project_root: '/tmp/ocean-extract',
@@ -58,7 +58,7 @@ function event(seq: number, overrides: Partial<RunEvent> = {}): RunEvent {
   }
 }
 
-const BASE_EVENTS: RunEvent[] = [
+const BASE_EVENTS: TraceEvent[] = [
   event(1, { role: 'user', content: '构建失败了，帮我看看' }),
   event(2, { role: 'assistant', content: '我来运行构建命令' }),
   event(3, { kind: 'tool_call', role: 'assistant', tool: 'exec_command', content: 'pnpm build' }),
@@ -91,10 +91,10 @@ function writeConfig(overrides: Record<string, unknown> = {}): void {
   }, null, 2))
 }
 
-async function setup(): Promise<RunAnchor[]> {
-  await ingestRun(root, BASE_EVENTS)
-  const anchors = buildAnchors(RUN_ID, BASE_EVENTS)
-  writeRunAnchors(root, RUN_ID, anchors)
+async function setup(): Promise<TraceAnchor[]> {
+  await ingestTrace(root, BASE_EVENTS)
+  const anchors = buildAnchors(TRACE_ID, BASE_EVENTS)
+  writeTraceAnchors(root, TRACE_ID, anchors)
   writeConfig()
   return anchors
 }
@@ -212,7 +212,7 @@ describe('类型判定（固定顺序，模型不参与）', () => {
     rule.flags.imperative = true
     rule.scope = 'repo'
     // 验证锚不是反例锚：即使 evidence 命中，也降级
-    const decisionAnchor: RunAnchor = { ...toolAnchor, kind: 'decision', evidenceSeqs: [5] }
+    const decisionAnchor: TraceAnchor = { ...toolAnchor, kind: 'decision', evidenceSeqs: [5] }
     expect(resolveCandidateType(rule, 5, decisionAnchor)).toMatchObject({
       type: 'undetermined', downgradedFrom: 'rule', downgradeReason: 'missing_counterexample_evidence',
     })
@@ -249,7 +249,7 @@ describe('一致性守卫（代码侧，不依赖 prompt）', () => {
         confidence: 0.9,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client, anchorId: anchors[0].anchor_id })
+    const result = await extractTrace(root, TRACE_ID, { client, anchorId: anchors[0].anchor_id })
     const candidate = result.candidates[0]
     expect(candidate.status).toBe('proposed')
     expect(candidate.type).toBe('undetermined')
@@ -274,7 +274,7 @@ describe('一致性守卫（代码侧，不依赖 prompt）', () => {
         confidence: 0.4,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client, anchorId: anchors[0].anchor_id })
+    const result = await extractTrace(root, TRACE_ID, { client, anchorId: anchors[0].anchor_id })
     const candidate = result.candidates[0]
     expect(candidate.type).toBe('undetermined')
     expect(candidate.lowConfidenceReason).toBe('all_flags_false')
@@ -302,7 +302,7 @@ describe('一致性守卫（代码侧，不依赖 prompt）', () => {
         confidence: 0.8,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client, anchorId: toolAnchor.anchor_id })
+    const result = await extractTrace(root, TRACE_ID, { client, anchorId: toolAnchor.anchor_id })
     const candidate = result.candidates[0]
     expect(candidate.type).not.toBe('rule')
     expect(candidate.flags?.imperative).toBe(false)
@@ -359,11 +359,11 @@ describe('模型输出解析与证据指针', () => {
   })
 })
 
-describe('extractRun', () => {
+describe('extractTrace', () => {
   it('正常抽取：写 proposed 候选，类型由规则算，evidence.seq 命中', async () => {
     await setup()
     const client = fakeClient(async () => ({ content: JSON.stringify(validRule), usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
 
     expect(result.calls).toBe(1)
     expect(result.errors).toEqual([])
@@ -381,7 +381,7 @@ describe('extractRun', () => {
     const file = candidatePath(root, candidate.candidate_id)
     expect(fs.existsSync(file)).toBe(true)
     const onDisk = JSON.parse(fs.readFileSync(file, 'utf-8'))
-    expect(onDisk).toMatchObject({ candidate_id: candidate.candidate_id, run_id: RUN_ID, type: 'rule', status: 'proposed' })
+    expect(onDisk).toMatchObject({ candidate_id: candidate.candidate_id, trace_id: TRACE_ID, type: 'rule', status: 'proposed' })
   })
 
   it('callDetails 只记真实模型调用：token 与 usage 一致、无 skip 锚点', async () => {
@@ -390,7 +390,7 @@ describe('extractRun', () => {
       content: JSON.stringify(validRule),
       usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
     }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
 
     expect(result.callDetails).toHaveLength(result.calls)
     expect(result.callDetails).toHaveLength(1)
@@ -405,7 +405,7 @@ describe('extractRun', () => {
     const client = fakeClient(async () => ({
       content: JSON.stringify({ ...validRule, evidence_quote: 'package.json is definitely missing' }),
     }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
     expect(result.candidates).toHaveLength(1)
     const candidate = result.candidates[0]
     expect(candidate.status).toBe('discarded')
@@ -420,13 +420,13 @@ describe('extractRun', () => {
       event(8, { role: 'assistant', content: '窗口外的事件 A' }),
       event(9, { role: 'user', content: 'OUTSIDE_WINDOW_ONLY 这段文字不在锚点窗口里' }),
     ]
-    await ingestRun(root, events)
-    writeRunAnchors(root, RUN_ID, buildAnchors(RUN_ID, events))
+    await ingestTrace(root, events)
+    writeTraceAnchors(root, TRACE_ID, buildAnchors(TRACE_ID, events))
     writeConfig()
     const client = fakeClient(async () => ({
       content: JSON.stringify({ ...validRule, evidence_quote: 'OUTSIDE_WINDOW_ONLY' }),
     }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
     expect(result.candidates[0].status).toBe('discarded')
     expect(result.candidates[0].discardReason).toBe('evidence_quote_not_in_window')
   })
@@ -442,7 +442,7 @@ describe('extractRun', () => {
         confidence: 0.5,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
     const candidate = result.candidates[0]
     expect(candidate.status).toBe('proposed')
     expect(candidate.type).toBe('undetermined')
@@ -453,7 +453,7 @@ describe('extractRun', () => {
   it('模型返回非 JSON：discarded invalid_json，不抛异常', async () => {
     await setup()
     const client = fakeClient(async () => ({ content: '我认为这是一条规则，但我不输出 JSON。' }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
     expect(result.errors).toEqual([])
     expect(result.candidates[0].status).toBe('discarded')
     expect(result.candidates[0].discardReason).toMatch(/^invalid json:/)
@@ -464,7 +464,7 @@ describe('extractRun', () => {
     const client = fakeClient(async () => {
       throw new Error('请求超时（90000ms）')
     })
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
     expect(result.calls).toBe(1)
     expect(result.errors).toHaveLength(1)
     expect(result.errors[0].anchor_id).toBe(result.candidates[0].anchor_id)
@@ -478,7 +478,7 @@ describe('extractRun', () => {
     const client = fakeClient(async () => {
       throw new Error('dry-run 不应调用客户端')
     })
-    const result = await extractRun(root, RUN_ID, { dryRun: true, client })
+    const result = await extractTrace(root, TRACE_ID, { dryRun: true, client })
     expect(client.calls).toHaveLength(0)
     expect(result.calls).toBe(0)
     expect(result.payloads).toHaveLength(1)
@@ -494,27 +494,27 @@ describe('extractRun', () => {
       event(5, { kind: 'tool_result', role: 'tool', tool: 'exec_command', status: 'failed', content: 'second failure EACCES' }),
       event(6, { role: 'assistant', content: '继续排查' }),
     ]
-    await ingestRun(root, events)
-    writeRunAnchors(root, RUN_ID, buildAnchors(RUN_ID, events))
+    await ingestTrace(root, events)
+    writeTraceAnchors(root, TRACE_ID, buildAnchors(TRACE_ID, events))
     writeConfig({ maxCandidatesPerRun: 5 })
-    const anchors = buildAnchors(RUN_ID, events).filter((anchor) => anchor.kind === 'tool_failure')
+    const anchors = buildAnchors(TRACE_ID, events).filter((anchor) => anchor.kind === 'tool_failure')
     expect(anchors.length).toBeGreaterThanOrEqual(2)
 
     const client = fakeClient(async () => ({ content: JSON.stringify(validRule) }))
-    const limited = await extractRun(root, RUN_ID, { client, limit: 1 })
+    const limited = await extractTrace(root, TRACE_ID, { client, limit: 1 })
     expect(limited.calls).toBe(1)
 
     const target = anchors[1]
-    const single = await extractRun(root, RUN_ID, { client, anchorId: target.anchor_id })
+    const single = await extractTrace(root, TRACE_ID, { client, anchorId: target.anchor_id })
     expect(single.calls).toBe(1)
     expect(single.payloads[0].anchor_id).toBe(target.anchor_id)
   })
 
   it('没有锚点时明确报错，不发模型请求', async () => {
-    await ingestRun(root, BASE_EVENTS)
+    await ingestTrace(root, BASE_EVENTS)
     writeConfig()
     const client = fakeClient(async () => ({ content: JSON.stringify(validRule) }))
-    await expect(extractRun(root, RUN_ID, { client })).rejects.toThrow(/还没有锚点/)
+    await expect(extractTrace(root, TRACE_ID, { client })).rejects.toThrow(/还没有锚点/)
     expect(client.calls).toHaveLength(0)
   })
 
@@ -522,7 +522,7 @@ describe('extractRun', () => {
     await setup()
     writeConfig({ enabled: false })
     const client = fakeClient(async () => ({ content: JSON.stringify(validRule) }))
-    const result = await extractRun(root, RUN_ID, { client })
+    const result = await extractTrace(root, TRACE_ID, { client })
     expect(result.enabled).toBe(false)
     expect(result.calls).toBe(0)
     expect(client.calls).toHaveLength(0)
@@ -541,8 +541,8 @@ describe('瞬时观测价值过滤（verification 出口）', () => {
     ...overrides,
   })
 
-  async function setupVerification(): Promise<RunAnchor> {
-    const events: RunEvent[] = [
+  async function setupVerification(): Promise<TraceAnchor> {
+    const events: TraceEvent[] = [
       event(1, { role: 'user', content: '跑一下测试' }),
       event(2, { kind: 'tool_call', role: 'assistant', tool: 'exec_command', content: 'pnpm vitest run' }),
       event(3, {
@@ -553,9 +553,9 @@ describe('瞬时观测价值过滤（verification 出口）', () => {
         content: 'Test Files  4 passed (4)\n      Tests  34 passed (34)',
       }),
     ]
-    await ingestRun(root, events)
-    const anchors = buildAnchors(RUN_ID, events)
-    writeRunAnchors(root, RUN_ID, anchors)
+    await ingestTrace(root, events)
+    const anchors = buildAnchors(TRACE_ID, events)
+    writeTraceAnchors(root, TRACE_ID, anchors)
     writeConfig()
     const anchor = anchors.find((item) => item.kind === 'verification')
     if (!anchor) throw new Error('fixture missing verification anchor')
@@ -581,7 +581,7 @@ describe('瞬时观测价值过滤（verification 出口）', () => {
         confidence: 0.9,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client, anchorId: anchor.anchor_id })
+    const result = await extractTrace(root, TRACE_ID, { client, anchorId: anchor.anchor_id })
     expect(result.calls).toBe(1)
     expect(result.candidates[0]).toMatchObject({
       type: 'memory',
@@ -607,7 +607,7 @@ describe('瞬时观测价值过滤（verification 出口）', () => {
         confidence: 0.9,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client, anchorId: anchor.anchor_id })
+    const result = await extractTrace(root, TRACE_ID, { client, anchorId: anchor.anchor_id })
     expect(result.candidates[0]).toMatchObject({
       type: 'knowledge',
       status: 'proposed',
@@ -628,7 +628,7 @@ describe('瞬时观测价值过滤（verification 出口）', () => {
         confidence: 0.8,
       }),
     }))
-    const result = await extractRun(root, RUN_ID, { client, anchorId: toolAnchor.anchor_id })
+    const result = await extractTrace(root, TRACE_ID, { client, anchorId: toolAnchor.anchor_id })
     expect(result.candidates[0]).toMatchObject({
       type: 'memory',
       status: 'proposed',
@@ -644,9 +644,9 @@ describe('候选存储', () => {
     expect(id1).toMatch(/^cand-[a-f0-9]{16}$/)
     expect(() => candidatePath(root, '../escape')).toThrow(/非法的 candidate_id/)
 
-    const candidate: RunCandidate = {
+    const candidate: Candidate = {
       candidate_id: id1,
-      run_id: 'run-a',
+      trace_id: 'run-a',
       anchor_id: 'anchor-a',
       type: 'knowledge',
       claim: 'c',
@@ -657,11 +657,11 @@ describe('候选存储', () => {
       ephemeral: false,
     }
     writeCandidate(root, candidate)
-    writeCandidate(root, { ...candidate, candidate_id: candidateId('run-b', 'anchor-b', EXTRACT_PROMPT_VERSION), run_id: 'run-b' })
+    writeCandidate(root, { ...candidate, candidate_id: candidateId('run-b', 'anchor-b', EXTRACT_PROMPT_VERSION), trace_id: 'run-b' })
     fs.writeFileSync(path.join(candidatesDir(root), 'cand-ffffffffffffffff.json'), '{broken')
 
     expect(listCandidates(root)).toHaveLength(2)
-    expect(listCandidates(root, { runId: 'run-a' })).toEqual([candidate])
+    expect(listCandidates(root, { traceId: 'run-a' })).toEqual([candidate])
     expect(readCandidate(root, id1)).toEqual(candidate)
     expect(readCandidate(root, 'cand-0000000000000000')).toBeNull()
   })
