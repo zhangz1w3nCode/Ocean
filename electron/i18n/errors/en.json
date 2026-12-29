@@ -313,6 +313,9 @@
     "err.caad15127f": "Unresolved reference: {{p1}}",
     "err.d182a80e4c": "Target name is too long (limit: {{p1}} characters)",
     "err.ef363d1bdb": "Target name does not follow the naming rule for this asset kind",
-    "err.f97509bcfa": "Target name must not contain .."
+    "err.f97509bcfa": "Target name must not contain ..",
+    "err.43f4d4fa1c": "trace does not exist",
+    "err.7c997c1f6d": "Batch already exists: {{p1}}",
+    "err.9f5fe23a3b": "Extraction is disabled in .ocean/setting/extract.json"
   }
 }

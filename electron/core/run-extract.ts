@@ -564,6 +564,12 @@ export interface ExtractTraceOptions {
   dryRun?: boolean
   /** 命令行 --model（<provider>/<model> 或裸 <model>）；优先级最高。 */
   model?: string
+  /** 评测定义里的 provider（可选）；与 taskModel 一起参与 task 档模型解析。 */
+  taskProviderId?: string
+  /** 评测定义里的模型（<model> 或 <provider>/<model>）；CLI --model 之后、setting 之前。 */
+  taskModel?: string
+  /** 评测定义对抽取设置的覆盖（window / maxCandidatesPerRun 等）；未给的字段继承 setting。 */
+  configOverride?: Partial<ExtractConfig>
   /** 注入的模型客户端；不传则按 .ocean/llm-config.json 创建真实客户端。 */
   client?: ExtractModelClient
 }
@@ -594,7 +600,7 @@ export interface ExtractTraceResult {
   dry_run: boolean
   providerId: string
   model: string
-  /** 模型来源：cli | task | setting | default（task 预留给 PR9）。 */
+  /** 模型来源：cli | task | setting | default。 */
   modelSource: ModelSource
   /** 解析到的 provider 展示名与配置默认模型，供「本次使用 …（配置默认 …）」提示。 */
   providerName: string
@@ -696,7 +702,8 @@ export async function extractTrace(
   traceId: string,
   options: ExtractTraceOptions = {},
 ): Promise<ExtractTraceResult> {
-  const config = readExtractConfig(root)
+  const baseConfig = readExtractConfig(root)
+  const config: ExtractConfig = options.configOverride ? { ...baseConfig, ...options.configOverride } : baseConfig
   const dryRun = options.dryRun === true
   const result: ExtractTraceResult = {
     trace_id: traceId,
@@ -723,18 +730,21 @@ export async function extractTrace(
   }
   if (!config.enabled) return result
 
-  // 模型选择优先级：--model > task（PR9 预留，CLI 不接线）> setting/extract.json > llm-config 默认。
+  // 模型选择优先级：--model > task（评测定义 model）> setting/extract.json > llm-config 默认。
   // 有 llm-config 时严格解析（未知模型/歧义裸名抛 ModelSelectError，CLI 映射为 exit 2）；
   // 无 llm-config 且显式给了 --model 也必须报错，绝不静默回落到默认 provider。
   const providers = readLlmProviders(root)
   let selection: ModelSelection | null = null
+  const hasTaskModel = (options.taskProviderId ?? '').trim() !== '' || (options.taskModel ?? '').trim() !== ''
   if (providers.length > 0) {
     selection = selectModel(root, {
       cliModel: options.model,
+      taskProviderId: options.taskProviderId,
+      taskModel: options.taskModel,
       settingProviderId: config.providerId,
       settingModel: config.model,
     })
-  } else if (options.model !== undefined) {
+  } else if (options.model !== undefined || hasTaskModel) {
     throw new ModelSelectError(`未找到可用的 LLM provider：请检查 .ocean/llm-config.json\n${MODEL_HINT}`)
   }
   if (selection) {

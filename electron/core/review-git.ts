@@ -20,8 +20,8 @@ import {
 // 托管仓库根 = <project>/.ocean，默认托管分支
 export const DEFAULT_BRANCH = 'ocean-assets'
 
-// 白名单：* 先全忽略，!*/ 放开目录遍历，再放行六类；instance 在放行之后再次忽略。
-// tasks/、codebases/、reviewQueue/、setting/、template/、agent-review-sessions/、*.json 全部落在 * 之下。
+// 白名单：* 先全忽略，!*/ 放开目录遍历，再放行六类与 eval/tasks；instance 在放行之后再次忽略。
+// eval/batches、candidates、traces、codebases/、reviewQueue/、setting/、template/、agent-review-sessions/、*.json 全部落在 * 之下。
 export const GITIGNORE_CONTENT = `*
 !*/
 !.gitignore
@@ -31,6 +31,7 @@ export const GITIGNORE_CONTENT = `*
 !knowledges/**
 !skills/**
 !workflows/**
+!eval/tasks/**
 workflows/*/instance/
 **/.DS_Store
 `

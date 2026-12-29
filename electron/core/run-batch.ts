@@ -48,7 +48,7 @@ export interface BatchModel {
   providerId: string
   model: string
   promptVersion: string
-  /** 模型来源：cli | task | setting | default（task 预留给 PR9）；旧批次可能没有该字段。 */
+  /** 模型来源：cli | task | setting | default；旧批次可能没有该字段。 */
   source?: ExtractTraceResult['modelSource']
 }
 
@@ -75,6 +75,10 @@ export interface BatchRecord {
   batch_id: string
   kind: typeof BATCH_KIND
   trace_id: string
+  /** 评测定义名；仅 `ocean eval run` 产出的批次带该字段。 */
+  eval?: string
+  /** 评测定义 frontmatter 的 sha256 前 12 位；仅 `ocean eval run` 产出的批次带该字段。 */
+  taskHash?: string
   startedAt: string
   finishedAt: string
   durationMs: number
