@@ -570,6 +570,14 @@ export interface ExtractUsageSummary {
   totalTokens: number
 }
 
+/** 单次真实模型调用的用量与耗时（供批次账本逐条记录；skip 的锚点不会产生此条目）。 */
+export interface ExtractCallDetail {
+  anchor_id: string
+  inputTokens: number
+  outputTokens: number
+  durationMs: number
+}
+
 export interface ExtractRunResult {
   run_id: string
   enabled: boolean
@@ -584,6 +592,7 @@ export interface ExtractRunResult {
   totalAnchors: number
   selectedAnchors: number
   calls: number
+  callDetails: ExtractCallDetail[]
   payloads: ExtractPayloadSummary[]
   candidates: RunCandidate[]
   errors: ExtractRunError[]
@@ -677,6 +686,7 @@ export async function extractRun(
     totalAnchors: 0,
     selectedAnchors: 0,
     calls: 0,
+    callDetails: [],
     payloads: [],
     candidates: [],
     errors: [],
@@ -735,11 +745,19 @@ export async function extractRun(
       prompt,
     }
     result.calls++
+    const callStartedAt = Date.now()
 
     let response: ExtractModelResponse
     try {
       response = await client!.complete(request)
     } catch (error: any) {
+      // 调用已真实发出（失败也算一次尝试），记 0 用量，但不进任何 skip 逻辑。
+      result.callDetails.push({
+        anchor_id: anchor.anchor_id,
+        inputTokens: 0,
+        outputTokens: 0,
+        durationMs: Date.now() - callStartedAt,
+      })
       const message = error instanceof LlmReviewUnavailableError || error instanceof Error
         ? error.message
         : String(error)
@@ -752,6 +770,13 @@ export async function extractRun(
       result.errors.push({ anchor_id: anchor.anchor_id, message })
       continue
     }
+
+    result.callDetails.push({
+      anchor_id: anchor.anchor_id,
+      inputTokens: response.usage?.inputTokens ?? 0,
+      outputTokens: response.usage?.outputTokens ?? 0,
+      durationMs: Date.now() - callStartedAt,
+    })
 
     if (response.usage) {
       result.usage.callsWithUsage++

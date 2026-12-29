@@ -3,6 +3,7 @@
   "note": "en 映射：key 与 errors/zh.json 一致（key 只由中文原文决定）。参数占位符必须与 zh 完全一致。",
   "messages": {
     "err.4897f8173d": "Approving requires --by <human[:name]|agent:<id>> to identify the approver",
+    "err.4910cabe6f": "Invalid batch_id (must start with batch- and contain only letters, digits, . _ -)",
     "err.5d2c142b11": "Invalid approver identity (expected human[:name] or agent:<id>)",
     "err.703b69af06": "Cannot approve a change produced by yourself (source actor equals the approver); add --allow-self-approve to override",
     "err.95130cb2bd": "This approval used --allow-self-approve (self-approval override); Self-approved: true was written to the commit message",
@@ -154,6 +155,7 @@
     "err.954dad526d": "No artifact found for node {{p1}} ({{p2}}); cannot update",
     "err.96858f1ac5": "Domain already exists: {{p1}}",
     "err.974d93d38c": "Failed to parse flow.json: {{p1}}",
+    "err.9832eec935": "Batch record does not exist or cannot be parsed",
     "err.99647f1e7e": "Search keyword must not be empty",
     "err.9b0221edcb": "Workflow does not exist: {{p1}} (no approved version to derive from); run ocean workflow create {{p2}} first",
     "err.9b0dbecdcb": "URL codebases require a repository URL",
@@ -194,6 +196,7 @@
     "err.b9d962d0c5": "Exceeded the maximum loop-back count of {{p1}}",
     "err.baf3cfad24": "Domain does not exist: {{p1}}",
     "err.bd82abc6d0": "A newer pending snapshot {{p1}} exists for the same asset; approving {{p2}} now would roll the online content back to an older version. Approve the newer snapshot first; if the older snapshot really should win, use the CLI --force flag.",
+    "err.be09df7ac2": "Batch record already exists; append-only, not overwritten",
     "err.beb5573af1": "Workflow already exists: {{p1}}",
     "err.bf5635060c": "Status cannot change from \"{{p1}}\" to \"{{p2}}\"",
     "err.c0161b9b57": "Invalid project root path",
