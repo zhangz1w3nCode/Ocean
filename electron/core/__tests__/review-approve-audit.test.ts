@@ -122,4 +122,20 @@ describe('review approve 审计：审批人 + 来源', () => {
     expect(res.selfApproved).toBeUndefined()
     expect(commitBody(root)).toContain('Source: instance:inst-9 (actor: human:alice)')
   })
+
+  it('兼容 .review.json 直接用 source 对象表示来源（历史/试验格式）', () => {
+    const root = setup()
+    const ts = enqueue(root, { kind: 'nodes', name: '兼容来源', files: nodeFile('兼容来源') }).timestamp!
+    const metaPath = path.join(root, '.ocean', 'reviewQueue', 'nodes', '兼容来源', ts, '.review.json')
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'))
+    delete meta.provenance
+    meta.source = { kind: 'instance', ref: 'inst-legacy', actor: 'human:carol' }
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8')
+
+    const entry = readEntry(root, 'nodes', '兼容来源', ts)
+    expect(entry?.provenance).toEqual({ kind: 'instance', ref: 'inst-legacy', actor: 'human:carol' })
+    const res = approveEntry(root, 'nodes', '兼容来源', ts, { by: 'human:dave' })
+    expect(res.success).toBe(true)
+    expect(commitBody(root)).toContain('Source: instance:inst-legacy (actor: human:carol)')
+  })
 })
