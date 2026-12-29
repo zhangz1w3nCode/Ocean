@@ -52,19 +52,34 @@ export interface AdaptResult {
 const REDACTED = '[REDACTED]'
 
 /**
- * 密钥脱敏。覆盖任务要求的四类：
+ * 密钥脱敏。覆盖：
+ * - PEM 私钥块（多行，RSA/EC/OPENSSH 等变体整块抹掉）
+ * - Bearer token（裸 token，以及被单/双引号包裹的形式）
+ * - JWT（三段 base64url，header 以 eyJ 开头）
+ * - AWS access key id（AKIA + 16 位大写字母数字）
+ * - GitLab PAT（glpat-）、Slack token（xox[baprs]-）
  * - sk- 长串（含 sk-proj- 之类）
  * - ghp_ / gho_ / ghs_（同时兼容 ghu_ / ghr_）
- * - Bearer token
  * - api_key= / api_key: 形式
  *
  * 替换保留字段名（api_key=、Bearer），只抹掉值，方便后续排查时仍能看出这里原本有密钥。
+ * 匹配顺序从「最结构化 / 最长」到「最宽泛」，避免短规则先吃掉属于长规则的内容。
  */
 export function redactSecrets(text: string): string {
   let out = String(text ?? '')
+  // PEM 私钥块：从 BEGIN 到 END 整块替换（含换行），优先于其它规则。
+  out = out.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, REDACTED)
+  // Bearer：带引号与裸 token 两种写法，保留 `Bearer ` 前缀只抹值。
+  out = out.replace(/\bBearer\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9._~+/=-]+)/gi, `Bearer ${REDACTED}`)
+  // JWT：header.payload.signature 三段 base64url。
+  out = out.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, REDACTED)
+  // AWS access key id。
+  out = out.replace(/\bAKIA[0-9A-Z]{16}\b/g, REDACTED)
+  // GitLab / Slack 令牌。
+  out = out.replace(/\bglpat-[A-Za-z0-9_-]{20,}\b/g, REDACTED)
+  out = out.replace(/\bxox[baprs]-[A-Za-z0-9-]{8,}\b/g, REDACTED)
   out = out.replace(/\bsk-[A-Za-z0-9_-]{8,}/g, REDACTED)
   out = out.replace(/\bgh[pousr]_[A-Za-z0-9]{16,}\b/g, REDACTED)
-  out = out.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`)
   out = out.replace(/\bapi_key\b\s*[=:]\s*["']?[A-Za-z0-9._~+/=-]{4,}["']?/gi, `api_key=${REDACTED}`)
   return out
 }

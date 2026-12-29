@@ -138,4 +138,58 @@ describe('review approve 审计：审批人 + 来源', () => {
     expect(res.success).toBe(true)
     expect(commitBody(root)).toContain('Source: instance:inst-legacy (actor: human:carol)')
   })
+
+  // 「自批」当前口径：source.actor 与 --by 都 trim 首尾空白后做逐字（区分大小写）比较，
+  // 不做任何大小写归一、也不剥 agent 的 @host 后缀。下面三条把这个口径钉死。
+
+  it('自批口径：大小写不同不算自批（trim 后逐字比较、区分大小写）human:Alice vs human:alice', () => {
+    const root = setup()
+    const ts = enqueue(root, {
+      kind: 'nodes',
+      name: '大小写来源',
+      files: nodeFile('大小写来源'),
+      provenance: { kind: 'trace', ref: 'run-case', actor: 'human:Alice' },
+    }).timestamp!
+    const res = approveEntry(root, 'nodes', '大小写来源', ts, { by: 'human:alice' })
+    expect(res.success).toBe(true)
+    expect(res.selfApproved).toBeUndefined()
+    expect(commitBody(root)).toContain('Source: trace:run-case (actor: human:Alice)')
+    expect(commitBody(root)).toContain('Reviewed-by: human:alice')
+  })
+
+    it("自批口径：source.actor 与 --by 的首尾空格都 trim，'  human:bob  ' 与 human:bob 视为自批", () => {
+    const root = setup()
+    const ts = enqueue(root, {
+      kind: 'nodes',
+      name: '空白身份',
+      files: nodeFile('空白身份'),
+      provenance: { kind: 'trace', ref: 'run-ws', actor: 'human:bob' },
+    }).timestamp!
+    // 直接在快照里写入带首尾空格的 actor，验证读取/比较前的 trim（绕过 enqueue 的归一）
+    const metaFile = path.join(root, '.ocean', 'reviewQueue', 'nodes', '空白身份', ts, '.review.json')
+    const meta = JSON.parse(fs.readFileSync(metaFile, 'utf-8'))
+    meta.provenance.actor = '  human:bob  '
+    fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2), 'utf-8')
+
+    const res = approveEntry(root, 'nodes', '空白身份', ts, { by: '  human:bob  ' })
+    expect(res.success).toBe(false)
+    expect(res.error).toBe(selfApproveRejectedMessage)
+    // 零副作用：线上资产未生成
+    expect(fs.existsSync(path.join(root, '.ocean', 'nodes', '空白身份.md'))).toBe(false)
+  })
+
+  it('自批口径：agent:codex 与 agent:codex@host 不算自批（不剥 @host 后缀、逐字比较）', () => {
+    const root = setup()
+    const ts = enqueue(root, {
+      kind: 'nodes',
+      name: '主机后缀',
+      files: nodeFile('主机后缀'),
+      provenance: { kind: 'trace', ref: 'run-host', actor: 'agent:codex' },
+    }).timestamp!
+    const res = approveEntry(root, 'nodes', '主机后缀', ts, { by: 'agent:codex@host' })
+    expect(res.success).toBe(true)
+    expect(res.selfApproved).toBeUndefined()
+    expect(commitBody(root)).toContain('Source: trace:run-host (actor: agent:codex)')
+    expect(commitBody(root)).toContain('Reviewed-by: agent:codex@host')
+  })
 })
