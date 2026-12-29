@@ -3,11 +3,19 @@ import type { ReviewFileDiff } from '../types'
 import {
   CONTINUOUS_DIFF_MAX_FILES,
   CONTINUOUS_DIFF_MAX_TEXT_BYTES,
+  REVIEW_DRAWER_MAX_WIDTH,
+  REVIEW_SIDEBAR_DEFAULT_WIDTH,
+  REVIEW_SIDEBAR_MAX_WIDTH,
+  REVIEW_SIDEBAR_MIN_WIDTH,
   buildReviewFileListRows,
   buildReviewFileTreeRows,
+  clampReviewSidebarWidth,
   getContinuousDiffGuard,
   persistReviewFileViewMode,
+  persistReviewSidebarWidth,
   readReviewFileViewMode,
+  readReviewSidebarWidth,
+  reviewDrawerWidth,
   reviewFileStatusBadge,
   utf8ByteLength,
 } from './reviewDiffNavigation'
@@ -123,5 +131,25 @@ describe('review diff navigation', () => {
     })
     expect(readReviewFileViewMode()).toBe('tree')
     expect(() => persistReviewFileViewMode('list')).not.toThrow()
+  })
+
+  it('左栏宽度默认 220、clamp 160–420、持久化，抽屉宽度封顶 270', () => {
+    expect(clampReviewSidebarWidth(undefined)).toBe(REVIEW_SIDEBAR_DEFAULT_WIDTH)
+    expect(clampReviewSidebarWidth(100)).toBe(REVIEW_SIDEBAR_MIN_WIDTH)
+    expect(clampReviewSidebarWidth(500)).toBe(REVIEW_SIDEBAR_MAX_WIDTH)
+    expect(clampReviewSidebarWidth(300.4)).toBe(300)
+    expect(reviewDrawerWidth(360)).toBe(REVIEW_DRAWER_MAX_WIDTH)
+    expect(reviewDrawerWidth(190)).toBe(190)
+
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    })
+    expect(readReviewSidebarWidth()).toBe(REVIEW_SIDEBAR_DEFAULT_WIDTH)
+    expect(persistReviewSidebarWidth(505)).toBe(REVIEW_SIDEBAR_MAX_WIDTH)
+    expect(readReviewSidebarWidth()).toBe(REVIEW_SIDEBAR_MAX_WIDTH)
+    expect(persistReviewSidebarWidth(120)).toBe(REVIEW_SIDEBAR_MIN_WIDTH)
+    expect(readReviewSidebarWidth()).toBe(REVIEW_SIDEBAR_MIN_WIDTH)
   })
 })

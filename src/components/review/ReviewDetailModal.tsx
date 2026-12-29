@@ -18,13 +18,20 @@ import { Modal, Button } from '../ui'
 import type { AssetKind, ReviewEntry, ReviewFileDiff } from '../../types'
 import { reviewKindLabel, formatRelativeTime } from '../../utils/reviewFilters'
 import {
+  REVIEW_SIDEBAR_DEFAULT_WIDTH,
+  REVIEW_SIDEBAR_MAX_WIDTH,
+  REVIEW_SIDEBAR_MIN_WIDTH,
   type ReviewFileViewMode,
   type ReviewNavRow,
   buildReviewFileListRows,
   buildReviewFileTreeRows,
+  clampReviewSidebarWidth,
   getContinuousDiffGuard,
   persistReviewFileViewMode,
+  persistReviewSidebarWidth,
   readReviewFileViewMode,
+  readReviewSidebarWidth,
+  reviewDrawerWidth,
   reviewFileStatusBadge,
 } from '../../utils/reviewDiffNavigation'
 import { loadReviewDetail } from '../../utils/storage'
@@ -398,18 +405,21 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   const [approving, setApproving] = useState(false)
   const [viewMode, setViewMode] = useState<ReviewFileViewMode>(() => readReviewFileViewMode())
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set())
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => readReviewSidebarWidth())
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [workbenchWidth, setWorkbenchWidth] = useState<number | null>(null)
   const workbenchObserverRef = useRef<ResizeObserver | null>(null)
   const diffScrollRef = useRef<HTMLDivElement | null>(null)
   const sectionRefs = useRef(new Map<string, HTMLElement>())
   const scrollFrameRef = useRef<number | null>(null)
+  const splitterCleanupRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     if (!isOpen || !entry) return
     let cancelled = false
     setViewMode(readReviewFileViewMode())
     setCollapsedDirs(new Set())
+    setSidebarWidth(readReviewSidebarWidth())
     setDrawerOpen(false)
     setLoading(true)
     setFiles([])
@@ -459,7 +469,15 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
   useEffect(() => () => {
     workbenchObserverRef.current?.disconnect()
     if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current)
+    splitterCleanupRef.current?.()
   }, [])
+
+  useEffect(() => {
+    if (!isOpen && splitterCleanupRef.current) {
+      splitterCleanupRef.current()
+      splitterCleanupRef.current = null
+    }
+  }, [isOpen])
 
   const changeViewMode = useCallback((mode: ReviewFileViewMode) => {
     setViewMode(mode)
@@ -473,6 +491,39 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
       else next.add(path)
       return next
     })
+  }, [])
+
+  const handleSplitterMouseDown = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (!showSidebar) return
+    event.preventDefault()
+    event.stopPropagation()
+    const startX = event.clientX
+    const startWidth = sidebarWidth
+    let latestWidth = startWidth
+    const previousCursor = document.body.style.cursor
+    const previousUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    const handleMove = (moveEvent: MouseEvent) => {
+      latestWidth = clampReviewSidebarWidth(startWidth + moveEvent.clientX - startX)
+      setSidebarWidth(latestWidth)
+    }
+    const handleUp = () => {
+      setSidebarWidth(persistReviewSidebarWidth(latestWidth))
+      document.body.style.cursor = previousCursor
+      document.body.style.userSelect = previousUserSelect
+      document.removeEventListener('mousemove', handleMove)
+      document.removeEventListener('mouseup', handleUp)
+      splitterCleanupRef.current = null
+    }
+    splitterCleanupRef.current = handleUp
+    document.addEventListener('mousemove', handleMove)
+    document.addEventListener('mouseup', handleUp)
+  }, [showSidebar, sidebarWidth])
+
+  const resetSidebarWidth = useCallback(() => {
+    setSidebarWidth(persistReviewSidebarWidth(REVIEW_SIDEBAR_DEFAULT_WIDTH))
   }, [])
 
   const scrollToFile = useCallback((path: string) => {
@@ -628,7 +679,7 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
           Modal body 自己滚动，底栏是 footer 的 flex-shrink-0，不会被挤出或裁掉。 */}
       <div
         ref={setWorkbenchNode}
-        className="relative flex min-h-[120px] flex-1 overflow-hidden rounded-lg border border-gray-100"
+        className="relative flex min-h-[120px] flex-1"
         data-review-workbench-width={workbenchWidth ?? ''}
       >
         {loading ? (
@@ -642,20 +693,42 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
         ) : (
           <>
             {showSidebar && (
-              <div className="w-[200px] shrink-0 border-r border-gray-100" data-review-sidebar>
-                <ReviewFileNavigator
-                  files={files}
-                  activePath={activeFile?.path || ''}
-                  mode={viewMode}
-                  collapsed={collapsedDirs}
-                  onModeChange={changeViewMode}
-                  onToggleDirectory={toggleDirectory}
-                  onSelect={scrollToFile}
+              <>
+                <div
+                  className="shrink-0 overflow-hidden rounded-macos border border-gray-100 bg-gray-50"
+                  style={{ width: sidebarWidth }}
+                  data-review-sidebar
+                >
+                  <ReviewFileNavigator
+                    files={files}
+                    activePath={activeFile?.path || ''}
+                    mode={viewMode}
+                    collapsed={collapsedDirs}
+                    onModeChange={changeViewMode}
+                    onToggleDirectory={toggleDirectory}
+                    onSelect={scrollToFile}
+                  />
+                </div>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={t('detail.resizeFilesPane')}
+                  aria-valuemin={REVIEW_SIDEBAR_MIN_WIDTH}
+                  aria-valuemax={REVIEW_SIDEBAR_MAX_WIDTH}
+                  aria-valuenow={sidebarWidth}
+                  tabIndex={-1}
+                  onMouseDown={handleSplitterMouseDown}
+                  onDoubleClick={resetSidebarWidth}
+                  className="h-full w-2.5 shrink-0 cursor-col-resize select-none"
+                  data-review-pane-splitter
                 />
-              </div>
+              </>
             )}
 
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div
+              className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-macos border border-gray-100 bg-white"
+              data-review-diff-pane
+            >
               <div className="flex h-10 shrink-0 items-center gap-2 border-b border-gray-100 bg-white px-2.5">
                 {!showSidebar && (
                   <button
@@ -709,7 +782,11 @@ export const ReviewDetailModal: FC<ReviewDetailModalProps> = ({
 
             {!showSidebar && drawerOpen && (
               <div className="absolute inset-0 z-30 flex" data-review-files-drawer>
-                <div className="flex h-full w-[min(270px,calc(100%-36px))] flex-col border-r border-gray-200 bg-white shadow-xl">
+                <div
+                  className="flex h-full flex-col overflow-hidden rounded-r-xl border-r border-gray-200 bg-white shadow-xl"
+                  style={{ width: reviewDrawerWidth(sidebarWidth), maxWidth: 'calc(100% - 36px)' }}
+                  data-review-files-drawer-sheet
+                >
                   <div className="flex h-9 shrink-0 items-center justify-between border-b border-gray-100 px-3">
                     <span className="text-xs font-medium text-macos-text">{t('detail.filesButton', { count: files.length })}</span>
                     <button

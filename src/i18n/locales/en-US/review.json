@@ -163,6 +163,7 @@
     "continuousSizeLimit": "The text total exceeds 2 MiB, so the view fell back to a single-file diff to avoid lag; the file navigator remains available.",
     "binaryPreviewTitle": "Binary file; no text preview",
     "binaryPreviewHint": "This file is excluded from text diff and will not be rewritten or deleted on approval.",
+    "resizeFilesPane": "Resize file pane",
     "fileStatus": {
       "added": "Added",
       "modified": "Modified",

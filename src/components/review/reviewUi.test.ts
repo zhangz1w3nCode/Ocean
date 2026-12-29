@@ -103,7 +103,8 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
       isOpen: true, onClose: () => {}, entry, onApprove: () => {}, onReject: () => {},
     }))
     expect(detail).not.toContain('h-[420px]')
-    expect(detail).toContain('relative flex min-h-[120px] flex-1 overflow-hidden')
+    expect(detail).toContain('relative flex min-h-[120px] flex-1')
+    expect(detail).not.toContain('relative flex min-h-[120px] flex-1 overflow-hidden rounded-lg border border-gray-100')
     // Modal body：定高 + 可滚（overflow-y-auto），不是 overflow-hidden
     expect(detail).toContain('overflow-y-auto')
     expect(detail).not.toMatch(/flex-1 min-h-0 flex flex-col select-text overflow-hidden/)

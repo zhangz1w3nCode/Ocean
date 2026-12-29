@@ -153,6 +153,7 @@
     "continuousSizeLimit": "文本总量超过 2 MiB，为避免卡顿已退回单文件 diff；左侧文件导航仍可用。",
     "binaryPreviewTitle": "二进制文件，无法文本预览",
     "binaryPreviewHint": "该文件不参与文本 diff，通过时也不会被改写或删除。",
+    "resizeFilesPane": "调整文件栏宽度",
     "fileStatus": {
       "added": "新增",
       "modified": "修改",

@@ -6,7 +6,22 @@ export const CONTINUOUS_DIFF_MAX_FILES = 20
 export const CONTINUOUS_DIFF_MAX_TEXT_BYTES = 2 * 1024 * 1024
 
 export const REVIEW_FILE_VIEW_MODE_KEY = 'ocean.reviewDetail.fileViewMode'
+export const REVIEW_SIDEBAR_WIDTH_KEY = 'ocean.reviewDetail.sidebarWidth'
+export const REVIEW_SIDEBAR_DEFAULT_WIDTH = 220
+export const REVIEW_SIDEBAR_MIN_WIDTH = 160
+export const REVIEW_SIDEBAR_MAX_WIDTH = 420
+export const REVIEW_DRAWER_MAX_WIDTH = 270
 export type ReviewFileViewMode = 'tree' | 'list'
+
+export function clampReviewSidebarWidth(value: unknown): number {
+  const width = Number(value)
+  if (!Number.isFinite(width)) return REVIEW_SIDEBAR_DEFAULT_WIDTH
+  return Math.min(REVIEW_SIDEBAR_MAX_WIDTH, Math.max(REVIEW_SIDEBAR_MIN_WIDTH, Math.round(width)))
+}
+
+export function reviewDrawerWidth(sidebarWidth: number): number {
+  return Math.min(REVIEW_DRAWER_MAX_WIDTH, clampReviewSidebarWidth(sidebarWidth))
+}
 
 export type ReviewFileStatusOrBinary = ReviewFileStatus | 'binary'
 
@@ -212,4 +227,25 @@ export function persistReviewFileViewMode(mode: ReviewFileViewMode): void {
   } catch {
     // localStorage 不可用（SSR / 隐私模式）时退化为当前会话内存状态，不影响审核。
   }
+}
+
+export function readReviewSidebarWidth(): number {
+  try {
+    const raw = globalThis.localStorage?.getItem(REVIEW_SIDEBAR_WIDTH_KEY)
+    return raw === null || raw === undefined || raw === ''
+      ? REVIEW_SIDEBAR_DEFAULT_WIDTH
+      : clampReviewSidebarWidth(raw)
+  } catch {
+    return REVIEW_SIDEBAR_DEFAULT_WIDTH
+  }
+}
+
+export function persistReviewSidebarWidth(width: number): number {
+  const normalized = clampReviewSidebarWidth(width)
+  try {
+    globalThis.localStorage?.setItem(REVIEW_SIDEBAR_WIDTH_KEY, String(normalized))
+  } catch {
+    // localStorage 不可用时只保留当前会话状态。
+  }
+  return normalized
 }

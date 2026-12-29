@@ -302,8 +302,15 @@ async function main() {
     const footer = document.querySelector('[data-review-footer]')
     const sections = [...document.querySelectorAll('[data-review-file-section]')]
     const firstDiff = document.querySelector('[data-review-file-section] [data-review-split-view]')
+    const sidebar = document.querySelector('[data-review-sidebar]')
+    const diffPane = document.querySelector('[data-review-diff-pane]')
+    const splitter = document.querySelector('[data-review-pane-splitter]')
     const cardRect = card.getBoundingClientRect()
     const footerRect = footer.getBoundingClientRect()
+    const sidebarRect = sidebar?.getBoundingClientRect()
+    const diffPaneRect = diffPane?.getBoundingClientRect()
+    const splitterRect = splitter?.getBoundingClientRect()
+    const splitterStyle = splitter ? getComputedStyle(splitter) : null
     return {
       viewport: { innerWidth: window.innerWidth, outerWidth: window.outerWidth, dpr: window.devicePixelRatio },
       expectedDefaultWidth: Math.min(1160, window.innerWidth - 32),
@@ -312,7 +319,16 @@ async function main() {
       sectionPaths: sections.map((node) => node.getAttribute('data-review-file-section')),
       headers: [...document.querySelectorAll('[data-review-file-header]')].map((node) => node.getAttribute('data-review-file-header')),
       active: document.querySelector('[data-review-file-path][data-active="true"]')?.getAttribute('data-review-file-path') || '',
-      sidebar: !!document.querySelector('[data-review-sidebar]'),
+      sidebar: !!sidebar,
+      sidebarWidth: sidebarRect?.width ?? 0,
+      diffPaneWidth: diffPaneRect?.width ?? 0,
+      splitterWidth: splitterRect?.width ?? 0,
+      splitterChildCount: splitter?.querySelectorAll('*').length ?? 0,
+      splitterCursor: splitterStyle?.cursor ?? '',
+      splitterClassName: splitter?.className ?? '',
+      workbenchClassName: workbench.className,
+      sidebarClassName: sidebar?.className ?? '',
+      diffPaneClassName: diffPane?.className ?? '',
       split: firstDiff?.getAttribute('data-review-split-view'),
       splitValues: sections.map((node) => node.querySelector('[data-review-split-view]')?.getAttribute('data-review-split-view') || '').filter(Boolean),
       hasHunkHeader: /@@\\s*-\\d/.test(scroll.textContent || ''),
@@ -322,11 +338,101 @@ async function main() {
     }
   })()`)
   record('5 个连续 section 与 5 个 sticky 文件头', initial.sectionPaths.length === 5 && initial.headers.length === 5, initial)
-  record('默认宽度按 1160 请求（受 viewport 上限约束）且常驻 200px 左栏', initial.sidebar && Math.abs(initial.card.width - initial.expectedDefaultWidth) < 1, initial)
-  record('默认 diff 宽度达到 900，使用 split', initial.split === 'true', initial)
-  record('每个有文本 diff 的连续 section 都按自身容器宽度选择 split', initial.splitValues.length === 4 && initial.splitValues.every((value) => value === 'true'), initial.splitValues)
+  record('默认宽度 1160、左卡 220px、10px 无视觉分隔条、右侧独立圆角卡', initial.sidebar && Math.abs(initial.card.width - initial.expectedDefaultWidth) < 1 && Math.abs(initial.sidebarWidth - 220) < 1 && Math.abs(initial.splitterWidth - 10) < 1 && initial.splitterChildCount === 0 && initial.splitterCursor === 'col-resize' && !initial.workbenchClassName.includes('border') && !initial.workbenchClassName.includes('rounded') && initial.sidebarClassName.includes('rounded-macos') && initial.diffPaneClassName.includes('rounded-macos'), initial)
+  record('默认右卡宽度不足 900，使用 unified', initial.diffPaneWidth < 900 && initial.split === 'false', { diffPaneWidth: initial.diffPaneWidth, split: initial.split })
+  record('每个有文本 diff 的连续 section 都按自身容器宽度选择 unified', initial.splitValues.length === 4 && initial.splitValues.every((value) => value === 'false'), initial.splitValues)
   record('DOM 不存在 @@ hunk 头', !initial.hasHunkHeader, { hasHunkHeader: initial.hasHunkHeader })
   record('底栏完整位于弹窗内', initial.footer.height > 0 && initial.footer.bottom <= initial.card.bottom + 0.5, initial)
+
+  const splitterBeforeHover = await sess.eval(`(() => {
+    const splitter = document.querySelector('[data-review-pane-splitter]')
+    const rect = splitter.getBoundingClientRect()
+    const style = getComputedStyle(splitter)
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      className: splitter.className,
+      html: splitter.innerHTML,
+      childCount: splitter.querySelectorAll('*').length,
+      cursor: style.cursor,
+      background: style.backgroundColor,
+      borderTop: style.borderTopWidth,
+      outline: style.outlineStyle,
+      boxShadow: style.boxShadow,
+      gripCount: document.querySelectorAll('[data-review-splitter-grip]').length,
+    }
+  })()`)
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: splitterBeforeHover.x, y: splitterBeforeHover.y, button: 'none', buttons: 0 })
+  await sleep(250)
+  const splitterAfterHover = await sess.eval(`(() => {
+    const splitter = document.querySelector('[data-review-pane-splitter]')
+    const style = getComputedStyle(splitter)
+    return {
+      className: splitter.className,
+      html: splitter.innerHTML,
+      childCount: splitter.querySelectorAll('*').length,
+      cursor: style.cursor,
+      background: style.backgroundColor,
+      borderTop: style.borderTopWidth,
+      outline: style.outlineStyle,
+      boxShadow: style.boxShadow,
+    }
+  })()`)
+  record('分隔条 hover 只保留 col-resize 光标，无抓手/高亮/线条', splitterBeforeHover.cursor === 'col-resize' && splitterAfterHover.cursor === 'col-resize' && splitterAfterHover.childCount === 0 && splitterAfterHover.html === '' && splitterBeforeHover.gripCount === 0 && splitterAfterHover.className === splitterBeforeHover.className && !splitterAfterHover.className.includes('hover') && splitterAfterHover.background === splitterBeforeHover.background && splitterAfterHover.borderTop === splitterBeforeHover.borderTop && splitterAfterHover.outline === splitterBeforeHover.outline && splitterAfterHover.boxShadow === splitterBeforeHover.boxShadow, { before: splitterBeforeHover, after: splitterAfterHover })
+
+  const dragStart = await sess.eval(`(() => {
+    const splitter = document.querySelector('[data-review-pane-splitter]')
+    const rect = splitter.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, beforeSidebar: document.querySelector('[data-review-sidebar]').getBoundingClientRect().width, beforeDiff: document.querySelector('[data-review-diff-pane]').getBoundingClientRect().width }
+  })()`)
+  await sess.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: dragStart.x, y: dragStart.y, button: 'left', buttons: 1, clickCount: 1 })
+  for (let step = 1; step <= 5; step++) {
+    await sess.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragStart.x - step * 20, y: dragStart.y, button: 'left', buttons: 1 })
+    await sleep(30)
+  }
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragStart.x - 100, y: dragStart.y, button: 'left', buttons: 0, clickCount: 1 })
+  const draggedToMin = await waitFor(`Math.round(document.querySelector('[data-review-sidebar]').getBoundingClientRect().width) === 160`, 10000)
+  const minSplitUpdated = await waitFor(`document.querySelector('[data-review-file-section] [data-review-split-view]')?.getAttribute('data-review-split-view') === 'true'`, 10000)
+  const afterMinDrag = await sess.eval(`(() => ({
+    sidebar: document.querySelector('[data-review-sidebar]').getBoundingClientRect().width,
+    diff: document.querySelector('[data-review-diff-pane]').getBoundingClientRect().width,
+    split: document.querySelector('[data-review-file-section] [data-review-split-view]')?.getAttribute('data-review-split-view'),
+    persisted: localStorage.getItem('ocean.reviewDetail.sidebarWidth'),
+  }))()`)
+
+  const resetPoint = await sess.eval(`(() => {
+    const splitter = document.querySelector('[data-review-pane-splitter]')
+    const rect = splitter.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  })()`)
+  await sess.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: resetPoint.x, y: resetPoint.y, button: 'left', buttons: 1, clickCount: 1 })
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: resetPoint.x, y: resetPoint.y, button: 'left', buttons: 0, clickCount: 1 })
+  await sess.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: resetPoint.x, y: resetPoint.y, button: 'left', buttons: 1, clickCount: 2 })
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: resetPoint.x, y: resetPoint.y, button: 'left', buttons: 0, clickCount: 2 })
+  const resetToDefault = await waitFor(`Math.round(document.querySelector('[data-review-sidebar]').getBoundingClientRect().width) === 220 && document.querySelector('[data-review-file-section] [data-review-split-view]')?.getAttribute('data-review-split-view') === 'false'`, 10000)
+  const afterReset = await sess.eval(`(() => ({
+    sidebar: document.querySelector('[data-review-sidebar]').getBoundingClientRect().width,
+    diff: document.querySelector('[data-review-diff-pane]').getBoundingClientRect().width,
+    split: document.querySelector('[data-review-file-section] [data-review-split-view]')?.getAttribute('data-review-split-view'),
+    persisted: localStorage.getItem('ocean.reviewDetail.sidebarWidth'),
+  }))()`)
+
+  const growPoint = await sess.eval(`(() => {
+    const splitter = document.querySelector('[data-review-pane-splitter]')
+    const rect = splitter.getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  })()`)
+  await sess.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: growPoint.x, y: growPoint.y, button: 'left', buttons: 1, clickCount: 1 })
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: growPoint.x + 20, y: growPoint.y, button: 'left', buttons: 1 })
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: growPoint.x + 40, y: growPoint.y, button: 'left', buttons: 1 })
+  await sess.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: growPoint.x + 40, y: growPoint.y, button: 'left', buttons: 0, clickCount: 1 })
+  const persisted260 = await waitFor(`localStorage.getItem('ocean.reviewDetail.sidebarWidth') === '260'`, 10000)
+  const afterGrow = await sess.eval(`(() => ({
+    sidebar: document.querySelector('[data-review-sidebar]').getBoundingClientRect().width,
+    diff: document.querySelector('[data-review-diff-pane]').getBoundingClientRect().width,
+    persisted: localStorage.getItem('ocean.reviewDetail.sidebarWidth'),
+  }))()`)
+  record('拖动分隔条实时改宽，右卡反向自适应；双击复位 220；宽度持久化', draggedToMin && minSplitUpdated && resetToDefault && persisted260 && Math.abs(afterMinDrag.sidebar - 160) < 1 && afterMinDrag.diff > dragStart.beforeDiff && afterMinDrag.split === 'true' && afterMinDrag.persisted === '160' && Math.abs(afterReset.sidebar - 220) < 1 && afterReset.diff < afterMinDrag.diff && afterReset.split === 'false' && afterReset.persisted === '220' && Math.abs(afterGrow.sidebar - 260) < 1 && afterGrow.diff < afterReset.diff && afterGrow.persisted === '260', { dragStart, draggedToMin, minSplitUpdated, afterMinDrag, resetToDefault, afterReset, persisted260, afterGrow })
 
   const statuses = await sess.eval(`(() => Object.fromEntries(
     [...document.querySelectorAll('[data-review-file-section]')].map((section) => [
@@ -435,6 +541,7 @@ async function main() {
     return {
       cardWidth: cardRect.width,
       sidebar: !!document.querySelector('[data-review-sidebar]'),
+      splitter: !!document.querySelector('[data-review-pane-splitter]'),
       split: firstDiff?.getAttribute('data-review-split-view'),
       splitValues,
       footerVisible: footerRect.height > 0 && footerRect.bottom <= cardRect.bottom + 0.5,
@@ -446,9 +553,10 @@ async function main() {
   const drawerState = await sess.eval(`(() => ({
     active: document.querySelector('[data-review-files-drawer] [data-review-file-path][data-active="true"]')?.getAttribute('data-review-file-path') || '',
     mode: document.querySelector('[data-review-files-drawer] [data-review-file-navigator]')?.getAttribute('data-review-nav-mode') || '',
+    width: document.querySelector('[data-review-files-drawer-sheet]')?.getBoundingClientRect().width || 0,
   }))()`)
   const narrowShot = await screenshot('review-continuous-narrow-drawer.png')
-  record('窄窗左栏收起，Files 抽屉保留 Tree/List 与当前高亮', narrowState.cardWidth < 760 && !narrowState.sidebar && narrowState.split === 'false' && narrowState.splitValues.every((value) => value === 'false') && narrowState.footerVisible && drawerState.active === 'SKILL.md' && drawerState.mode === 'tree', { narrow, narrowState, drawerState, screenshot: narrowShot })
+  record('窄窗无分隔条，Files 抽屉沿用 260px 宽度并保留 Tree/List 与当前高亮', narrowState.cardWidth < 760 && !narrowState.sidebar && !narrowState.splitter && narrowState.split === 'false' && narrowState.splitValues.every((value) => value === 'false') && narrowState.footerVisible && Math.abs(drawerState.width - 260) < 1 && drawerState.active === 'SKILL.md' && drawerState.mode === 'tree', { narrow, narrowState, drawerState, screenshot: narrowShot })
 
   await sess.eval(`document.querySelector('[data-review-files-drawer] button[aria-label="关闭"]')?.click()`)
   await sleep(250)
