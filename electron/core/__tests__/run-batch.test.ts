@@ -51,6 +51,9 @@ function fakeResult(overrides: Partial<ExtractTraceResult> = {}): ExtractTraceRe
     dry_run: false,
     providerId: 'fake-provider',
     model: 'fake-model',
+    modelSource: 'setting',
+    providerName: 'Fake',
+    providerDefaultModel: 'fake-model',
     promptVersion: 'extract-v1',
     temperature: 0,
     maxTokens: 1024,
@@ -99,7 +102,7 @@ describe('run-batch 结构 / configHash', () => {
     expect(batch.startedAt).toBe(TIMING.startedAt)
     expect(batch.finishedAt).toBe(TIMING.finishedAt)
     expect(batch.durationMs).toBe(1250)
-    expect(batch.model).toEqual({ providerId: 'fake-provider', model: 'fake-model', promptVersion: 'extract-v1' })
+    expect(batch.model).toEqual({ providerId: 'fake-provider', model: 'fake-model', promptVersion: 'extract-v1', source: 'setting' })
     expect(batch.anchors).toEqual({ considered: 2, attempted: 1, skipped: [] })
     expect(batch.calls).toEqual([{ anchor_id: 'anchor-call', inputTokens: 11, outputTokens: 4, durationMs: 7 }])
     expect(batch.results.proposed).toBe(1)
@@ -248,5 +251,19 @@ describe('run-batch batch_id', () => {
     expect(BATCH_ID_RE.test(id)).toBe(true)
     expect(BATCH_ID_RE.test('not-a-batch')).toBe(false)
     expect(BATCH_ID_RE.test('batch-../escape')).toBe(false)
+  })
+})
+
+describe('batch.model.source', () => {
+  it('三取值 cli / setting / default 原样落盘', () => {
+    for (const source of ['cli', 'setting', 'default'] as const) {
+      const batch = buildBatch(fakeResult({ modelSource: source }), BASE_CONFIG, TIMING)
+      expect(batch.model.source).toBe(source)
+    }
+  })
+
+  it('task（PR9 预留）类型也可落盘', () => {
+    const batch = buildBatch(fakeResult({ modelSource: 'task' }), BASE_CONFIG, TIMING)
+    expect(batch.model.source).toBe('task')
   })
 })

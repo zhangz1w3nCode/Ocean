@@ -48,6 +48,8 @@ export interface BatchModel {
   providerId: string
   model: string
   promptVersion: string
+  /** 模型来源：cli | task | setting | default（task 预留给 PR9）；旧批次可能没有该字段。 */
+  source?: ExtractTraceResult['modelSource']
 }
 
 export interface BatchAnchors {
@@ -177,6 +179,7 @@ export function buildBatch(
       providerId: result.providerId,
       model: result.model,
       promptVersion: result.promptVersion,
+      source: result.modelSource,
     },
     anchors: {
       // considered = 本次批次实际纳入考虑（--limit/maxCandidatesPerRun 截断后）的锚点数；

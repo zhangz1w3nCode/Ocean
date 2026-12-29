@@ -206,7 +206,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
 | `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
 | `eval` | 评估数据命名空间：trace 采集 / 打锚 / 抽取（`eval trace ...`）、候选（`eval candidate list` / `show` / `promote`）与抽取批次（`eval batches` / `batch`） |
-| `config` | 资产来源配置 |
+| `setting` | 项目设置：LLM 模型查看（`setting llm`）与资产来源（`setting source`） |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
 
@@ -346,7 +346,7 @@ ocean eval trace anchors [trace_id] [--json]
 `ocean eval trace extract` 把锚点转成结构化候选。模型只允许填写事实字段，候选类型由代码计算，绝不交给模型。每条候选原子写入 `.ocean/candidates/<candidate_id>.json`（一条候选一个文件；不写数据库、不碰其它 `.ocean` 资产）。
 
 ```bash
-ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
+ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--model <provider>/<model>|--model <model>] [--dry-run] [--json]
 ocean eval candidate list [--trace <trace_id>] [--include-discarded] [--include-ephemeral] [--json]
 ocean eval candidate show <candidate_id> [--json]
 ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
@@ -388,6 +388,8 @@ ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|a
 }
 ```
 
+`--model` 指定本次使用的模型：支持 `<provider>/<model>`（provider 名或 id 均可）或裸 `<model>`（在当前 provider 里唯一命中才可用）。优先级为：`--model`（命令行）→ 评测定义里的 model（预留给 PR9）→ `.ocean/setting/extract.json` → `.ocean/llm-config.json` 的 `defaultModel`。不做静默回落：未知模型、或裸名命中多个 provider 都会 exit 2，并提示 `ocean setting llm` 查看可用模型（随后列出该 provider 的 `availableModels`）。命中高优先级时命令行会打印 `本次使用 <provider>/<model>（配置默认 <defaultModel>）`。`ocean setting llm` 列出已配置的 provider 与模型；`ocean setting source` 查询当前资产来源（pi / claude / codex）。
+
 配置放在 `.ocean/setting/extract.json`（可选；缺失或损坏时回落默认值）：
 
 ```json
@@ -417,7 +419,7 @@ ocean eval batches --trace <trace_id> --limit 10 --json
 ocean eval batch <batch_id> --json
 ```
 
-每次真实执行 `ocean eval trace extract` 都会向 `.ocean/eval/batches/<batch_id>.json` 追加一条记录（append-only，同 id 不覆盖）。批次记录带 `trace_id` 以及模型用量 / 跳过锚点 / 结果计数；`ocean eval batches` 按时间倒序列出，`ocean eval batch` 查看单条。promote 成功后候选回写为 `status=promoted`、`promotedAt` 与 `assetRef`；审核快照 provenance 记录 `candidate_id` / `trace_id` / `anchor_id` / `actor`。
+每次真实执行 `ocean eval trace extract` 都会向 `.ocean/eval/batches/<batch_id>.json` 追加一条记录（append-only，同 id 不覆盖）。`batch.model.source` 记录模型来源（`cli` / `task` / `setting` / `default`），便于 `ocean eval compare` 解释两次为何用了不同模型。批次记录带 `trace_id` 以及模型用量 / 跳过锚点 / 结果计数；`ocean eval batches` 按时间倒序列出，`ocean eval batch` 查看单条。promote 成功后候选回写为 `status=promoted`、`promotedAt` 与 `assetRef`；审核快照 provenance 记录 `candidate_id` / `trace_id` / `anchor_id` / `actor`。
 
 ## 网页端（个人本机使用）
 

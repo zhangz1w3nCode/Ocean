@@ -193,7 +193,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 ### 智能体管理
 
-智能体存于 \`.ocean/agents/<name>.md\`（同一份 md 承载 pi / claude / codex 三侧配置，读到哪些字段取决于 \`ocean config asset-root\`：pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块）。
+智能体存于 \`.ocean/agents/<name>.md\`（同一份 md 承载 pi / claude / codex 三侧配置，读到哪些字段取决于 \`ocean setting source\`：pi 侧只看 pi 块，claude 侧只看 claude 块，codex 侧只看 codex 块）。
 
 | 命令 | 作用 |
 |------|------|
@@ -245,7 +245,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 
 | 命令 | 作用 |
 |------|------|
-| \`ocean config asset-root\` | 查询当前资产来源（pi、claude 或 codex） |
+| \`ocean setting source\` | 查询当前资产来源（pi、claude 或 codex） |
 
 ## Agent 自循环
 
@@ -466,7 +466,7 @@ Knowledge lives in \`.ocean/knowledges/<path>.md\` (subdirectories are domains, 
 
 ### Agent management
 
-Agents live in \`.ocean/agents/<name>.md\` (one md file holds the pi / claude / codex sides; which fields are read depends on \`ocean config asset-root\`: the pi side only reads the pi block, the claude side only the claude block, the codex side only the codex block).
+Agents live in \`.ocean/agents/<name>.md\` (one md file holds the pi / claude / codex sides; which fields are read depends on \`ocean setting source\`: the pi side only reads the pi block, the claude side only the claude block, the codex side only the codex block).
 
 | Command | Purpose |
 |---------|---------|
@@ -518,7 +518,7 @@ Tasks live in \`.ocean/tasks/\` (same storage and state machine as the desktop t
 
 | Command | Purpose |
 |---------|---------|
-| \`ocean config asset-root\` | Show the current asset source (pi, claude or codex) |
+| \`ocean setting source\` | Show the current asset source (pi, claude or codex) |
 
 ## Agent loop
 

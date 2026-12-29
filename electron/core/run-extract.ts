@@ -29,6 +29,14 @@ import {
   type Candidate,
 } from './run-candidate'
 import { readExtractConfig, type ExtractConfig } from './run-extract-config'
+import {
+  MODEL_HINT,
+  ModelSelectError,
+  readLlmProviders,
+  selectModel,
+  type ModelSelection,
+  type ModelSource,
+} from './llm-model-select'
 import { sha256, type TraceEvent } from './run-record'
 import { metaPath, readEventsTolerant, readTraceAnchors } from './run-store'
 
@@ -554,6 +562,8 @@ export interface ExtractTraceOptions {
   anchorId?: string
   limit?: number
   dryRun?: boolean
+  /** 命令行 --model（<provider>/<model> 或裸 <model>）；优先级最高。 */
+  model?: string
   /** 注入的模型客户端；不传则按 .ocean/llm-config.json 创建真实客户端。 */
   client?: ExtractModelClient
 }
@@ -584,6 +594,11 @@ export interface ExtractTraceResult {
   dry_run: boolean
   providerId: string
   model: string
+  /** 模型来源：cli | task | setting | default（task 预留给 PR9）。 */
+  modelSource: ModelSource
+  /** 解析到的 provider 展示名与配置默认模型，供「本次使用 …（配置默认 …）」提示。 */
+  providerName: string
+  providerDefaultModel: string
   promptVersion: string
   temperature: number
   maxTokens: number
@@ -660,6 +675,17 @@ function selectAnchors(
   return pool.slice(0, Math.max(0, limit))
 }
 
+/** 把选中的 provider 投影成 llm_review 的 ResolvedProvider（复用同一套 HTTP 客户端）。 */
+function toResolvedProvider(selection: ModelSelection): ResolvedProvider {
+  return {
+    id: selection.provider.id,
+    kind: selection.provider.type === 'anthropic' ? 'anthropic' : 'openai-compatible',
+    baseUrl: selection.provider.baseUrl,
+    apiKey: selection.provider.apiKey,
+    model: selection.model,
+  }
+}
+
 /**
  * 抽取一个 trace 的锚点。dryRun 只构建 payload 摘要，不创建客户端、不发网络请求、不写候选。
  * 模型错误（超时/HTTP/非 JSON）按锚点隔离：写一条 discarded candidate 并记入 errors，
@@ -678,6 +704,9 @@ export async function extractTrace(
     dry_run: dryRun,
     providerId: config.providerId,
     model: config.model,
+    modelSource: 'default',
+    providerName: '',
+    providerDefaultModel: '',
     promptVersion: EXTRACT_PROMPT_VERSION,
     temperature: config.temperature,
     maxTokens: config.maxTokens,
@@ -694,6 +723,32 @@ export async function extractTrace(
   }
   if (!config.enabled) return result
 
+  // 模型选择优先级：--model > task（PR9 预留，CLI 不接线）> setting/extract.json > llm-config 默认。
+  // 有 llm-config 时严格解析（未知模型/歧义裸名抛 ModelSelectError，CLI 映射为 exit 2）；
+  // 无 llm-config 且显式给了 --model 也必须报错，绝不静默回落到默认 provider。
+  const providers = readLlmProviders(root)
+  let selection: ModelSelection | null = null
+  if (providers.length > 0) {
+    selection = selectModel(root, {
+      cliModel: options.model,
+      settingProviderId: config.providerId,
+      settingModel: config.model,
+    })
+  } else if (options.model !== undefined) {
+    throw new ModelSelectError(`未找到可用的 LLM provider：请检查 .ocean/llm-config.json\n${MODEL_HINT}`)
+  }
+  if (selection) {
+    result.providerId = selection.provider.id
+    result.model = selection.model
+    result.providerName = selection.provider.name
+    result.providerDefaultModel = selection.defaultModel
+    result.modelSource = selection.source
+  } else {
+    result.providerName = ''
+    result.providerDefaultModel = ''
+    result.modelSource = config.providerId.trim() !== '' || config.model.trim() !== '' ? 'setting' : 'default'
+  }
+
   if (!fs.existsSync(metaPath(root, traceId))) {
     throw new ExtractError(`trace 不存在: ${traceId}`)
   }
@@ -706,23 +761,27 @@ export async function extractTrace(
   result.selectedAnchors = selected.length
   const { events } = readEventsTolerant(root, traceId)
 
-  let provider: ResolvedProvider | null = null
+  let provider: ResolvedProvider | null = selection ? toResolvedProvider(selection) : null
   let client = options.client
   if (!dryRun) {
     if (!client) {
-      provider = resolveLlmProvider(root, config.providerId, config.model)
+      if (!provider) provider = resolveLlmProvider(root, config.providerId, config.model)
       if (!provider) {
         throw new ExtractError('未找到可用的 LLM provider：请检查 .ocean/llm-config.json，或在 .ocean/setting/extract.json 指定 providerId/model')
       }
       client = createLlmExtractClient(provider)
     }
-    result.providerId = provider?.id || config.providerId
-    result.model = provider?.model || config.model
+    if (!selection) {
+      result.providerId = provider?.id || config.providerId
+      result.model = provider?.model || config.model
+    }
   } else {
     // dry-run 不强制要求 llm-config，但能解析时显示真实 provider/model，便于排查
-    provider = resolveLlmProvider(root, config.providerId, config.model)
-    result.providerId = provider?.id || config.providerId
-    result.model = provider?.model || config.model
+    if (!selection) {
+      provider = resolveLlmProvider(root, config.providerId, config.model)
+      result.providerId = provider?.id || config.providerId
+      result.model = provider?.model || config.model
+    }
   }
 
   for (const anchor of selected) {

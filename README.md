@@ -206,7 +206,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
 | `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
 | `eval` | Eval data namespaces: trace collection / anchoring / extraction (`eval trace ...`), candidates (`eval candidate list` / `show` / `promote`), and extraction batches (`eval batches` / `batch`) |
-| `config` | Asset source configuration |
+| `setting` | Project settings: LLM provider/model inspection (`setting llm`) and asset source (`setting source`) |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
 
@@ -346,7 +346,7 @@ The vocabulary lives in `.ocean/setting/anchors.json` (optional). A missing or b
 `ocean eval trace extract` turns anchors into structured candidates. The model is only allowed to fill fact fields; the candidate type is computed by code, never by the model. Each candidate is written atomically to `.ocean/candidates/<candidate_id>.json` (one file per candidate; no database and no other `.ocean` assets).
 
 ```bash
-ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
+ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--model <provider>/<model>|--model <model>] [--dry-run] [--json]
 ocean eval candidate list [--trace <trace_id>] [--include-discarded] [--include-ephemeral] [--json]
 ocean eval candidate show <candidate_id> [--json]
 ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
@@ -388,6 +388,8 @@ Candidate shape:
 }
 ```
 
+`--model` selects the model for this run. It accepts `<provider>/<model>` (provider id or name) or a bare `<model>` that resolves against the current providers. Resolution priority is: `--model` (CLI) → the eval task's model (reserved, PR9) → `.ocean/setting/extract.json` → `defaultModel` in `.ocean/llm-config.json`. There is no silent fallback: an unknown model, or a bare name that matches more than one provider, exits 2 and points at `ocean setting llm` (listing the provider's `availableModels`). When a higher-priority source wins, the CLI prints `本次使用 <provider>/<model>（配置默认 <defaultModel>）`. `ocean setting llm` lists the configured providers and their models; `ocean setting source` reports the current asset source (pi / claude / codex).
+
 Configuration lives in `.ocean/setting/extract.json` (optional; a missing or broken file falls back to the defaults):
 
 ```json
@@ -417,7 +419,7 @@ ocean eval batches --trace <trace_id> --limit 10 --json
 ocean eval batch <batch_id> --json
 ```
 
-Each real `ocean eval trace extract` run appends one record to `.ocean/eval/batches/<batch_id>.json` (append-only; an existing id is never overwritten). Batch records carry `trace_id` and the model usage / skipped-anchor / result counters. `ocean eval batches` lists them newest-first; `ocean eval batch` shows one record. Promote success writes the candidate back with `status=promoted`, `promotedAt`, and `assetRef`; the review snapshot provenance records `candidate_id` / `trace_id` / `anchor_id` / `actor`.
+Each real `ocean eval trace extract` run appends one record to `.ocean/eval/batches/<batch_id>.json` (append-only; an existing id is never overwritten). Batch records carry `trace_id` and the model usage / skipped-anchor / result counters. `batch.model.source` records where the model came from (`cli` / `task` / `setting` / `default`), so `ocean eval compare` can explain why two runs used different models. `ocean eval batches` lists them newest-first; `ocean eval batch` shows one record. Promote success writes the candidate back with `status=promoted`, `promotedAt`, and `assetRef`; the review snapshot provenance records `candidate_id` / `trace_id` / `anchor_id` / `actor`.
 
 ## Web Mode (Personal, Local)
 

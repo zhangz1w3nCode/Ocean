@@ -667,3 +667,51 @@ describe('候选存储', () => {
   })
 })
 
+
+describe('extractTrace 模型选择（--model 走 cli 优先级）', () => {
+  function writeLlmConfig(): void {
+    fs.writeFileSync(path.join(root, '.ocean', 'llm-config.json'), JSON.stringify({
+      providers: [{
+        id: 'p1',
+        name: 'Alpha',
+        type: 'openai',
+        baseUrl: 'https://alpha.example/v1',
+        apiKey: 'sk-x',
+        defaultModel: 'm-def',
+        availableModels: ['m-def', 'm-x'],
+        isEnabled: true,
+        testStatus: 'success',
+      }],
+    }))
+  }
+
+  it('解析 provider/model，标注 modelSource=cli，并带出配置默认模型', async () => {
+    const anchors = await setup()
+    writeConfig({ providerId: '', model: '' })
+    writeLlmConfig()
+    const client = fakeClient(async () => ({ content: JSON.stringify(validRule) }))
+    const result = await extractTrace(root, TRACE_ID, {
+      anchorId: anchors[0].anchor_id,
+      model: 'Alpha/m-x',
+      client,
+    })
+    expect(result.modelSource).toBe('cli')
+    expect(result.model).toBe('m-x')
+    expect(result.providerId).toBe('p1')
+    expect(result.providerName).toBe('Alpha')
+    expect(result.providerDefaultModel).toBe('m-def')
+    expect(client.calls[0].model).toBe('m-x')
+    expect(client.calls[0].providerId).toBe('p1')
+  })
+
+  it('默认配置（无 --model、setting 为空）标注 modelSource=default', async () => {
+    const anchors = await setup()
+    writeConfig({ providerId: '', model: '' })
+    writeLlmConfig()
+    const client = fakeClient(async () => ({ content: JSON.stringify(validRule) }))
+    const result = await extractTrace(root, TRACE_ID, { anchorId: anchors[0].anchor_id, client })
+    expect(result.modelSource).toBe('default')
+    expect(result.model).toBe('m-def')
+    expect(result.providerId).toBe('p1')
+  })
+})
