@@ -71,7 +71,7 @@ flowchart TB
     cli --> assets
 ```
 
-- **Agent 的入口** —— `ocean` CLI：8 个命名空间覆盖全部资产与工作流执行，输出机器可读
+- **Agent 的入口** —— `ocean` CLI：多个命名空间覆盖全部资产、工作流执行、审核与评估数据，输出机器可读
 - **人的入口** —— 桌面 GUI（及本机网页端）：可视化编辑、知识图谱、拖拽编排
 - **同一套数据** —— 两个入口操作同一份 Markdown 文件；用任何编辑器直接改，Ocean 照常识别，零数据锁定
 
@@ -205,7 +205,7 @@ Agent 侧的统一入口，与 GUI 操作同一套资产：
 | `task` | 任务增删改查、上下文、trace、检索 |
 | `node` / `resource` / `agent` / `skill` | 各自的增删改查 |
 | `reference` | 引用图查询（`in` / `out` / `impact` / `graph`）与 `doctor` 自检 |
-| `run` | 会话 run record 采集、打锚、事实抽取与查看（`ingest` / `scan` / `list` / `show` / `anchor` / `anchors` / `extract` / `candidates` / `candidate`） |
+| `eval` | 评估数据命名空间：trace 采集 / 打锚 / 抽取（`eval trace ...`）、候选（`eval candidate list` / `show` / `promote`）与抽取批次（`eval batches` / `batch`） |
 | `config` | 资产来源配置 |
 
 全命令支持 `--json`（机器可读）与 `--help`；表格与方框输出由内置的自适应渲染器（`electron/source/cli/ui.ts`）负责，会按终端宽度排版；在管道下没有终端宽度时，可通过 `OCEAN_WIDTH` 或 `COLUMNS` 指定。
@@ -238,38 +238,38 @@ ocean reference init --json                  # 存量资产补 reference 并入�
 
 `ocean reference init [--json]` 用于给存量资产一次性补齐引用。资产枚举 = **审核分支 HEAD 已跟踪的资产 ∪ 磁盘上的新资产**：HEAD 有、工作区被 dirty 删除主文档的资产仍按 HEAD 底稿处理，不会静默缺席。对已托管到审核分支 HEAD 的资产，快照以 **HEAD 内容为底稿**（仅 HEAD 尚未包含的全新资产才用工作区磁盘内容），按正文用与「一次正常保存」相同的规则重算 `reference`，再把**重写后的主文档**（剥离 `reviewStatus` 等审核字段）与线上比较：完全一致才跳过；只要不一致就写入一条待审快照并入队——包括 type+name 集合相同但 `relation`/格式漂移的情况（这正是正常保存会为 reference 变更入队的内容；`source` 对已托管资产为 `update`、新资产为 `create`）。裸名解析（`[[same]]`）同样使用 HEAD ∪ 磁盘新增的名称索引：dirty 删掉两个同名资产中的一个，不会把歧义变成一条错误的 reference。已有 pending 条目时跳过且不覆盖；若该资产当前正文存在解析问题，会把诊断作为 `warning` 一并列出。正文畸形、`reference` 字段重复/非法、裸名歧义或未知、非法链接路径、名称首尾含空白、主文档非文本或 symlink，都按单项 `failed` 处理且不阻断其它资产（非文本/symlink 主文档仍计入 `total`）。两个文件归一化后同名时（例如 `nodes/a.md` 与 `nodes/a .md`，或 `skills/s/` 与 `skills/s /`），每个冲突文件都记 `failed` 并列出全部路径，`total` 恒等于处理数 + failed 数。命令仅在托管项目（`.ocean/.git`）可用，未托管时 exit 2 并提示先运行 `ocean review init`。`--json` 下成功与入口级失败都在 stdout 返回同一个对象形状（`schemaVersion`、`success`、`total`、`results`、`counts`，失败时另有 `error`）；退出码语义不变（未托管 2、仓库损坏 1）。命令幂等：连续执行第二次不会新增队列条目。
 
-### Run record（`ocean run`）
+### Trace 采集（`ocean eval trace`）
 
-`ocean run` 把本地 Codex / Pi 会话 JSONL 采集到 `.ocean/runs/<run_id>/`，落 `meta.json` 与 `events.jsonl`，并归一为同一套事件（`message`、`tool_call`、`tool_result`、`error`；`user_correction` / `test_result` 预留给后续阶段）。这一阶段只做采集归一：不抽取事实、不审核、不写数据库，也不改 `.ocean` 下其它资产。
+`ocean eval trace` 把本地 Codex / Pi 会话 JSONL 采集到 `.ocean/traces/<trace_id>/`，落 `meta.json` 与 `events.jsonl`，并归一为同一套事件（`message`、`tool_call`、`tool_result`、`error`；`user_correction` / `test_result` 预留给后续阶段）。这一阶段只做采集归一：不抽取事实、不审核、不写数据库，也不改 `.ocean` 下其它资产。
 
 ```bash
-ocean run ingest path/to/session.jsonl                 # auto：首行 session_meta → codex，session → pi
-ocean run ingest path/to/session.jsonl --harness pi --json
-ocean run scan --dir ~/.codex/sessions --since 2026-12-01 --json
-ocean run list --json                                  # 返回 JSON 数组
-ocean run show <run_id> --limit 20 --json
+ocean eval trace ingest path/to/session.jsonl          # auto：首行 session_meta → codex，session → pi
+ocean eval trace ingest path/to/session.jsonl --harness pi --json
+ocean eval trace scan --dir ~/.codex/sessions --since 2026-12-01 --json
+ocean eval trace list --json                           # 返回 JSON 数组
+ocean eval trace show <trace_id> --limit 20 --json
 ```
 
 - `ingest` 接受文件或 `-`（stdin）；`--harness` 缺省为 `auto`。
 - `scan` 只递归挑选 `.jsonl`，不跟随符号链接；`--since YYYY-MM-DD` 按文件 mtime 过滤。
-- 写入以 `run_id + seq` 幂等：同一会话重复 ingest 不新增事件行。文件用 tmp + rename 原子替换；同一 run 的并发 ingest 在进程内串行。
+- 写入以 `trace_id + seq` 幂等：同一会话重复 ingest 不新增事件行。文件用 tmp + rename 原子替换；同一 trace 的并发 ingest 在进程内串行。
 - 损坏的 JSONL 行会跳过并计入 `damaged`，不会让整次采集失败。
 - `sk-...`、`ghp_` / `gho_` / `ghs_`、`Bearer` token、`api_key=` 的值统一落为 `[REDACTED]`。
 
-### Run anchor（`ocean run anchor`）
+### Trace 打锚（`ocean eval trace anchor`）
 
-`ocean run anchor` 对一次 run 的归一事件套用四条可解释规则，写入 `.ocean/runs/<run_id>/anchors.jsonl`（每行一个 JSON 锚点）。纯规则实现：不调用模型、不写数据库，也不改 `events.jsonl` 或其它 `.ocean` 资产。同一输入重算得到同一组锚点与同一组 `anchor_id`（由 `run_id`、`kind`、`startSeq`、`endSeq` 稳定哈希得到）。
+`ocean eval trace anchor` 对一次 trace 的归一事件套用四条可解释规则，写入 `.ocean/traces/<trace_id>/anchors.jsonl`（每行一个 JSON 锚点）。纯规则实现：不调用模型、不写数据库，也不改 `events.jsonl` 或其它 `.ocean` 资产。同一输入重算得到同一组锚点与同一组 `anchor_id`（由 `trace_id`、`kind`、`startSeq`、`endSeq` 稳定哈希得到）。
 
 ```bash
-ocean run anchor <run_id> [--json] [--force]
-ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]
-ocean run anchors [run_id] [--json]
+ocean eval trace anchor <trace_id> [--json] [--force]
+ocean eval trace anchor --all [--since YYYY-MM-DD] [--json] [--force]
+ocean eval trace anchors [trace_id] [--json]
 ```
 
-- `anchor` 原子覆盖写 `anchors.jsonl`；已有 `anchors.jsonl` 的 run 默认跳过，`--force` 才重算覆盖。
-- `anchor --all` 处理全部 run；`--since` 按 run 的 `last_ts`（缺失时用 `updated_at`）过滤，不是文件 mtime。
-- `anchors` 只读；不带 `run_id` 时汇总全部已计算 run，`--json` 始终输出数组（没有锚点时为 `[]`）。
-- 锚点字段：`anchor_id`、`run_id`、`kind`、`startSeq`、`endSeq`、`evidenceSeqs`、`ruleId`、`confidence`（`rule` 或 `heuristic`）、`detail`；工具失败恢复时另有 `recovered: true`。
+- `anchor` 原子覆盖写 `anchors.jsonl`；已有 `anchors.jsonl` 的 trace 默认跳过，`--force` 才重算覆盖。
+- `anchor --all` 处理全部 trace；`--since` 按 trace 的 `last_ts`（缺失时用 `updated_at`）过滤，不是文件 mtime。
+- `anchors` 只读；不带 `trace_id` 时汇总全部已计算 trace，`--json` 始终输出数组（没有锚点时为 `[]`）。
+- 锚点字段：`anchor_id`、`trace_id`、`kind`、`startSeq`、`endSeq`、`evidenceSeqs`、`ruleId`、`confidence`（`rule` 或 `heuristic`）、`detail`；工具失败恢复时另有 `recovered: true`。
 
 | kind | 规则 |
 |---|---|
@@ -341,14 +341,15 @@ ocean run anchors [run_id] [--json]
 }
 ```
 
-### 事实抽取：anchor → candidate（`ocean run extract`）
+### 事实抽取：anchor → candidate（`ocean eval trace extract`）
 
-`ocean run extract` 把锚点转成结构化候选。模型只允许填写事实字段，候选类型由代码计算，绝不交给模型。每条候选原子写入 `.ocean/candidates/<candidate_id>.json`（一条候选一个文件；不写数据库、不碰其它 `.ocean` 资产）。
+`ocean eval trace extract` 把锚点转成结构化候选。模型只允许填写事实字段，候选类型由代码计算，绝不交给模型。每条候选原子写入 `.ocean/candidates/<candidate_id>.json`（一条候选一个文件；不写数据库、不碰其它 `.ocean` 资产）。
 
 ```bash
-ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
-ocean run candidates [--run <run_id>] [--json]
-ocean run candidate <candidate_id> [--json]
+ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
+ocean eval candidate list [--trace <trace_id>] [--include-discarded] [--include-ephemeral] [--json]
+ocean eval candidate show <candidate_id> [--json]
+ocean eval candidate promote <candidate_id> [--name <n>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]
 ```
 
 模型必须只返回一个 JSON 对象，字段为 `claim`、`scope`、`evidence_quote`、`flags`（`imperative`、`has_reproduction`、`has_steps`、`has_tool_list`、`has_io_contract`、`is_task_state`、`is_role_definition`）与 `confidence`，不得输出 type。代码按固定顺序判定类型：
@@ -376,7 +377,7 @@ ocean run candidate <candidate_id> [--json]
 ```json
 {
   "candidate_id": "cand-0123456789abcdef",
-  "run_id": "…",
+  "trace_id": "…",
   "anchor_id": "…",
   "type": "rule",
   "claim": "…",
@@ -403,6 +404,20 @@ ocean run candidate <candidate_id> [--json]
 ```
 
 `providerId` / `model` 留空时复用工作流产物审核的 provider 解析（`.ocean/llm-config.json`，第一个可用 provider / 其 `defaultModel`）。请求超时复用共享的 90s LLM 超时。`--limit` 与 `maxCandidatesPerRun` 都会限制单次处理的锚点数，取更小值。
+
+### 候选与抽取批次（`ocean eval candidate` / `ocean eval batches`）
+
+`ocean eval candidate list` 读取 `.ocean/candidates/*.json`，默认只显示 `status=proposed` 且非 ephemeral 的候选；`ocean eval candidate show <candidate_id>` 查看单条候选；`ocean eval candidate promote` 通过 S1 结构门禁后把资产草稿送入审核队列，不直接 approve。
+
+```bash
+ocean eval candidate list --trace <trace_id> --json
+ocean eval candidate show <candidate_id> --json
+ocean eval candidate promote <candidate_id> --name <资产名> --actor human:e2e --dry-run --json
+ocean eval batches --trace <trace_id> --limit 10 --json
+ocean eval batch <batch_id> --json
+```
+
+每次真实执行 `ocean eval trace extract` 都会向 `.ocean/eval/batches/<batch_id>.json` 追加一条记录（append-only，同 id 不覆盖）。批次记录带 `trace_id` 以及模型用量 / 跳过锚点 / 结果计数；`ocean eval batches` 按时间倒序列出，`ocean eval batch` 查看单条。promote 成功后候选回写为 `status=promoted`、`promotedAt` 与 `assetRef`；审核快照 provenance 记录 `candidate_id` / `trace_id` / `anchor_id` / `actor`。
 
 ## 网页端（个人本机使用）
 
@@ -542,8 +557,9 @@ your-project/
 │   │               └── artifacts/
 │   │                   └── {node}/{invoke}/v{N}/detail.md   # 版本化产物
 │   ├── tasks/                   # 任务库
-│   ├── runs/                    # Run record（每次 run 的 meta.json + events.jsonl + anchors.jsonl）
+│   ├── traces/                  # Trace（每次 trace 的 meta.json + events.jsonl + anchors.jsonl）
 │   ├── candidates/              # 抽取出的候选（每条候选一个 <candidate_id>.json）
+│   ├── eval/                    # 评估账本（batches/<batch_id>.json）
 │   ├── setting/                 # 项目设置（general.json、可选的 anchors.json / extract.json）
 │   └── asset-root.json          # 来源选择：claude | pi | codex
 ```

@@ -1,8 +1,8 @@
-// Run anchor 打锚（自我进化链路第 2 步）。
+// Trace anchor 打锚（自我进化链路第 2 步）。
 //
-// 输入：core/run-record.ts 归一后的 run 事件数组；输出：锚点数组。
+// 输入：core/run-record.ts 归一后的 trace 事件数组；输出：锚点数组。
 // 这里是纯函数：不读文件、不写文件、不调用模型；同一输入重算必须得到同一组锚点
-// 与同一组 anchor_id（只由 run_id + kind + startSeq + endSeq 决定）。
+// 与同一组 anchor_id（只由 trace_id + kind + startSeq + endSeq 决定）。
 //
 // 四类规则：
 //   tool_failure      tool_result 且 status=failed；其后 3 个事件内同 tool 成功则 recovered=true
@@ -11,7 +11,7 @@
 //   decision          assistant 消息同时命中决策词与多选项线索（heuristic）
 //
 // 词表默认值在这里；项目可用 .ocean/setting/anchors.json 覆盖（见 run-anchor-config.ts）。
-import { RUN_EVENT_KINDS, sha256, type RunEvent } from './run-record'
+import { TRACE_EVENT_KINDS, sha256, type TraceEvent } from './run-record'
 
 export const ANCHOR_KINDS = ['tool_failure', 'user_correction', 'verification', 'decision'] as const
 export type AnchorKind = (typeof ANCHOR_KINDS)[number]
@@ -19,9 +19,9 @@ export type AnchorKind = (typeof ANCHOR_KINDS)[number]
 export const ANCHOR_CONFIDENCES = ['rule', 'heuristic'] as const
 export type AnchorConfidence = (typeof ANCHOR_CONFIDENCES)[number]
 
-export interface RunAnchor {
+export interface TraceAnchor {
   anchor_id: string
-  run_id: string
+  trace_id: string
   kind: AnchorKind
   startSeq: number
   endSeq: number
@@ -142,9 +142,9 @@ export function defaultAnchorVocabulary(): AnchorVocabulary {
   return normalizeAnchorVocabulary(DEFAULT_ANCHOR_VOCABULARY)
 }
 
-/** anchor_id = sha256(run_id, kind, startSeq, endSeq) 的前 16 位；只依赖锚点自身坐标。 */
-export function anchorId(runId: string, kind: AnchorKind, startSeq: number, endSeq: number): string {
-  return sha256(JSON.stringify([runId, kind, startSeq, endSeq])).slice(0, 16)
+/** anchor_id = sha256(trace_id, kind, startSeq, endSeq) 的前 16 位；只依赖锚点自身坐标。 */
+export function anchorId(traceId: string, kind: AnchorKind, startSeq: number, endSeq: number): string {
+  return sha256(JSON.stringify([traceId, kind, startSeq, endSeq])).slice(0, 16)
 }
 
 function preview(text: string, limit = 120): string {
@@ -217,38 +217,38 @@ function hitPattern(text: string, patterns: string[]): string | null {
   return null
 }
 
-function isUsableEvent(event: unknown, runId: string): event is RunEvent {
+function isUsableEvent(event: unknown, traceId: string): event is TraceEvent {
   if (!event || typeof event !== 'object') return false
-  const value = event as Partial<RunEvent>
-  if (value.run_id !== runId) return false
+  const value = event as Partial<TraceEvent>
+  if (value.trace_id !== traceId) return false
   if (typeof value.seq !== 'number' || !Number.isInteger(value.seq) || value.seq <= 0) return false
-  if (typeof value.kind !== 'string' || !(RUN_EVENT_KINDS as readonly string[]).includes(value.kind)) return false
+  if (typeof value.kind !== 'string' || !(TRACE_EVENT_KINDS as readonly string[]).includes(value.kind)) return false
   if (value.status !== 'ok' && value.status !== 'failed') return false
   if (value.role != null && value.role !== 'user' && value.role !== 'assistant' && value.role !== 'tool') return false
   return true
 }
 
 /**
- * 对一次 run 的事件数组打锚。损坏事件（非对象、seq 非法、kind/status 非法、
- * run_id 不匹配、seq 重复）直接跳过，不抛异常，也不影响其余事件。
+ * 对一次 trace 的事件数组打锚。损坏事件（非对象、seq 非法、kind/status 非法、
+ * trace_id 不匹配、seq 重复）直接跳过，不抛异常，也不影响其余事件。
  */
 export function buildAnchors(
-  runId: string,
-  events: readonly RunEvent[],
+  traceId: string,
+  events: readonly TraceEvent[],
   vocabulary: AnchorVocabulary = DEFAULT_ANCHOR_VOCABULARY,
-): RunAnchor[] {
+): TraceAnchor[] {
   const vocab = normalizeAnchorVocabulary(vocabulary)
   const seen = new Set<number>()
-  const usable: RunEvent[] = []
+  const usable: TraceEvent[] = []
   for (const event of events) {
-    if (!isUsableEvent(event, runId)) continue
+    if (!isUsableEvent(event, traceId)) continue
     if (seen.has(event.seq)) continue
     seen.add(event.seq)
     usable.push(event)
   }
   usable.sort((a, b) => a.seq - b.seq)
 
-  const anchors: RunAnchor[] = []
+  const anchors: TraceAnchor[] = []
   const push = (
     kind: AnchorKind,
     startSeq: number,
@@ -259,9 +259,9 @@ export function buildAnchors(
     detail: string,
     recovered?: boolean,
   ): void => {
-    const anchor: RunAnchor = {
-      anchor_id: anchorId(runId, kind, startSeq, endSeq),
-      run_id: runId,
+    const anchor: TraceAnchor = {
+      anchor_id: anchorId(traceId, kind, startSeq, endSeq),
+      trace_id: traceId,
       kind,
       startSeq,
       endSeq,

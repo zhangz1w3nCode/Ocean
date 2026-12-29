@@ -1,40 +1,43 @@
-// ocean run CLI 适配层：ingest / scan / list / show。
+// ocean eval CLI 适配层：trace / candidate / batches 三组子命令。
 //
 // 与其它域 CLI 相同的分工：这里只做参数解析、文件遍历与输出格式；
 // 归一逻辑在 core/run-record.ts，落盘与幂等在 core/run-store.ts。
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { adaptLines, detectHarness, type RunHarness } from '../../core/run-record'
-import { buildAnchors, type AnchorKind, type RunAnchor } from '../../core/run-anchor'
+import { adaptLines, detectHarness, type TraceHarness } from '../../core/run-record'
+import { buildAnchors, type AnchorKind, type TraceAnchor } from '../../core/run-anchor'
 import { readAnchorVocabulary } from '../../core/run-anchor-config'
-import { listCandidates, readCandidate, type RunCandidate } from '../../core/run-candidate'
-import { extractRun, type ExtractRunResult } from '../../core/run-extract'
+import { listCandidates, readCandidate, type Candidate } from '../../core/run-candidate'
+import { extractTrace, type ExtractTraceResult } from '../../core/run-extract'
+import { promoteCandidate, type PromoteResult } from '../../core/run-promote'
 import { readExtractConfig } from '../../core/run-extract-config'
 import {
   BATCH_ID_RE,
   batchAlreadyExistsMessage,
   batchNotFoundMessage,
-  buildRunBatch,
+  buildBatch,
   invalidBatchIdMessage,
-  listRunBatches,
-  readRunBatch,
-  writeRunBatch,
-  type RunBatch,
+  listBatches,
+  readBatch,
+  writeBatch,
+  type BatchRecord,
 } from '../../core/run-batch'
 import {
-  hasRunAnchors,
-  ingestRun,
-  listRuns,
+  hasTraceAnchors,
+  ingestTrace,
+  listTraces,
   readEventsTolerant,
-  readRunAnchors,
-  showRun,
-  writeRunAnchors,
+  readTraceAnchors,
+  showTrace,
+  writeTraceAnchors,
 } from '../../core/run-store'
 import {
   type CliArgs,
+  printAction,
   printDataTable,
   printJson,
   rawOut,
+  requirePositional,
   strFlag,
   switchFlag,
   UsageError,
@@ -65,7 +68,7 @@ function splitLines(text: string): string[] {
   return text.split(/\r?\n/)
 }
 
-function resolveHarness(lines: string[], choice: HarnessChoice, file: string): RunHarness {
+function resolveHarness(lines: string[], choice: HarnessChoice, file: string): TraceHarness {
   if (choice !== 'auto') return choice
   const detected = detectHarness(lines)
   if (!detected) {
@@ -122,14 +125,14 @@ async function ingestText(root: string, file: string, text: string, harness: Har
   const lines = splitLines(text)
   const resolved = resolveHarness(lines, harness, file)
   const adapted = adaptLines(lines, resolved)
-  const result = await ingestRun(root, adapted.events, {
+  const result = await ingestTrace(root, adapted.events, {
     source_file: file,
     damaged: adapted.damaged,
   })
   return {
     file,
     harness: resolved,
-    run_id: result.run_id,
+    trace_id: result.trace_id,
     added: result.added,
     skipped: result.skipped,
     total: result.total,
@@ -139,8 +142,8 @@ async function ingestText(root: string, file: string, text: string, harness: Har
 
 function printIngestText(result: {
   file?: string
-  harness: RunHarness
-  run_id: string | null
+  harness: TraceHarness
+  trace_id: string | null
   added: number
   skipped: number
   total: number
@@ -148,7 +151,7 @@ function printIngestText(result: {
 }): void {
   const rows = [
     ['harness', result.harness],
-    ['run_id', result.run_id ?? '(no events)'],
+    ['trace_id', result.trace_id ?? '(no events)'],
     ['added', String(result.added)],
     ['skipped', String(result.skipped)],
     ['total', String(result.total)],
@@ -160,7 +163,7 @@ function printIngestText(result: {
 
 async function handleIngest(root: string, args: CliArgs): Promise<void> {
   const file = args.positional[0]
-  if (!file) throw new UsageError('缺少参数 file：ocean run ingest <file|-> [--harness codex|pi|auto] [--json]')
+  if (!file) throw new UsageError('缺少参数 file：ocean eval trace ingest <file|-> [--harness codex|pi|auto] [--json]')
   const harness = harnessFlag(args)
   const result = await ingestText(root, file, readText(file), harness)
   if (args.flags.json) printJson(result)
@@ -169,7 +172,7 @@ async function handleIngest(root: string, args: CliArgs): Promise<void> {
 
 async function handleScan(root: string, args: CliArgs): Promise<void> {
   const dir = strFlag('dir', args)
-  if (!dir) throw new UsageError('缺少参数 --dir <path>：ocean run scan --dir <path> [--harness codex|pi|auto] [--since YYYY-MM-DD] [--json]')
+  if (!dir) throw new UsageError('缺少参数 --dir <path>：ocean eval trace scan --dir <path> [--harness codex|pi|auto] [--since YYYY-MM-DD] [--json]')
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     throw new Error(`scan 目录不存在或不是目录: ${dir}`)
   }
@@ -177,8 +180,8 @@ async function handleScan(root: string, args: CliArgs): Promise<void> {
   const since = parseSince(args)
   const results: Array<{
     file: string
-    harness: RunHarness
-    run_id: string | null
+    harness: TraceHarness
+    trace_id: string | null
     added: number
     skipped: number
     total: number
@@ -202,11 +205,11 @@ async function handleScan(root: string, args: CliArgs): Promise<void> {
     return
   }
   printDataTable(
-    ['FILE', 'HARNESS', 'RUN_ID', 'ADDED', 'SKIPPED', 'TOTAL', 'DAMAGED'],
+    ['FILE', 'HARNESS', 'TRACE_ID', 'ADDED', 'SKIPPED', 'TOTAL', 'DAMAGED'],
     results.map((item) => [
       item.file,
       item.harness,
-      item.run_id ?? '(no events)',
+      item.trace_id ?? '(no events)',
       String(item.added),
       String(item.skipped),
       String(item.total),
@@ -216,19 +219,19 @@ async function handleScan(root: string, args: CliArgs): Promise<void> {
 }
 
 function handleList(root: string, args: CliArgs): void {
-  const runs = listRuns(root)
+  const traces = listTraces(root)
   if (args.flags.json) {
-    printJson(runs)
+    printJson(traces)
     return
   }
-  if (runs.length === 0) {
-    rawOut('（没有 run 记录）')
+  if (traces.length === 0) {
+    rawOut('（没有 trace 记录）')
     return
   }
   printDataTable(
-    ['RUN_ID', 'HARNESS', 'EVENTS', 'FIRST_TS', 'LAST_TS', 'PROJECT_ROOT'],
-    runs.map((meta) => [
-      meta.run_id,
+    ['TRACE_ID', 'HARNESS', 'EVENTS', 'FIRST_TS', 'LAST_TS', 'PROJECT_ROOT'],
+    traces.map((meta) => [
+      meta.trace_id,
       meta.harness,
       String(meta.event_count),
       meta.first_ts ?? '',
@@ -244,11 +247,11 @@ function preview(content: string): string {
 }
 
 function handleShow(root: string, args: CliArgs): void {
-  const runId = args.positional[0]
-  if (!runId) throw new UsageError('缺少参数 run_id：ocean run show <run_id> [--json] [--limit N]')
+  const traceId = args.positional[0]
+  if (!traceId) throw new UsageError('缺少参数 trace_id：ocean eval trace show <trace_id> [--json] [--limit N]')
   const limit = parseLimit(args)
-  const result = showRun(root, runId, limit)
-  if (!result) throw new Error(`run 不存在: ${runId}`)
+  const result = showTrace(root, traceId, limit)
+  if (!result) throw new Error(`trace 不存在: ${traceId}`)
 
   if (args.flags.json) {
     printJson(result)
@@ -257,7 +260,7 @@ function handleShow(root: string, args: CliArgs): void {
 
   const meta = result.meta
   printDataTable(['Field', 'Value'], [
-    ['run_id', meta.run_id],
+    ['trace_id', meta.trace_id],
     ['harness', `${meta.harness} ${meta.harness_version}`.trim()],
     ['project_root', meta.project_root],
     ['events', String(meta.event_count)],
@@ -289,16 +292,16 @@ function handleShow(root: string, args: CliArgs): void {
 
 const ANCHOR_COUNT_KEYS: AnchorKind[] = ['tool_failure', 'user_correction', 'verification', 'decision']
 
-interface AnchorRunResult {
-  run_id: string
+interface AnchorTraceResult {
+  trace_id: string
   written: boolean
   total: number
   counts: Record<AnchorKind, number>
   damaged_events: number | null
-  anchors: RunAnchor[]
+  anchors: TraceAnchor[]
 }
 
-function anchorCounts(anchors: RunAnchor[]): Record<AnchorKind, number> {
+function anchorCounts(anchors: TraceAnchor[]): Record<AnchorKind, number> {
   const counts: Record<AnchorKind, number> = {
     tool_failure: 0,
     user_correction: 0,
@@ -311,30 +314,30 @@ function anchorCounts(anchors: RunAnchor[]): Record<AnchorKind, number> {
   return counts
 }
 
-/** 计算并（按需）覆盖写入一个 run 的锚点；默认对已有 anchors.jsonl 幂等跳过。 */
-function anchorOne(root: string, runId: string, force: boolean): AnchorRunResult {
-  if (!force && hasRunAnchors(root, runId)) {
-    const anchors = readRunAnchors(root, runId)
-    return { run_id: runId, written: false, total: anchors.length, counts: anchorCounts(anchors), damaged_events: null, anchors }
+/** 计算并（按需）覆盖写入一个 trace 的锚点；默认对已有 anchors.jsonl 幂等跳过。 */
+function anchorOne(root: string, traceId: string, force: boolean): AnchorTraceResult {
+  if (!force && hasTraceAnchors(root, traceId)) {
+    const anchors = readTraceAnchors(root, traceId)
+    return { trace_id: traceId, written: false, total: anchors.length, counts: anchorCounts(anchors), damaged_events: null, anchors }
   }
-  const { events, damaged } = readEventsTolerant(root, runId)
-  const anchors = buildAnchors(runId, events, readAnchorVocabulary(root))
-  writeRunAnchors(root, runId, anchors)
-  return { run_id: runId, written: true, total: anchors.length, counts: anchorCounts(anchors), damaged_events: damaged, anchors }
+  const { events, damaged } = readEventsTolerant(root, traceId)
+  const anchors = buildAnchors(traceId, events, readAnchorVocabulary(root))
+  writeTraceAnchors(root, traceId, anchors)
+  return { trace_id: traceId, written: true, total: anchors.length, counts: anchorCounts(anchors), damaged_events: damaged, anchors }
 }
 
-function requireRun(root: string, runId: string): void {
-  if (!listRuns(root).some((meta) => meta.run_id === runId)) {
-    throw new Error(`run 不存在: ${runId}`)
+function requireTrace(root: string, traceId: string): void {
+  if (!listTraces(root).some((meta) => meta.trace_id === traceId)) {
+    throw new Error(`trace 不存在: ${traceId}`)
   }
 }
 
-function printAnchorTable(anchors: RunAnchor[]): void {
+function printAnchorTable(anchors: TraceAnchor[]): void {
   printDataTable(
-    ['ANCHOR_ID', 'RUN_ID', 'KIND', 'SEQ', 'EVIDENCE', 'RULE', 'CONFIDENCE', 'RECOVERED', 'DETAIL'],
+    ['ANCHOR_ID', 'TRACE_ID', 'KIND', 'SEQ', 'EVIDENCE', 'RULE', 'CONFIDENCE', 'RECOVERED', 'DETAIL'],
     anchors.map((anchor) => [
       anchor.anchor_id,
-      anchor.run_id,
+      anchor.trace_id,
       anchor.kind,
       anchor.startSeq === anchor.endSeq ? String(anchor.startSeq) : `${anchor.startSeq}..${anchor.endSeq}`,
       anchor.evidenceSeqs.join(','),
@@ -346,11 +349,11 @@ function printAnchorTable(anchors: RunAnchor[]): void {
   )
 }
 
-function printAnchorSummary(results: AnchorRunResult[]): void {
+function printAnchorSummary(results: AnchorTraceResult[]): void {
   printDataTable(
-    ['RUN_ID', 'WRITTEN', 'TOOL_FAILURE', 'USER_CORRECTION', 'VERIFICATION', 'DECISION', 'TOTAL', 'DAMAGED'],
+    ['TRACE_ID', 'WRITTEN', 'TOOL_FAILURE', 'USER_CORRECTION', 'VERIFICATION', 'DECISION', 'TOTAL', 'DAMAGED'],
     results.map((result) => [
-      result.run_id,
+      result.trace_id,
       result.written ? 'true' : 'false',
       String(result.counts.tool_failure),
       String(result.counts.user_correction),
@@ -369,33 +372,33 @@ function handleAnchor(root: string, args: CliArgs): void {
 
   if (all) {
     if (args.positional[0]) {
-      throw new UsageError('--all 不能再指定 run_id：ocean run anchor --all [--since YYYY-MM-DD] [--json] [--force]')
+      throw new UsageError('--all 不能再指定 trace_id：ocean eval trace anchor --all [--since YYYY-MM-DD] [--json] [--force]')
     }
     const sinceMs = since
-    const runs = listRuns(root).filter((meta) => {
+    const traces = listTraces(root).filter((meta) => {
       if (sinceMs === undefined) return true
       const ts = Date.parse(meta.last_ts ?? meta.updated_at ?? '')
       return Number.isFinite(ts) && ts >= sinceMs
     })
-    const results = runs.map((meta) => anchorOne(root, meta.run_id, force))
+    const results = traces.map((meta) => anchorOne(root, meta.trace_id, force))
     if (args.flags.json) {
       printJson(results.map(({ anchors, ...summary }) => summary))
       return
     }
     if (results.length === 0) {
-      rawOut('（没有匹配的 run 记录）')
+      rawOut('（没有匹配的 trace 记录）')
       return
     }
     printAnchorSummary(results)
     return
   }
 
-  const runId = args.positional[0]
-  if (!runId) {
-    throw new UsageError('缺少参数 run_id：ocean run anchor <run_id> [--json] [--force]；或 ocean run anchor --all [--since YYYY-MM-DD] [--json]')
+  const traceId = args.positional[0]
+  if (!traceId) {
+    throw new UsageError('缺少参数 trace_id：ocean eval trace anchor <trace_id> [--json] [--force]；或 ocean eval trace anchor --all [--since YYYY-MM-DD] [--json]')
   }
-  requireRun(root, runId)
-  const result = anchorOne(root, runId, force)
+  requireTrace(root, traceId)
+  const result = anchorOne(root, traceId, force)
   if (args.flags.json) {
     printJson(result)
     return
@@ -406,17 +409,17 @@ function handleAnchor(root: string, args: CliArgs): void {
 }
 
 function handleAnchors(root: string, args: CliArgs): void {
-  const runId = args.positional[0]
-  let anchors: RunAnchor[]
-  if (runId) {
-    requireRun(root, runId)
-    if (!hasRunAnchors(root, runId)) {
-      throw new Error(`run ${runId} 的锚点尚未计算，请先运行: ocean run anchor ${runId}`)
+  const traceId = args.positional[0]
+  let anchors: TraceAnchor[]
+  if (traceId) {
+    requireTrace(root, traceId)
+    if (!hasTraceAnchors(root, traceId)) {
+      throw new Error(`trace ${traceId} 的锚点尚未计算，请先运行: ocean eval trace anchor ${traceId}`)
     }
-    anchors = readRunAnchors(root, runId)
+    anchors = readTraceAnchors(root, traceId)
   } else {
-    // 不带 run_id：汇总所有已计算 run 的锚点；canary 依赖这里的 --json 返回数组。
-    anchors = listRuns(root).flatMap((meta) => hasRunAnchors(root, meta.run_id) ? readRunAnchors(root, meta.run_id) : [])
+    // 不带 trace_id：汇总所有已计算 trace 的锚点；canary 依赖这里的 --json 返回数组。
+    anchors = listTraces(root).flatMap((meta) => hasTraceAnchors(root, meta.trace_id) ? readTraceAnchors(root, meta.trace_id) : [])
   }
   if (args.flags.json) {
     printJson(anchors)
@@ -429,12 +432,12 @@ function handleAnchors(root: string, args: CliArgs): void {
 // extract / candidates / candidate：anchor → candidate 事实抽取
 // ---------------------------------------------------------------------------
 
-function printExtractSummary(result: ExtractRunResult): void {
+function printExtractSummary(result: ExtractTraceResult): void {
   const proposed = result.candidates.filter((candidate) => candidate.status === 'proposed').length
   const discarded = result.candidates.filter((candidate) => candidate.status === 'discarded').length
   const ephemeral = result.candidates.filter((candidate) => candidate.ephemeral === true).length
   printDataTable(['Field', 'Value'], [
-    ['run_id', result.run_id],
+    ['trace_id', result.trace_id],
     ['enabled', String(result.enabled)],
     ['dry_run', String(result.dry_run)],
     ['providerId', result.providerId || '(未配置)'],
@@ -454,7 +457,7 @@ function printExtractSummary(result: ExtractRunResult): void {
   ])
 }
 
-function printPayloadSummaries(result: ExtractRunResult): void {
+function printPayloadSummaries(result: ExtractTraceResult): void {
   rawOut('')
   printDataTable(
     ['ANCHOR_ID', 'KIND', 'RANGE', 'WINDOW', 'EVENTS', 'PROMPT_CHARS', 'MODEL', 'MAX_TOKENS'],
@@ -471,16 +474,16 @@ function printPayloadSummaries(result: ExtractRunResult): void {
   )
 }
 
-function printCandidateTable(candidates: RunCandidate[]): void {
+function printCandidateTable(candidates: Candidate[]): void {
   if (candidates.length === 0) {
     rawOut('（没有候选）')
     return
   }
   printDataTable(
-    ['CANDIDATE_ID', 'RUN_ID', 'ANCHOR_ID', 'TYPE', 'STATUS', 'EPHEMERAL', 'EVIDENCE_SEQ', 'CLAIM', 'REASON'],
+    ['CANDIDATE_ID', 'TRACE_ID', 'ANCHOR_ID', 'TYPE', 'STATUS', 'EPHEMERAL', 'EVIDENCE_SEQ', 'CLAIM', 'REASON'],
     candidates.map((candidate) => [
       candidate.candidate_id,
-      candidate.run_id,
+      candidate.trace_id,
       candidate.anchor_id,
       candidate.type,
       candidate.status,
@@ -493,16 +496,16 @@ function printCandidateTable(candidates: RunCandidate[]): void {
 }
 
 async function handleExtract(root: string, args: CliArgs): Promise<void> {
-  const runId = args.positional[0]
-  if (!runId) {
-    throw new UsageError('缺少参数 run_id：ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]')
+  const traceId = args.positional[0]
+  if (!traceId) {
+    throw new UsageError('缺少参数 trace_id：ocean eval trace extract <trace_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]')
   }
   const anchorId = strFlag('anchor', args)
   const limit = parseLimit(args)
   const dryRun = switchFlag('dry-run', args)
   const startedAt = new Date().toISOString()
   const startedMs = Date.now()
-  const result = await extractRun(root, runId, { anchorId, limit, dryRun })
+  const result = await extractTrace(root, traceId, { anchorId, limit, dryRun })
   const finishedAt = new Date().toISOString()
   const durationMs = Date.now() - startedMs
 
@@ -510,8 +513,8 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
   let batchId: string | undefined
   if (result.enabled && !result.dry_run) {
     const config = readExtractConfig(root) as unknown as Record<string, unknown>
-    const batch = buildRunBatch(result, config, { startedAt, finishedAt, durationMs })
-    const outcome = writeRunBatch(root, batch)
+    const batch = buildBatch(result, config, { startedAt, finishedAt, durationMs })
+    const outcome = writeBatch(root, batch)
     batchId = batch.batch_id
     if (!outcome.written) {
       process.stderr.write(`[extract] ${batchAlreadyExistsMessage}: ${batch.batch_id}\n`)
@@ -543,11 +546,11 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
   }
 }
 
-function handleCandidates(root: string, args: CliArgs): void {
-  const runId = strFlag('run', args)
+function handleCandidateList(root: string, args: CliArgs): void {
+  const traceId = strFlag('trace', args)
   const includeDiscarded = switchFlag('include-discarded', args)
   const includeEphemeral = switchFlag('include-ephemeral', args)
-  const candidates = listCandidates(root, { runId, includeDiscarded, includeEphemeral })
+  const candidates = listCandidates(root, { traceId, includeDiscarded, includeEphemeral })
   if (args.flags.json) {
     printJson(candidates)
     return
@@ -555,9 +558,9 @@ function handleCandidates(root: string, args: CliArgs): void {
   printCandidateTable(candidates)
 }
 
-function handleCandidate(root: string, args: CliArgs): void {
+function handleCandidateShow(root: string, args: CliArgs): void {
   const id = args.positional[0]
-  if (!id) throw new UsageError('缺少参数 candidate_id：ocean run candidate <candidate_id> [--json]')
+  if (!id) throw new UsageError('缺少参数 candidate_id：ocean eval candidate show <candidate_id> [--json]')
   const candidate = readCandidate(root, id)
   if (!candidate) throw new Error(`候选不存在或无法解析: ${id}`)
   if (args.flags.json) {
@@ -566,7 +569,7 @@ function handleCandidate(root: string, args: CliArgs): void {
   }
   printDataTable(['Field', 'Value'], [
     ['candidate_id', candidate.candidate_id],
-    ['run_id', candidate.run_id],
+    ['trace_id', candidate.trace_id],
     ['anchor_id', candidate.anchor_id],
     ['type', candidate.type],
     ['status', candidate.status],
@@ -588,16 +591,94 @@ function handleCandidate(root: string, args: CliArgs): void {
   ])
 }
 
-function printBatchTable(batches: RunBatch[]): void {
+function printPromoteGates(result: PromoteResult): void {
+  printDataTable(
+    ['CHECK', 'OK', 'DETAIL'],
+    result.gates.map((gate) => [gate.id, gate.ok ? 'true' : 'false', gate.detail]),
+  )
+}
+
+function printPromoteDryRun(result: PromoteResult): void {
+  rawOut('dry-run：不会写入任何文件')
+  if (result.queuePath) rawOut(`将入队: ${result.queuePath}`)
+  if (result.targetPath) rawOut(`资产最终路径（approve 后）: ${result.targetPath}`)
+  rawOut('')
+  printPromoteGates(result)
+  if (result.frontmatter) {
+    rawOut('')
+    printDataTable(['FRONTMATTER', 'VALUE'], Object.entries(result.frontmatter).map(([key, value]) => [key, value]))
+  }
+  if (result.body) {
+    rawOut('')
+    rawOut('--- 正文 ---')
+    rawOut(result.body)
+  }
+}
+
+function printPromoteRejected(result: PromoteResult): void {
+  printPromoteGates(result)
+  rawOut('')
+  if (result.blockedReferences && result.blockedReferences.length > 0) {
+    printDataTable(
+      ['BROKEN_REFERENCE', 'REASON'],
+      result.blockedReferences.map((item) => [item.raw, item.reason]),
+    )
+    rawOut('')
+  }
+  rawOut(`拒绝: reason=${result.reason ?? 'unknown'}`)
+  if (result.message) rawOut(result.message)
+}
+
+const PROMOTE_USAGE = 'ocean eval candidate promote <candidate_id> [--name <name>] [--actor human[:name]|agent:<id>] [--dry-run] [--json]'
+
+function handleCandidatePromote(root: string, args: CliArgs): void {
+  const id = requirePositional(args, 0, '<candidate_id>', PROMOTE_USAGE)
+  const name = strFlag('name', args)
+  const actor = strFlag('actor', args)
+  const dryRun = switchFlag('dry-run', args)
+  const json = args.flags.json === true
+
+  const result = promoteCandidate(root, id, { name, actor, dryRun })
+
+  // 非 proposed / promoted 的状态错误走用法错误（exit 2），并按需求说明当前状态。
+  if (result.reason === 'invalid_status') throw new UsageError(result.message || '候选状态不允许 promote')
+
+  if (json) {
+    printJson(result)
+    if (!result.success) process.exitCode = 1
+    return
+  }
+
+  if (result.action === 'promoted' && result.success) {
+    printAction('promoted', {
+      candidate: result.candidate_id,
+      asset: `${result.assetRef?.kind}/${result.assetRef?.name}`,
+      queue: result.queuePath || '-',
+      timestamp: result.timestamp || '-',
+      actor: result.provenance?.actor ?? 'human',
+    })
+    rawOut('')
+    printPromoteGates(result)
+    return
+  }
+  if (result.action === 'dry_run' && result.success) {
+    printPromoteDryRun(result)
+    return
+  }
+  printPromoteRejected(result)
+  process.exitCode = 1
+}
+
+function printBatchTable(batches: BatchRecord[]): void {
   if (batches.length === 0) {
     rawOut('（没有批次记录）')
     return
   }
   printDataTable(
-    ['BATCH_ID', 'RUN_ID', 'FINISHED_AT', 'DURATION_MS', 'CALLS', 'TOKENS(in/out/total)', 'PROPOSED', 'DISCARDED', 'SKIPPED'],
+    ['BATCH_ID', 'TRACE_ID', 'FINISHED_AT', 'DURATION_MS', 'CALLS', 'TOKENS(in/out/total)', 'PROPOSED', 'DISCARDED', 'SKIPPED'],
     batches.map((batch) => [
       batch.batch_id,
-      batch.run_id,
+      batch.trace_id,
       batch.finishedAt,
       String(batch.durationMs),
       String(batch.totals.calls),
@@ -610,9 +691,9 @@ function printBatchTable(batches: RunBatch[]): void {
 }
 
 function handleBatches(root: string, args: CliArgs): void {
-  const runId = strFlag('run', args)
+  const traceId = strFlag('trace', args)
   const limit = parseLimit(args)
-  const batches = listRunBatches(root, { runId, limit })
+  const batches = listBatches(root, { traceId, limit })
   if (args.flags.json) {
     printJson(batches)
     return
@@ -622,9 +703,9 @@ function handleBatches(root: string, args: CliArgs): void {
 
 function handleBatch(root: string, args: CliArgs): void {
   const id = args.positional[0]
-  if (!id) throw new UsageError('缺少参数 batch_id：ocean run batch <batch_id> [--json]')
+  if (!id) throw new UsageError('缺少参数 batch_id：ocean eval batch <batch_id> [--json]')
   if (!BATCH_ID_RE.test(id)) throw new UsageError(invalidBatchIdMessage)
-  const batch = readRunBatch(root, id)
+  const batch = readBatch(root, id)
   if (!batch) throw new Error(batchNotFoundMessage)
   if (args.flags.json) {
     printJson(batch)
@@ -633,7 +714,7 @@ function handleBatch(root: string, args: CliArgs): void {
   printDataTable(['Field', 'Value'], [
     ['batch_id', batch.batch_id],
     ['kind', batch.kind],
-    ['run_id', batch.run_id],
+    ['trace_id', batch.trace_id],
     ['startedAt', batch.startedAt],
     ['finishedAt', batch.finishedAt],
     ['durationMs', String(batch.durationMs)],
@@ -655,34 +736,64 @@ function handleBatch(root: string, args: CliArgs): void {
   ])
 }
 
-export async function handleRun(root: string, args: CliArgs): Promise<void> {
-  switch (args.subcommand) {
+/** 组内二级子命令：ocean eval <group> <sub> ... 把 sub 从 positional 提到 subcommand。 */
+function groupArgs(args: CliArgs): CliArgs {
+  return { ...args, subcommand: args.positional[0] ?? '', positional: args.positional.slice(1) }
+}
+
+async function handleTrace(root: string, args: CliArgs): Promise<void> {
+  const sub = groupArgs(args)
+  switch (sub.subcommand) {
     case 'ingest':
-      await handleIngest(root, args)
+      await handleIngest(root, sub)
       break
     case 'scan':
-      await handleScan(root, args)
+      await handleScan(root, sub)
       break
     case 'list':
-      handleList(root, args)
+      handleList(root, sub)
       break
     case 'show':
-      handleShow(root, args)
+      handleShow(root, sub)
       break
     case 'anchor':
-      handleAnchor(root, args)
+      handleAnchor(root, sub)
       break
     case 'anchors':
-      handleAnchors(root, args)
+      handleAnchors(root, sub)
       break
     case 'extract':
-      await handleExtract(root, args)
+      await handleExtract(root, sub)
       break
-    case 'candidates':
-      handleCandidates(root, args)
+    default:
+      throw new UsageError(`未知的 trace 子命令: ${sub.subcommand || '(缺少)'}\n可用：ingest | scan | list | show | anchor | anchors | extract\n运行 'ocean eval --help' 查看详细用法。`)
+  }
+}
+
+function handleCandidateGroup(root: string, args: CliArgs): void {
+  const sub = groupArgs(args)
+  switch (sub.subcommand) {
+    case 'list':
+      handleCandidateList(root, sub)
+      break
+    case 'show':
+      handleCandidateShow(root, sub)
+      break
+    case 'promote':
+      handleCandidatePromote(root, sub)
+      break
+    default:
+      throw new UsageError(`未知的 candidate 子命令: ${sub.subcommand || '(缺少)'}\n可用：list | show | promote\n运行 'ocean eval --help' 查看详细用法。`)
+  }
+}
+
+export async function handleEval(root: string, args: CliArgs): Promise<void> {
+  switch (args.subcommand) {
+    case 'trace':
+      await handleTrace(root, args)
       break
     case 'candidate':
-      handleCandidate(root, args)
+      handleCandidateGroup(root, args)
       break
     case 'batches':
       handleBatches(root, args)
@@ -691,6 +802,6 @@ export async function handleRun(root: string, args: CliArgs): Promise<void> {
       handleBatch(root, args)
       break
     default:
-      throw new UsageError(`未知的 run 子命令: ${args.subcommand}\n运行 'ocean run --help' 查看详细用法。`)
+      throw new UsageError(`未知的 eval 子命令: ${args.subcommand || '(缺少)'}\n可用：trace | candidate | batches | batch\n运行 'ocean eval --help' 查看详细用法。`)
   }
 }

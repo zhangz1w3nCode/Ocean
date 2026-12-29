@@ -3,7 +3,6 @@
   "note": "中文原文快照：由源码中「会到达界面的错误文案」自动抽取。key = err.<sha1(原文)[0:10]>（只由原文决定）。请勿手改，改源码后重新生成。",
   "messages": {
     "err.0035100225": "--graph-file 文件不存在: {{p1}}",
-    "err.00d25dff7d": "一次 ingest 只能写同一个 run_id：{{p1}} / {{p2}}",
     "err.01a7ab60fd": "工作流草稿无法解析: {{p1}}（{{p2}}）",
     "err.026f19a330": "写入 error.md 失败: {{p1}}",
     "err.027cd0cbce": "目标名不能包含 / 或 \\",
@@ -66,7 +65,6 @@
     "err.42602da0f2": "局部节点已存在: {{p1}}",
     "err.4285309fa6": "读取 {{p1}} 的资产目录树失败: {{p2}}",
     "err.42f2628132": "压缩包含未预期的条目: {{p1}}",
-    "err.430ca08026": "非法的 run_id: {{p1}}",
     "err.4388790d2d": "请求超时（{{p1}}ms，可在工作流设置「审核超时」中调整）",
     "err.44d05a0754": "新 domain 不能是旧 domain 的子路径",
     "err.46c2613085": "写入 status.json 失败: {{p1}}",
@@ -140,6 +138,7 @@
     "err.7beadfc6b7": "git clone 超时（{{p1}}s）已中止",
     "err.7c13c75534": "不是有效的 Ocean 工作流导出包：格式标识不匹配",
     "err.7d2c1bd1d0": "请通过 --node 指定节点",
+    "err.7dc7d1cc80": "trace {{p1}} 的 seq 不连续：第 {{p2}} 条是 {{p3}}",
     "err.7e5fedf0f8": "reference.graphDepth 必须为正整数",
     "err.802d72e95a": "cat-file 输出被截断",
     "err.80339d7a45": "压缩包条目含盘符: {{p1}}",
@@ -189,6 +188,7 @@
     "err.a94ce2e4c0": "读取 flow.json 失败 {{p1}}: {{p2}}",
     "err.a97a146c62": "检索关键词不能为空",
     "err.a9ae34af92": "任务名称不能为空，且不能包含 / \\ .. 等非法字符",
+    "err.aa24739614": "一次 ingest 只能写同一个 trace_id：{{p1}} / {{p2}}",
     "err.ab1a6dd3b8": "不是有效的 Ocean 工作流导出包：缺少 workflow/meta-data/flow.json",
     "err.ab4e3a7381": "git 调用失败: {{p1}}",
     "err.aba2b5e572": "草稿已存在: {{p1}}；继续编辑，或 ocean workflow save / discard {{p2}}",
@@ -201,7 +201,6 @@
     "err.af381ce2ac": "写入线上文件失败: {{p1}}",
     "err.b01e06b210": "结束节点没有连接到其他节点",
     "err.b0fe4ec7d8": "智能体不存在: {{p1}}",
-    "err.b2704d3207": "run {{p1}} 的 seq 不连续：第 {{p2}} 条是 {{p3}}",
     "err.b2f922e549": "非法的 candidate_id: {{p1}}",
     "err.b3982ae72c": "工作流缺少 start 节点",
     "err.b54194c87f": "上下文文件夹需与初始上下文一同使用",
@@ -237,6 +236,7 @@
     "err.c65e7b82ad": "工作流名称不能包含路径分隔符: {{p1}}",
     "err.c738c4fd8d": "无法启动 git: {{p1}}",
     "err.c7b837abe7": "节点 {{p1}} 无出边",
+    "err.c8540471ab": "非法的 trace_id: {{p1}}",
     "err.c8bb80cdcf": "当前无待决策节点",
     "err.c9a6a4f1c6": "events.jsonl 第 {{p1}} 行缺少合法 seq，拒绝覆盖已有账本: {{p2}}",
     "err.ca2bb495e4": "未找到 {{p1}} ({{p2}}) {{p3}} 的产物",
@@ -318,13 +318,6 @@
   "meta": {
     "err.0035100225": {
       "source": "electron/core/workflow.ts",
-      "categories": [
-        "throw"
-      ],
-      "occurrences": 1
-    },
-    "err.00d25dff7d": {
-      "source": "electron/core/run-store.ts",
       "categories": [
         "throw"
       ],
@@ -763,13 +756,6 @@
         "throw"
       ],
       "occurrences": 1
-    },
-    "err.430ca08026": {
-      "source": "electron/core/run-store.ts",
-      "categories": [
-        "throw"
-      ],
-      "occurrences": 2
     },
     "err.4388790d2d": {
       "source": "electron/core/llm_review.ts",
@@ -1282,6 +1268,13 @@
       ],
       "occurrences": 1
     },
+    "err.7dc7d1cc80": {
+      "source": "electron/core/run-store.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
     "err.7e5fedf0f8": {
       "source": "electron/core/reference-graph.ts",
       "categories": [
@@ -1626,6 +1619,13 @@
       ],
       "occurrences": 1
     },
+    "err.aa24739614": {
+      "source": "electron/core/run-store.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 1
+    },
     "err.ab1a6dd3b8": {
       "source": "electron/core/workflow-package.ts",
       "categories": [
@@ -1705,13 +1705,6 @@
     },
     "err.b0fe4ec7d8": {
       "source": "electron/core/agent.ts",
-      "categories": [
-        "throw"
-      ],
-      "occurrences": 1
-    },
-    "err.b2704d3207": {
-      "source": "electron/core/run-store.ts",
       "categories": [
         "throw"
       ],
@@ -1961,6 +1954,13 @@
         "throw"
       ],
       "occurrences": 1
+    },
+    "err.c8540471ab": {
+      "source": "electron/core/run-store.ts",
+      "categories": [
+        "throw"
+      ],
+      "occurrences": 2
     },
     "err.c8bb80cdcf": {
       "source": "electron/core/executor.ts",

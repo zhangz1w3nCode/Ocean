@@ -5,7 +5,7 @@
 // - 类型映射只覆盖 Ocean 现有四类可承载资产（knowledge/resource/skill/node）；
 //   rule / memory / undetermined 没有对应资产类型，拒绝物化；
 // - S1 结构门禁全部通过后才写队列快照：任一失败不产生任何文件；
-// - 资产内容由候选 claim/scope 生成，队列 provenance 记录 candidate/run/anchor/actor；
+// - 资产内容由候选 claim/scope 生成，队列 provenance 记录 candidate/trace/anchor/actor；
 // - 入队复用 core/asset-write.saveAsset（内部走 review-queue.enqueue），不直接 approve，
 //   也不自建队列；
 // - 物化成功后把候选状态改为 promoted（promotedAt / assetRef），失败则回滚队列快照。
@@ -20,7 +20,7 @@ import type { AssetKind } from './review-paths'
 import { isDirKind, liveAssetPath, normalizeAssetNameForKind } from './review-paths'
 import { listPendingAssetKeys, removeEntry } from './review-queue'
 import { readFrontmatterField } from './review-frontmatter'
-import { type CandidateType, type RunCandidate, readCandidate, writeCandidate } from './run-candidate'
+import { type CandidateType, type Candidate, readCandidate, writeCandidate } from './run-candidate'
 import { readEventsTolerant } from './run-store'
 
 /** 候选类型 → 现有六类资产。null = Ocean 还没有对应资产类型。 */
@@ -76,7 +76,7 @@ export interface PromoteResult {
   success: boolean
   action: 'promoted' | 'dry_run' | 'rejected'
   candidate_id: string
-  run_id?: string
+  trace_id?: string
   anchor_id?: string
   type?: CandidateType
   status?: string
@@ -115,7 +115,7 @@ export function validateTargetName(kind: AssetKind, name: string): { ok: boolean
 }
 
 /** 默认名：claim 的前若干字符做 slug，追加 candidate_id 尾段保证稳定且不撞名。 */
-export function defaultAssetName(candidate: RunCandidate): string {
+export function defaultAssetName(candidate: Candidate): string {
   const base = String(candidate.claim ?? '')
     .trim()
     .replace(/\s+/g, '-')
@@ -132,8 +132,8 @@ function singleLine(text: string): string {
   return String(text ?? '').replace(/\s+/g, ' ').trim()
 }
 
-/** 正文：claim + 适用范围 + 来源。来源跟着资产走，审核通过后仍可回溯到 candidate/run。 */
-export function buildAssetBody(candidate: RunCandidate): string {
+/** 正文：claim + 适用范围 + 来源。来源跟着资产走，审核通过后仍可回溯到 candidate/trace。 */
+export function buildAssetBody(candidate: Candidate): string {
   const claim = String(candidate.claim ?? '').trim()
   const scope = String(candidate.scope ?? '').trim() || '未限定'
   const quote = singleLine(candidate.evidence?.quote ?? '')
@@ -147,7 +147,7 @@ export function buildAssetBody(candidate: RunCandidate): string {
     '## 来源',
     '',
     `- candidate_id: ${candidate.candidate_id}`,
-    `- run_id: ${candidate.run_id}`,
+    `- trace_id: ${candidate.trace_id}`,
     `- anchor_id: ${candidate.anchor_id}`,
     `- evidence_seq: ${candidate.evidence?.seq == null ? '' : String(candidate.evidence.seq)}`,
     `- evidence_quote: ${quote}`,
@@ -163,7 +163,7 @@ function yamlField(key: string, value: string): string {
 export function buildAssetContent(
   kind: AssetKind,
   name: string,
-  candidate: RunCandidate,
+  candidate: Candidate,
   now: Date = new Date(),
 ): { content: string; frontmatter: Record<string, string>; body: string } {
   const description = singleLine(candidate.claim)
@@ -262,25 +262,25 @@ export function checkStructureGate(input: StructureGateInput): StructureGateResu
   return { ok: true, gates }
 }
 
-/** evidence.quote 必须仍能在对应 run 的事件里找到（run 被清理 = 无据可查）。 */
-export function checkEvidence(root: string, candidate: RunCandidate): PromoteGate {
+/** evidence.quote 必须仍能在对应 trace 的事件里找到（trace 被清理 = 无据可查）。 */
+export function checkEvidence(root: string, candidate: Candidate): PromoteGate {
   const quote = String(candidate.evidence?.quote ?? '').trim()
   if (!quote) return { id: 'evidence', ok: false, detail: '候选没有 evidence.quote' }
-  const { events } = readEventsTolerant(root, candidate.run_id)
+  const { events } = readEventsTolerant(root, candidate.trace_id)
   if (events.length === 0) {
-    return { id: 'evidence', ok: false, detail: `run 事件已不存在: ${candidate.run_id}` }
+    return { id: 'evidence', ok: false, detail: `trace 事件已不存在: ${candidate.trace_id}` }
   }
   const seq = candidate.evidence?.seq
   if (typeof seq === 'number' && Number.isInteger(seq) && seq > 0) {
     const event = events.find((item) => item.seq === seq)
-    if (!event) return { id: 'evidence', ok: false, detail: `run ${candidate.run_id} 缺少 seq=${seq} 的事件` }
+    if (!event) return { id: 'evidence', ok: false, detail: `trace ${candidate.trace_id} 缺少 seq=${seq} 的事件` }
     if (!String(event.content ?? '').includes(quote)) {
       return { id: 'evidence', ok: false, detail: `seq=${seq} 的事件里找不到 evidence.quote` }
     }
     return { id: 'evidence', ok: true, detail: `seq=${seq} 事件包含 evidence.quote` }
   }
   const found = events.find((item) => String(item.content ?? '').includes(quote))
-  if (!found) return { id: 'evidence', ok: false, detail: 'run 事件里找不到 evidence.quote' }
+  if (!found) return { id: 'evidence', ok: false, detail: 'trace 事件里找不到 evidence.quote' }
   return { id: 'evidence', ok: true, detail: `seq=${found.seq} 事件包含 evidence.quote` }
 }
 
@@ -314,7 +314,7 @@ export function promoteCandidate(root: string, candidateId: string, opts: Promot
   }
   const withCandidate: PromoteResult = {
     ...base,
-    run_id: candidate.run_id,
+    trace_id: candidate.trace_id,
     anchor_id: candidate.anchor_id,
     type: candidate.type,
     status: candidate.status,
@@ -414,11 +414,11 @@ export function promoteCandidate(root: string, candidateId: string, opts: Promot
 
   const provenance = {
     kind: 'run' as const,
-    // ref 同时带 candidate 与 run，approve 的 Source trailer 因此能指回两者
-    ref: `${candidate.candidate_id}@${candidate.run_id}`,
+    // ref 同时带 candidate 与 trace，approve 的 Source trailer 因此能指回两者
+    ref: `${candidate.candidate_id}@${candidate.trace_id}`,
     actor: actor.raw,
     candidate_id: candidate.candidate_id,
-    run_id: candidate.run_id,
+    trace_id: candidate.trace_id,
     anchor_id: candidate.anchor_id,
   }
   const relPath = isDirKind(kind) ? (kind === 'skills' ? 'SKILL.md' : 'WORKFLOW.md') : `${requested}.md`
@@ -474,7 +474,7 @@ export function promoteCandidate(root: string, candidateId: string, opts: Promot
   }
 
   const promotedAt = new Date().toISOString()
-  const updated: RunCandidate = {
+  const updated: Candidate = {
     ...candidate,
     status: 'promoted',
     promotedAt,

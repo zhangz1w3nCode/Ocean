@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 
 /**
- * CLI 层契约：ocean evolve promote 的退出码 / reason / 入队 / approve 溯源。
+ * CLI 层契约：ocean eval candidate promote 的退出码 / reason / 入队 / approve 溯源。
  * 用 build:cli 产物子进程运行；产物不存在时整组跳过（与 cli-review-approver 一致）。
  */
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..')
@@ -17,15 +17,15 @@ const run = (cwd: string, args: string[]) => {
   return { code: r.status, stdout: r.stdout || '', stderr: r.stderr || '' }
 }
 
-const RUN_ID = 'run-cli-promote'
+const TRACE_ID = 'run-cli-promote'
 const QUOTE = 'CLI promote 走现有审核队列入队'
 const CANDIDATE_ID = 'cand-0123456789abcdef'
 
 function writeRun(root: string): void {
-  const dir = path.join(root, '.ocean', 'runs', RUN_ID)
+  const dir = path.join(root, '.ocean', 'traces', TRACE_ID)
   fs.mkdirSync(dir, { recursive: true })
   const event = {
-    run_id: RUN_ID,
+    trace_id: TRACE_ID,
     harness: 'codex',
     harness_version: '1',
     project_root: root,
@@ -47,7 +47,7 @@ function writeCandidate(root: string, overrides: Record<string, unknown> = {}): 
   fs.mkdirSync(dir, { recursive: true })
   const candidate = {
     candidate_id: CANDIDATE_ID,
-    run_id: RUN_ID,
+    trace_id: TRACE_ID,
     anchor_id: 'anchor-cli-1',
     type: 'node',
     claim: QUOTE,
@@ -64,7 +64,7 @@ function writeCandidate(root: string, overrides: Record<string, unknown> = {}): 
 const commitBody = (root: string): string =>
   execFileSync('git', ['-C', path.join(root, '.ocean'), 'log', '-1', '--format=%B'], { encoding: 'utf-8' })
 
-describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
+describe.skipIf(!CLI_EXISTS)('CLI eval candidate promote 契约', () => {
   let proj: string
   beforeEach(() => {
     proj = fs.mkdtempSync(path.join(os.tmpdir(), 'ocean-cli-promote-'))
@@ -74,9 +74,9 @@ describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
   })
   afterEach(() => { fs.rmSync(proj, { recursive: true, force: true }) })
 
-  it('promote → 入队 → approve 提交含 Reviewed-by 与 Source（candidate/run）', () => {
+  it('promote → 入队 → approve 提交含 Reviewed-by 与 Source（candidate/trace）', () => {
     writeCandidate(proj)
-    const promote = run(proj, ['evolve', 'promote', CANDIDATE_ID, '--name', 'cli-node', '--actor', 'agent:e2e', '--json'])
+    const promote = run(proj, ['eval', 'candidate', 'promote', CANDIDATE_ID, '--name', 'cli-node', '--actor', 'agent:e2e', '--json'])
     expect(promote.code, promote.stderr).toBe(0)
     const result = JSON.parse(promote.stdout)
     expect(result).toMatchObject({ success: true, action: 'promoted', kind: 'nodes', name: 'cli-node' })
@@ -86,7 +86,7 @@ describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
     expect(entry).toBeTruthy()
     expect(entry.provenance).toMatchObject({
       candidate_id: CANDIDATE_ID,
-      run_id: RUN_ID,
+      trace_id: TRACE_ID,
       anchor_id: 'anchor-cli-1',
       actor: 'agent:e2e',
     })
@@ -95,12 +95,12 @@ describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
     expect(approve.code, approve.stderr).toBe(0)
     const body = commitBody(proj)
     expect(body).toContain('Reviewed-by: human:e2e')
-    expect(body).toContain(`Source: run:${CANDIDATE_ID}@${RUN_ID} (actor: agent:e2e)`)
+    expect(body).toContain(`Source: run:${CANDIDATE_ID}@${TRACE_ID} (actor: agent:e2e)`)
   })
 
   it('rule → exit 1 / reason=no_matching_asset_type', () => {
     writeCandidate(proj, { type: 'rule' })
-    const r = run(proj, ['evolve', 'promote', CANDIDATE_ID, '--json'])
+    const r = run(proj, ['eval', 'candidate', 'promote', CANDIDATE_ID, '--json'])
     expect(r.code).toBe(1)
     const result = JSON.parse(r.stdout)
     expect(result.success).toBe(false)
@@ -110,7 +110,7 @@ describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
 
   it('discarded 候选 → exit 2 并说明当前状态', () => {
     writeCandidate(proj, { status: 'discarded' })
-    const r = run(proj, ['evolve', 'promote', CANDIDATE_ID])
+    const r = run(proj, ['eval', 'candidate', 'promote', CANDIDATE_ID])
     expect(r.code).toBe(2)
     expect(r.stderr).toContain('discarded')
   })
@@ -118,7 +118,7 @@ describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
   it('--dry-run 不产生任何文件', () => {
     writeCandidate(proj)
     const before = run(proj, ['review', 'list', '--json']).stdout
-    const r = run(proj, ['evolve', 'promote', CANDIDATE_ID, '--name', 'dry-node', '--dry-run', '--json'])
+    const r = run(proj, ['eval', 'candidate', 'promote', CANDIDATE_ID, '--name', 'dry-node', '--dry-run', '--json'])
     expect(r.code).toBe(0)
     expect(JSON.parse(r.stdout).action).toBe('dry_run')
     expect(run(proj, ['review', 'list', '--json']).stdout).toBe(before)
@@ -127,8 +127,8 @@ describe.skipIf(!CLI_EXISTS)('CLI evolve promote 契约', () => {
 
   it('重复 promote → exit 1 / reason=already_promoted', () => {
     writeCandidate(proj)
-    expect(run(proj, ['evolve', 'promote', CANDIDATE_ID, '--name', 'dup-once']).code).toBe(0)
-    const r = run(proj, ['evolve', 'promote', CANDIDATE_ID, '--json'])
+    expect(run(proj, ['eval', 'candidate', 'promote', CANDIDATE_ID, '--name', 'dup-once']).code).toBe(0)
+    const r = run(proj, ['eval', 'candidate', 'promote', CANDIDATE_ID, '--json'])
     expect(r.code).toBe(1)
     expect(JSON.parse(r.stdout).reason).toBe('already_promoted')
   })

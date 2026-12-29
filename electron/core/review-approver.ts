@@ -18,10 +18,10 @@ export interface ReviewSource {
   kind: ReviewSourceKind
   ref: string
   actor: string
-  // 自我进化 promote 的溯源扩展：candidate / run / anchor 三项与 ref/actor 一起落在
+  // 自我进化 promote 的溯源扩展：candidate / trace / anchor 三项与 ref/actor 一起落在
   // .review.json 的 provenance 里（旧调用方不带这些字段，读取时按 undefined 处理）。
   candidate_id?: string
-  run_id?: string
+  trace_id?: string
   anchor_id?: string
 }
 
@@ -58,7 +58,7 @@ export function normalizeReviewSource(value: unknown): ReviewSource | null {
   const actor = typeof obj.actor === 'string' ? obj.actor.trim() : ''
   if (!ref || !actor) return null
   const source: ReviewSource = { kind: obj.kind, ref, actor }
-  const optional = ['candidate_id', 'run_id', 'anchor_id'] as const
+  const optional = ['candidate_id', 'trace_id', 'anchor_id'] as const
   for (const key of optional) {
     const value = typeof obj[key] === 'string' ? (obj[key] as string).trim() : ''
     if (value) source[key] = value
