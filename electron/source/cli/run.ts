@@ -421,6 +421,7 @@ function printExtractSummary(result: ExtractRunResult): void {
   const proposed = result.candidates.filter((candidate) => candidate.status === 'proposed').length
   const discarded = result.candidates.filter((candidate) => candidate.status === 'discarded').length
   const ephemeral = result.candidates.filter((candidate) => candidate.ephemeral === true).length
+  const droppedEvents = result.payloads.reduce((sum, payload) => sum + payload.droppedSeqs.length, 0)
   printDataTable(['Field', 'Value'], [
     ['run_id', result.run_id],
     ['enabled', String(result.enabled)],
@@ -432,6 +433,8 @@ function printExtractSummary(result: ExtractRunResult): void {
     ['window', `${result.window.before} before / ${result.window.after} after`],
     ['anchors', `${result.selectedAnchors} / ${result.totalAnchors} selected`],
     ['calls', String(result.calls)],
+    ['skipped', String(result.skipped)],
+    ['droppedEvents', String(droppedEvents)],
     ['proposed', String(proposed)],
     ['discarded', String(discarded)],
     ['ephemeral', String(ephemeral)],
@@ -445,14 +448,18 @@ function printExtractSummary(result: ExtractRunResult): void {
 function printPayloadSummaries(result: ExtractRunResult): void {
   rawOut('')
   printDataTable(
-    ['ANCHOR_ID', 'KIND', 'RANGE', 'WINDOW', 'EVENTS', 'PROMPT_CHARS', 'MODEL', 'MAX_TOKENS'],
+    ['ANCHOR_ID', 'KIND', 'RANGE', 'WINDOW', 'EVENTS', 'DROPPED', 'PROMPT_CHARS', 'EST_TOKENS', 'INPUT', 'SKIP', 'MODEL', 'MAX_TOKENS'],
     result.payloads.map((payload) => [
       payload.anchor_id,
       payload.kind,
       `${payload.startSeq}..${payload.endSeq}`,
       `${payload.windowStart}..${payload.windowEnd}`,
       payload.eventSeqs.join(','),
+      payload.droppedSeqs.join(','),
       String(payload.promptChars),
+      String(payload.estimatedInputTokens),
+      payload.inputTokens == null ? '' : String(payload.inputTokens),
+      payload.skipReason ?? '',
       result.model || '(未配置)',
       String(payload.maxTokens),
     ]),

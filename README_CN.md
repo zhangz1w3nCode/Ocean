@@ -369,7 +369,7 @@ ocean run candidate <candidate_id> [--json]
 - `knowledge`：非空 `scope` 且 `evidence_quote` 有效。
 - `skill`：`has_steps` + `has_tool_list`；`node`：`has_io_contract`；`memory`：`is_task_state`。
 
-`evidence_quote` 是硬校验：必须是锚点窗口（`windowBefore` / `windowAfter`）内某条事件 `content` 的逐字、区分大小写子串。对不上即整条作废（`status=discarded`，`discardReason=evidence_quote_not_in_window`）。模型超时 / HTTP / 网络错误会写 `discarded`，原因为 `model_error: ...` 并计入 `errors`；模型返回非 JSON 则写 `discarded`，原因为 `invalid json: ...`。同批次其它锚点继续执行。`--dry-run` 只打印 payload 摘要：不创建客户端、不调用模型、不写候选。
+`evidence_quote` 是硬校验：必须是模型实际看到的文本（某条保留事件的 `content`，经过单条头尾截断与窗口预算丢弃之后）的逐字、区分大小写子串（见下文的输入预算护栏）。对不上即整条作废（`status=discarded`，`discardReason=evidence_quote_not_in_window`）。模型超时 / HTTP / 网络错误会写 `discarded`，原因为 `model_error: ...` 并计入 `errors`；模型返回非 JSON 则写 `discarded`，原因为 `invalid json: ...`。同批次其它锚点继续执行。`--dry-run` 只打印 payload 摘要：不创建客户端、不调用模型、不写候选。
 
 候选结构：
 
@@ -398,11 +398,18 @@ ocean run candidate <candidate_id> [--json]
   "maxTokens": 1024,
   "windowBefore": 3,
   "windowAfter": 3,
-  "maxCandidatesPerRun": 5
+  "maxCandidatesPerRun": 5,
+  "maxEventChars": 8000,
+  "headChars": 6000,
+  "tailChars": 2000,
+  "maxWindowChars": 12000,
+  "maxInputTokensEstimate": 8000
 }
 ```
 
 `providerId` / `model` 留空时复用工作流产物审核的 provider 解析（`.ocean/llm-config.json`，第一个可用 provider / 其 `defaultModel`）。请求超时复用共享的 90s LLM 超时。`--limit` 与 `maxCandidatesPerRun` 都会限制单次处理的锚点数，取更小值。
+
+输入预算护栏（均可配置，默认值见上）。每条事件正文按 `maxEventChars` 头尾截断：保留开头 `headChars` 与结尾 `tailChars`，中间插入 `…[truncated N chars]…`，以保留尾部的错误信息与结论。截断后每个锚点窗口再受 `maxWindowChars` 字符预算约束；超预算时按优先级丢事件：先丢 `status=ok` 的 `tool_result`，再丢最旧的 assistant 消息，绝不丢 `user` 消息与 `status=failed` 的事件，丢弃的 `seq` 记入 payload 摘要的 `droppedSeqs`。若丢完仍超预算（例如全是 user 消息），则跳过该锚点、不调用模型（`skipReason=window_over_budget`）。此外用固定的粗估函数（中文约 1.5 字符/token，ASCII/其它约 4 字符/token）估算输入，prompt 超过 `maxInputTokensEstimate` 时也会跳过（`skipReason=input_tokens_over_budget`）。被跳过的锚点计入 `skipped`，且不写候选。
 
 ## 网页端（个人本机使用）
 

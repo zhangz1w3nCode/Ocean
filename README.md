@@ -369,7 +369,7 @@ Required fields are then checked per type. A missing requirement downgrades the 
 - `knowledge`: non-empty `scope` and a valid `evidence_quote`.
 - `skill`: `has_steps` + `has_tool_list`. `node`: `has_io_contract`. `memory`: `is_task_state`.
 
-`evidence_quote` is a hard check: it must be a verbatim, case-sensitive substring of one event's `content` inside the anchor window (`windowBefore` / `windowAfter`). A miss discards the whole candidate (`status=discarded`, `discardReason=evidence_quote_not_in_window`). Model transport errors (timeout / HTTP / network) write `discarded` with `discardReason=model_error: ...` and are listed in `errors`; a non-JSON response writes `discarded` with `invalid json: ...`. Other anchors in the same batch still run. `--dry-run` prints payload summaries only: it never creates the client, never calls the model, and never writes candidates.
+`evidence_quote` is a hard check: it must be a verbatim, case-sensitive substring of the text the model actually saw — one kept event's `content` after per-event head/tail truncation and window-budget drops (see the input budget guards below). A miss discards the whole candidate (`status=discarded`, `discardReason=evidence_quote_not_in_window`). Model transport errors (timeout / HTTP / network) write `discarded` with `discardReason=model_error: ...` and are listed in `errors`; a non-JSON response writes `discarded` with `invalid json: ...`. Other anchors in the same batch still run. `--dry-run` prints payload summaries only: it never creates the client, never calls the model, and never writes candidates.
 
 Candidate shape:
 
@@ -398,11 +398,18 @@ Configuration lives in `.ocean/setting/extract.json` (optional; a missing or bro
   "maxTokens": 1024,
   "windowBefore": 3,
   "windowAfter": 3,
-  "maxCandidatesPerRun": 5
+  "maxCandidatesPerRun": 5,
+  "maxEventChars": 8000,
+  "headChars": 6000,
+  "tailChars": 2000,
+  "maxWindowChars": 12000,
+  "maxInputTokensEstimate": 8000
 }
 ```
 
 An empty `providerId` / `model` falls back to the same provider resolution used by workflow artifact review (`.ocean/llm-config.json`, first enabled provider / its `defaultModel`). The request timeout is the shared 90s LLM timeout. `--limit` and `maxCandidatesPerRun` both cap the number of anchors processed in one invocation; the smaller one wins.
+
+Input budget guards (all configurable; defaults shown above). Each event `content` is truncated to `maxEventChars` by keeping the first `headChars` and the last `tailChars` and inserting `…[truncated N chars]…` in between, so tail-side errors and conclusions survive. After truncation each anchor window is capped at `maxWindowChars` characters; an over-budget window drops events by priority — `status=ok` `tool_result` first, then the oldest assistant messages — and never drops `user` messages or `status=failed` events. Dropped `seq` values are recorded in the payload summary `droppedSeqs`. If the window is still over budget (for example it is all user messages) the anchor is skipped without calling the model (`skipReason=window_over_budget`). A fixed rough estimate (Chinese ~1.5 chars/token, ASCII/other ~4 chars/token) also skips an anchor whose prompt exceeds `maxInputTokensEstimate` (`skipReason=input_tokens_over_budget`). Skipped anchors are counted in `skipped` and never write candidates.
 
 ## Web Mode (Personal, Local)
 

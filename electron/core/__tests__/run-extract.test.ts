@@ -24,6 +24,7 @@ import {
   buildExtractPayload,
   decideCandidateType,
   emptyExtractFacts,
+  estimateInputTokens,
   extractRun,
   findEvidenceSeq,
   hasImperativeWording,
@@ -31,6 +32,7 @@ import {
   parseExtractFacts,
   renderExtractPrompt,
   resolveCandidateType,
+  truncateEventContent,
   type ExtractModelClient,
   type ExtractModelRequest,
 } from '../run-extract'
@@ -651,3 +653,186 @@ describe('候选存储', () => {
   })
 })
 
+
+describe('输入预算护栏', () => {
+  const budgetAnchor = (overrides: Partial<RunAnchor> = {}): RunAnchor => ({
+    anchor_id: 'anchor-budget',
+    run_id: RUN_ID,
+    kind: 'tool_failure',
+    startSeq: 5,
+    endSeq: 5,
+    evidenceSeqs: [5],
+    ruleId: 'test.v1',
+    confidence: 'rule',
+    detail: 'budget window',
+    ...overrides,
+  })
+
+  it('配置默认值：8000/6000/2000/12000/8000；旧配置缺字段回落默认', () => {
+    expect(DEFAULT_EXTRACT_CONFIG).toMatchObject({
+      maxEventChars: 8000,
+      headChars: 6000,
+      tailChars: 2000,
+      maxWindowChars: 12000,
+      maxInputTokensEstimate: 8000,
+    })
+    expect(normalizeExtractConfig({
+      maxEventChars: 4000,
+      headChars: 3000,
+      tailChars: 500,
+      maxWindowChars: 6000,
+      maxInputTokensEstimate: 2000,
+    })).toMatchObject({
+      maxEventChars: 4000,
+      headChars: 3000,
+      tailChars: 500,
+      maxWindowChars: 6000,
+      maxInputTokensEstimate: 2000,
+    })
+    expect(normalizeExtractConfig({
+      maxEventChars: 0,
+      headChars: -1,
+      tailChars: 'x',
+      maxWindowChars: 1.5,
+      maxInputTokensEstimate: null,
+    })).toMatchObject({
+      maxEventChars: 8000,
+      headChars: 6000,
+      tailChars: 2000,
+      maxWindowChars: 12000,
+      maxInputTokensEstimate: 8000,
+    })
+    // 旧配置（无预算字段）与默认一致
+    expect(normalizeExtractConfig({ enabled: true, windowBefore: 3, windowAfter: 3 })).toMatchObject({
+      maxEventChars: 8000,
+      maxWindowChars: 12000,
+      maxInputTokensEstimate: 8000,
+    })
+  })
+
+  it('超大单条事件：保留头尾、中间有 truncated 标记、长度不超过 maxEventChars', () => {
+    const head = 'H'.repeat(6000)
+    const tail = 'T'.repeat(2000)
+    const raw = head + 'middle-'.repeat(40000) + tail
+    const out = truncateEventContent(raw, { maxEventChars: 8000, headChars: 6000, tailChars: 2000 })
+    expect(out.contentTruncated).toBe(true)
+    expect(out.originalChars).toBe(raw.length)
+    expect(out.content.length).toBeLessThanOrEqual(8000)
+    expect(out.content.startsWith(head)).toBe(true)
+    expect(out.content.endsWith('T'.repeat(200))).toBe(true)
+    const match = out.content.match(/…\[truncated (\d+) chars\]…/)
+    expect(match).not.toBeNull()
+    const keptOriginal = out.content.length - match![0].length
+    expect(Number(match![1])).toBe(raw.length - keptOriginal)
+  })
+
+  it('未超限事件原样返回，不截断', () => {
+    const out = truncateEventContent('short content', { maxEventChars: 8000, headChars: 6000, tailChars: 2000 })
+    expect(out).toEqual({ content: 'short content', contentTruncated: false, originalChars: 13 })
+  })
+
+  it('窗口超预算：先丢 tool_result ok，再丢最老 assistant，绝不丢 user/failed，droppedSeqs 正确', () => {
+    const events = [
+      event(2, { role: 'user', content: 'U'.repeat(3000) }),
+      event(3, { kind: 'tool_result', role: 'tool', tool: 'bash', status: 'ok', content: 'R'.repeat(3000) }),
+      event(4, { role: 'assistant', kind: 'message', content: 'A'.repeat(3000) }),
+      event(5, { kind: 'tool_result', role: 'tool', tool: 'bash', status: 'failed', content: 'F'.repeat(3000) }),
+      event(6, { kind: 'tool_result', role: 'tool', tool: 'bash', status: 'ok', content: 'S'.repeat(1000) }),
+      event(7, { role: 'assistant', kind: 'message', content: 'B'.repeat(1000) }),
+      event(8, { role: 'user', content: 'V'.repeat(1000) }),
+    ]
+    const payload = buildExtractPayload(budgetAnchor(), events, {
+      windowBefore: 3,
+      windowAfter: 3,
+      maxWindowChars: 8000,
+    })
+    expect(payload.droppedSeqs).toEqual([3, 6, 4])
+    expect(payload.events.map((e) => e.seq)).toEqual([2, 5, 7, 8])
+    expect(payload.overWindowBudget).toBe(false)
+    const kept = new Set(payload.events.map((e) => e.seq))
+    for (const seq of [2, 5, 8]) expect(kept.has(seq)).toBe(true)
+  })
+
+  it('丢弃后仍超预算（全是 user）：droppedSeqs 为空、overWindowBudget=true', () => {
+    const events = [
+      event(1, { role: 'user', content: 'U'.repeat(4000) }),
+      event(2, { role: 'user', content: 'V'.repeat(4000) }),
+      event(3, { role: 'user', content: 'W'.repeat(4000) }),
+    ]
+    const payload = buildExtractPayload(budgetAnchor({ kind: 'decision', startSeq: 2, endSeq: 2, evidenceSeqs: [2] }), events, {
+      windowBefore: 3,
+      windowAfter: 3,
+      maxWindowChars: 8000,
+    })
+    expect(payload.droppedSeqs).toEqual([])
+    expect(payload.overWindowBudget).toBe(true)
+    expect(payload.events.map((e) => e.seq)).toEqual([1, 2, 3])
+  })
+
+  it('extractRun：全是 user 且窗口超预算 → skipReason=window_over_budget，模型调用 0 次', async () => {
+    const events = [
+      event(1, { role: 'user', content: 'U'.repeat(4000) }),
+      event(2, { role: 'user', content: 'V'.repeat(4000) }),
+      event(3, { role: 'user', content: 'W'.repeat(4000) }),
+    ]
+    await ingestRun(root, events)
+    writeRunAnchors(root, RUN_ID, [budgetAnchor({ anchor_id: 'anchor-user-only', kind: 'decision', startSeq: 2, endSeq: 2, evidenceSeqs: [2] })])
+    writeConfig({ maxWindowChars: 8000, maxInputTokensEstimate: 100000 })
+    const client = fakeClient(async () => {
+      throw new Error('不应调用模型')
+    })
+    const result = await extractRun(root, RUN_ID, { client })
+    expect(client.calls).toHaveLength(0)
+    expect(result.calls).toBe(0)
+    expect(result.skipped).toBe(1)
+    expect(result.candidates).toEqual([])
+    expect(result.payloads[0].skipped).toBe(true)
+    expect(result.payloads[0].skipReason).toBe('window_over_budget')
+  })
+
+  it('extractRun：token 粗估超 maxInputTokensEstimate → 跳过且不调用模型', async () => {
+    await setup()
+    writeConfig({ maxInputTokensEstimate: 1 })
+    const client = fakeClient(async () => {
+      throw new Error('不应调用模型')
+    })
+    const result = await extractRun(root, RUN_ID, { client })
+    expect(client.calls).toHaveLength(0)
+    expect(result.calls).toBe(0)
+    expect(result.skipped).toBeGreaterThanOrEqual(1)
+    expect(result.payloads[0].skipReason).toBe('input_tokens_over_budget')
+  })
+
+  it('证据 quote 落在被截断掉的中间部分 → discard evidence_quote_not_in_window', async () => {
+    const raw = 'a'.repeat(60000) + 'SECRET_MIDDLE_TOKEN' + 'b'.repeat(60000)
+    expect(raw.includes('SECRET_MIDDLE_TOKEN')).toBe(true)
+    const events = [
+      event(1, { role: 'user', content: '检查失败' }),
+      event(2, { kind: 'tool_result', role: 'tool', tool: 'bash', status: 'failed', content: raw }),
+      event(3, { role: 'assistant', kind: 'message', content: '已定位' }),
+    ]
+    await ingestRun(root, events)
+    writeRunAnchors(root, RUN_ID, [budgetAnchor({ anchor_id: 'anchor-huge-failed', startSeq: 2, endSeq: 2, evidenceSeqs: [2] })])
+    writeConfig()
+    const client = fakeClient(async () => ({
+      content: JSON.stringify({ ...validRule, evidence_quote: 'SECRET_MIDDLE_TOKEN' }),
+    }))
+    const result = await extractRun(root, RUN_ID, { client })
+    expect(result.calls).toBe(1)
+    expect(result.candidates[0].status).toBe('discarded')
+    expect(result.candidates[0].discardReason).toBe('evidence_quote_not_in_window')
+  })
+
+  it('estimateInputTokens：中文 1.5 字符/token、ASCII 4 字符/token、中英混排', () => {
+    expect(estimateInputTokens('')).toBe(0)
+    expect(estimateInputTokens('abcd')).toBeCloseTo(1, 6)
+    expect(estimateInputTokens('中文中文')).toBeCloseTo(4 / 1.5, 6)
+    expect(estimateInputTokens('中文abcd')).toBeCloseTo(2 / 1.5 + 4 / 4, 6)
+    const sample = '提交 sha abcd 测试 passed 42'
+    const cjkRe = /[\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/
+    const chars = [...sample]
+    const cjk = chars.filter((ch) => cjkRe.test(ch)).length
+    const other = chars.length - cjk
+    expect(estimateInputTokens(sample)).toBeCloseTo(cjk / 1.5 + other / 4, 6)
+  })
+})

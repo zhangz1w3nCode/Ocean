@@ -16,6 +16,16 @@ export interface ExtractConfig {
   windowBefore: number
   windowAfter: number
   maxCandidatesPerRun: number
+  /** 单条事件进入 prompt 的字符上限（头部 + 尾部 + 中间截断标记之和不超过此值）。 */
+  maxEventChars: number
+  /** 超限事件保留的头部字符数。 */
+  headChars: number
+  /** 超限事件保留的尾部字符数（错误/结论常在尾部）。 */
+  tailChars: number
+  /** 单个锚点窗口（截断后事件正文合计）的字符预算。 */
+  maxWindowChars: number
+  /** 单个锚点输入的粗估 token 上限；超限跳过该锚点、不调用模型。 */
+  maxInputTokensEstimate: number
 }
 
 export const DEFAULT_EXTRACT_CONFIG: ExtractConfig = {
@@ -27,6 +37,11 @@ export const DEFAULT_EXTRACT_CONFIG: ExtractConfig = {
   windowBefore: 3,
   windowAfter: 3,
   maxCandidatesPerRun: 5,
+  maxEventChars: 8000,
+  headChars: 6000,
+  tailChars: 2000,
+  maxWindowChars: 12000,
+  maxInputTokensEstimate: 8000,
 }
 
 export function extractConfigPath(root: string): string {
@@ -54,6 +69,11 @@ export function normalizeExtractConfig(input: unknown): ExtractConfig {
     windowBefore: intOrDefault(raw.windowBefore, DEFAULT_EXTRACT_CONFIG.windowBefore, 0),
     windowAfter: intOrDefault(raw.windowAfter, DEFAULT_EXTRACT_CONFIG.windowAfter, 0),
     maxCandidatesPerRun: intOrDefault(raw.maxCandidatesPerRun, DEFAULT_EXTRACT_CONFIG.maxCandidatesPerRun, 1),
+    maxEventChars: intOrDefault(raw.maxEventChars, DEFAULT_EXTRACT_CONFIG.maxEventChars, 1),
+    headChars: intOrDefault(raw.headChars, DEFAULT_EXTRACT_CONFIG.headChars, 0),
+    tailChars: intOrDefault(raw.tailChars, DEFAULT_EXTRACT_CONFIG.tailChars, 0),
+    maxWindowChars: intOrDefault(raw.maxWindowChars, DEFAULT_EXTRACT_CONFIG.maxWindowChars, 1),
+    maxInputTokensEstimate: intOrDefault(raw.maxInputTokensEstimate, DEFAULT_EXTRACT_CONFIG.maxInputTokensEstimate, 1),
   }
 }
 

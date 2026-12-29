@@ -5,8 +5,8 @@
 // - 类型由 decideCandidateType 按固定顺序判定；再按类型校验必填字段，缺一降级 undetermined。
 // - 代码侧另有一致性守卫（不依赖 prompt）：六个类型 flag 全真/全假按低置信 undetermined；
 //   claim 无祈使词却 imperative=true 时降为 false 并记 flagAdjustments。
-// - evidence_quote 必须是锚点窗口内某条事件 content 的逐字子串；否则整条 candidate 作废
-//   （status=discarded + discardReason），这条硬校验不放宽。
+// - evidence_quote 必须是模型实际看到的文本（截断后、且未被窗口预算丢弃的某条事件 content）
+//   的逐字子串；否则整条 candidate 作废（status=discarded + discardReason），这条硬校验不放宽。
 // - 每条候选单独落盘到 .ocean/candidates/<candidate_id>.json；不写数据库、不碰其它资产。
 // - 模型传输完全复用 llm_review.ts 的 resolveLlmProvider + requestChatCompletion
 //   （provider 解析、OpenAI/Anthropic 分支、超时、用量归一），本模块不实现 HTTP 客户端。
@@ -28,7 +28,7 @@ import {
   type FlagAdjustment,
   type RunCandidate,
 } from './run-candidate'
-import { readExtractConfig, type ExtractConfig } from './run-extract-config'
+import { DEFAULT_EXTRACT_CONFIG, readExtractConfig, type ExtractConfig } from './run-extract-config'
 import { sha256, type RunEvent } from './run-record'
 import { metaPath, readEventsTolerant, readRunAnchors } from './run-store'
 
@@ -120,8 +120,11 @@ seq 1 | role=assistant | 内容：重命名知识卡片：打开卡片 -> 修改
 /** promptVersion 只由模板与输出格式约束决定；改模板必须换版本。 */
 export const EXTRACT_PROMPT_VERSION = sha256(`${EXTRACT_INSTRUCTIONS}\n${EXTRACT_SCHEMA_DIRECTIVE}\n${EXTRACT_FEW_SHOT}`).slice(0, 12)
 
-/** 单条事件进 prompt 的内容上限；截断只影响输入，不影响 evidence 校验（校验用原文）。 */
-export const EXTRACT_EVENT_CONTENT_LIMIT = 8000
+/**
+ * 单条事件进 prompt 的字符上限默认值（实际值以 .ocean/setting/extract.json 的
+ * maxEventChars 为准）。保留为导出常量只为向后兼容。
+ */
+export const EXTRACT_EVENT_CONTENT_LIMIT = DEFAULT_EXTRACT_CONFIG.maxEventChars
 
 export interface ExtractWindowEvent {
   seq: number
@@ -139,6 +142,12 @@ export interface ExtractPayload {
   windowStart: number
   windowEnd: number
   events: ExtractWindowEvent[]
+  /** 因窗口字符预算被丢弃的事件 seq，按实际丢弃顺序（先 tool_result ok，再按 seq 从旧到新丢 assistant）。 */
+  droppedSeqs: number[]
+  /** 窗口内被头尾截断的事件 seq（含随后又被丢弃的事件）。 */
+  truncatedSeqs: number[]
+  /** 丢弃后事件正文合计仍超过 maxWindowChars：该锚点应跳过、不调用模型。 */
+  overWindowBudget: boolean
 }
 
 /** dry-run 输出的 payload 摘要：足够排查，不含完整 prompt 正文。 */
@@ -150,29 +159,109 @@ export interface ExtractPayloadSummary {
   windowStart: number
   windowEnd: number
   eventSeqs: number[]
+  droppedSeqs: number[]
   truncatedSeqs: number[]
   promptChars: number
   maxTokens: number
   temperature: number
+  /** 用固定粗估函数算出的输入 token（口径见 estimateInputTokens）。 */
+  estimatedInputTokens: number
+  /** 该锚点是否因输入预算被跳过（未调用模型、未写候选）。 */
+  skipped: boolean
+  skipReason?: string
+  /** 模型实际返回的用量（仅真正调用的锚点才有）。 */
+  inputTokens?: number
+  outputTokens?: number
+  totalTokens?: number
 }
+
+export interface TruncateEventConfig {
+  maxEventChars: number
+  headChars: number
+  tailChars: number
+}
+
+/**
+ * 单条事件头尾截断：保留头部 headChars 与尾部 tailChars，中间插入
+ * `…[truncated N chars]…`（N = 实际丢弃字符数）。最终字符串长度不超过 maxEventChars：
+ * 截断标记本身也占字符，所以头部优先保留，尾部按剩余空间收缩（必要时再收缩头部），
+ * 保证不会因为加标记而突破上限。
+ */
+export function truncateEventContent(
+  raw: string,
+  config: TruncateEventConfig,
+): { content: string; contentTruncated: boolean; originalChars: number } {
+  const text = typeof raw === 'string' ? raw : ''
+  const max = Math.max(0, Math.trunc(config.maxEventChars))
+  if (text.length <= max) {
+    return { content: text, contentTruncated: false, originalChars: text.length }
+  }
+  let headLen = Math.min(Math.max(0, Math.trunc(config.headChars)), max)
+  let tailLen = Math.min(Math.max(0, Math.trunc(config.tailChars)), Math.max(0, max - headLen))
+  const marker = (removed: number): string => `…[truncated ${removed} chars]…`
+  // 标记长度依赖「被丢弃字符数」，而被丢弃字符数又依赖头/尾长度：迭代到稳定（最多几次）。
+  for (let iter = 0; iter < 8; iter++) {
+    const removed = text.length - headLen - tailLen
+    const mark = marker(removed)
+    const overflow = headLen + mark.length + tailLen - max
+    if (overflow <= 0) {
+      const tail = tailLen > 0 ? text.slice(text.length - tailLen) : ''
+      return { content: text.slice(0, headLen) + mark + tail, contentTruncated: true, originalChars: text.length }
+    }
+    const shrinkTail = Math.min(tailLen, overflow)
+    tailLen -= shrinkTail
+    const remain = overflow - shrinkTail
+    if (remain > 0) headLen = Math.max(0, headLen - remain)
+  }
+  // 理论上不可达（仅在 maxEventChars 小于标记长度这种极端情况下）：退化为硬截断，仍保证不超限。
+  const removed = text.length - Math.min(text.length, max)
+  return {
+    content: marker(removed).slice(0, max),
+    contentTruncated: true,
+    originalChars: text.length,
+  }
+}
+
+const CJK_CHAR_RE = /[\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/
+
+/**
+ * 固定的输入 token 粗估：中文 1.5 字符/token（即 1/1.5 token/字），
+ * 其余（ASCII/命令/代码等）4 字符/token（即 1/4 token/字）。不追求精确，
+ * 只要求口径固定、可单测；调用方用严格大于 maxInputTokensEstimate 判定超限。
+ */
+export function estimateInputTokens(text: string): number {
+  const s = typeof text === 'string' ? text : ''
+  let cjk = 0
+  let other = 0
+  for (const ch of s) {
+    if (CJK_CHAR_RE.test(ch)) cjk++
+    else other++
+  }
+  return cjk / 1.5 + other / 4
+}
+
+export type ExtractPayloadConfig = Pick<ExtractConfig, 'windowBefore' | 'windowAfter'>
+  & Partial<Pick<ExtractConfig, 'maxEventChars' | 'headChars' | 'tailChars' | 'maxWindowChars'>>
 
 export function buildExtractPayload(
   anchor: RunAnchor,
   events: readonly RunEvent[],
-  config: Pick<ExtractConfig, 'windowBefore' | 'windowAfter'>,
+  config: ExtractPayloadConfig,
 ): ExtractPayload {
   const windowStart = anchor.startSeq - config.windowBefore
   const windowEnd = anchor.endSeq + config.windowAfter
+  const truncateConfig: TruncateEventConfig = {
+    maxEventChars: config.maxEventChars ?? DEFAULT_EXTRACT_CONFIG.maxEventChars,
+    headChars: config.headChars ?? DEFAULT_EXTRACT_CONFIG.headChars,
+    tailChars: config.tailChars ?? DEFAULT_EXTRACT_CONFIG.tailChars,
+  }
+  const maxWindowChars = config.maxWindowChars ?? DEFAULT_EXTRACT_CONFIG.maxWindowChars
   const selected = events
     .filter((event) => event.seq >= windowStart && event.seq <= windowEnd)
     .sort((a, b) => a.seq - b.seq)
-  return {
-    anchor,
-    windowStart,
-    windowEnd,
-    events: selected.map((event) => {
+    .map((event) => {
       const raw = typeof event.content === 'string' ? event.content : ''
-      const truncated = raw.length > EXTRACT_EVENT_CONTENT_LIMIT
+      const truncated = truncateEventContent(raw, truncateConfig)
       return {
         seq: event.seq,
         ts: event.ts,
@@ -180,10 +269,36 @@ export function buildExtractPayload(
         kind: event.kind,
         tool: event.tool,
         status: event.status,
-        content: truncated ? raw.slice(0, EXTRACT_EVENT_CONTENT_LIMIT) : raw,
-        contentTruncated: truncated,
+        content: truncated.content,
+        contentTruncated: truncated.contentTruncated,
       }
-    }),
+    })
+
+  // 每锚点总字符预算：先把单条截断到 maxEventChars，再按优先级丢事件直到合计 <= maxWindowChars。
+  let total = selected.reduce((sum, event) => sum + event.content.length, 0)
+  const dropped = new Set<number>()
+  if (total > maxWindowChars) {
+    const ordered = [...selected].sort((a, b) => a.seq - b.seq)
+    // 先丢 tool_result + status=ok，再丢最老的 assistant 消息；user 与 status=failed 永不被丢。
+    const tier1 = ordered.filter((event) => event.kind === 'tool_result' && event.status === 'ok')
+    const tier2 = ordered.filter((event) => event.role === 'assistant' && event.status !== 'failed')
+    for (const event of [...tier1, ...tier2]) {
+      if (total <= maxWindowChars) break
+      if (dropped.has(event.seq)) continue
+      if (event.role === 'user' || event.status === 'failed') continue
+      dropped.add(event.seq)
+      total -= event.content.length
+    }
+  }
+  const kept = selected.filter((event) => !dropped.has(event.seq))
+  return {
+    anchor,
+    windowStart,
+    windowEnd,
+    events: kept,
+    droppedSeqs: [...dropped],
+    truncatedSeqs: selected.filter((event) => event.contentTruncated).map((event) => event.seq),
+    overWindowBudget: total > maxWindowChars,
   }
 }
 
@@ -225,8 +340,9 @@ export function summarizePayload(
   payload: ExtractPayload,
   prompt: string,
   config: Pick<ExtractConfig, 'maxTokens' | 'temperature'>,
+  skipReason?: string,
 ): ExtractPayloadSummary {
-  return {
+  const summary: ExtractPayloadSummary = {
     anchor_id: payload.anchor.anchor_id,
     kind: payload.anchor.kind,
     startSeq: payload.anchor.startSeq,
@@ -234,11 +350,16 @@ export function summarizePayload(
     windowStart: payload.windowStart,
     windowEnd: payload.windowEnd,
     eventSeqs: payload.events.map((event) => event.seq),
-    truncatedSeqs: payload.events.filter((event) => event.contentTruncated).map((event) => event.seq),
+    droppedSeqs: [...payload.droppedSeqs],
+    truncatedSeqs: [...payload.truncatedSeqs],
     promptChars: prompt.length,
     maxTokens: config.maxTokens,
     temperature: config.temperature,
+    estimatedInputTokens: Math.round(estimateInputTokens(prompt) * 100) / 100,
+    skipped: skipReason !== undefined,
   }
+  if (skipReason !== undefined) summary.skipReason = skipReason
+  return summary
 }
 
 // ---------------------------------------------------------------------------
@@ -522,12 +643,18 @@ function decideTypeWithoutEvidenceValidation(facts: ExtractFacts): TypeDecision 
 }
 
 /**
- * 证据指针硬校验：必须在窗口事件的原始 content 里逐字命中（区分大小写）。
+ * 证据指针硬校验：必须在模型实际看到的文本里逐字命中（区分大小写）。
+ * 调用方传入的应是截断后、且未被窗口预算丢弃的事件（与 prompt 内容一致），
+ * 而不是原始事件——这样模型引用被截断掉或已被丢弃的内容时会被判废。
  * 优先在锚点 evidenceSeqs 里找，其次按 seq 升序找窗口其余事件。
  */
-export function findEvidenceSeq(anchor: RunAnchor, events: readonly RunEvent[], quote: string): number | null {
+export function findEvidenceSeq(
+  anchor: RunAnchor,
+  events: readonly { seq: number; content: string }[],
+  quote: string,
+): number | null {
   if (typeof quote !== 'string' || quote === '') return null
-  const bySeq = new Map<number, RunEvent>()
+  const bySeq = new Map<number, { seq: number; content: string }>()
   for (const event of events) bySeq.set(event.seq, event)
   const ordered: number[] = []
   const seen = new Set<number>()
@@ -584,6 +711,8 @@ export interface ExtractRunResult {
   totalAnchors: number
   selectedAnchors: number
   calls: number
+  /** 因输入预算（窗口字符或 token 粗估超限）被跳过、未调用模型的锚点数。 */
+  skipped: number
   payloads: ExtractPayloadSummary[]
   candidates: RunCandidate[]
   errors: ExtractRunError[]
@@ -677,6 +806,7 @@ export async function extractRun(
     totalAnchors: 0,
     selectedAnchors: 0,
     calls: 0,
+    skipped: 0,
     payloads: [],
     candidates: [],
     errors: [],
@@ -717,10 +847,19 @@ export async function extractRun(
 
   for (const anchor of selected) {
     const payload = buildExtractPayload(anchor, events, config)
-    // 证据校验只看窗口内事件（用未截断原文），防止模型引用窗口外内容。
-    const windowEvents = events.filter((event) => event.seq >= payload.windowStart && event.seq <= payload.windowEnd)
     const prompt = renderExtractPrompt(payload)
-    result.payloads.push(summarizePayload(payload, prompt, config))
+    // 输入预算护栏：窗口字符仍超预算，或 token 粗估超限 → 跳过该锚点，不调用模型、不写候选。
+    const skipReason = payload.overWindowBudget
+      ? 'window_over_budget'
+      : estimateInputTokens(prompt) > config.maxInputTokensEstimate
+        ? 'input_tokens_over_budget'
+        : undefined
+    const summary = summarizePayload(payload, prompt, config, skipReason)
+    result.payloads.push(summary)
+    if (skipReason !== undefined) {
+      result.skipped++
+      continue
+    }
     if (dryRun) continue
 
     const request: ExtractModelRequest = {
@@ -758,6 +897,9 @@ export async function extractRun(
       result.usage.inputTokens += response.usage.inputTokens ?? 0
       result.usage.outputTokens += response.usage.outputTokens ?? 0
       result.usage.totalTokens += response.usage.totalTokens ?? 0
+      summary.inputTokens = response.usage.inputTokens ?? 0
+      summary.outputTokens = response.usage.outputTokens ?? 0
+      summary.totalTokens = response.usage.totalTokens ?? 0
     }
 
     let facts: ExtractFacts
@@ -774,7 +916,8 @@ export async function extractRun(
       continue
     }
 
-    const evidenceSeq = findEvidenceSeq(anchor, windowEvents, facts.evidence_quote)
+    // 证据校验只看模型实际看到的文本（截断后、丢弃后）；引用被截掉/被丢弃的内容一律判废。
+    const evidenceSeq = findEvidenceSeq(anchor, payload.events, facts.evidence_quote)
     if (evidenceSeq === null) {
       const candidate = buildCandidate(
         runId, anchor, facts, null, decideTypeWithoutEvidenceValidation(facts), request,
