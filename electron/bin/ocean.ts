@@ -20,6 +20,7 @@ import { listDraftNames } from '../core/workflow-draft'
 import { handleCodebases } from '../source/cli/codebases'
 import { handleReview } from '../source/cli/review'
 import { handleAssetDiff } from '../source/cli/diff'
+import { handleRun } from '../source/cli/run'
 import { handleReference, referenceHelp, validateReferenceArgs } from '../source/cli/reference'
 import { structuralWriteBlock } from '../core/asset-write'
 import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
@@ -281,6 +282,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   reference   资产引用图查询与自检
+  run         会话 run record 采集、扫描与查看（ingest | scan | list | show）
   config      配置管理
 
 运行 'ocean <namespace> --help' 查看命名空间的详细用法。`)
@@ -961,10 +963,36 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
     case 'reference':
       out(referenceHelp())
       break
+    case 'run':
+      out(`ocean run — 会话 run record 采集与归一
+
+用法:
+  ocean run ingest <file|-> [--harness codex|pi|auto] [--json]
+  ocean run scan --dir <path> [--harness codex|pi|auto] [--since YYYY-MM-DD] [--json]
+  ocean run list [--json]
+  ocean run show <run_id> [--json] [--limit N]
+
+子命令:
+  ingest                       把单个 Codex/Pi 会话 JSONL 归一后写入 .ocean/runs/<run_id>/
+  scan                         递归扫描目录下的 .jsonl（不跟随符号链接）并逐个 ingest
+  list                         列出已有 run（--json 为数组）
+  show                         查看单个 run 的元信息与事件（--limit 取最近 N 条）
+
+flag:
+  --harness codex|pi|auto      会话格式；缺省 auto（首行 session_meta → codex，session → pi）
+  --dir <path>                 scan 的根目录（必填）
+  --since YYYY-MM-DD           scan 只处理 mtime 不早于该日期的文件
+  --limit N                    show 只显示最近 N 条事件
+  --json                       JSON 格式输出
+  --root <path>                覆盖项目根目录
+
+幂等:
+  同一 run_id + seq 已存在则跳过；重复 ingest 不新增事件行。`)
+      break
     default:
       out(`未知命名空间: ${namespace}
 
-可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | config
+可用命名空间: workflow | node | knowledge | resource | agent | skill | review | diff | task | reference | run | config
 运行 'ocean --help' 查看详细用法。`)
   }
 }
@@ -1058,6 +1086,14 @@ async function main(): Promise<void> {
           break
         }
         handleReference(root, args)
+        break
+
+      case 'run':
+        if (!args.subcommand) {
+          printHelp('run')
+          break
+        }
+        await handleRun(root, args)
         break
 
       // === config ===

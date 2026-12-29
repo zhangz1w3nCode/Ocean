@@ -1,0 +1,8 @@
+{"timestamp":"2026-09-16T00:00:00.000Z","type":"session_meta","payload":{"id":"codex-fixture-run","session_id":"codex-fixture-thread","timestamp":"2026-09-16T00:00:00.000Z","cwd":"/tmp/ocean-fixture-project","originator":"Codex Desktop","cli_version":"0.154.0-fixture"}}
+{"timestamp":"2026-09-16T00:00:01.000Z","type":"response_item","payload":{"type":"message","id":"msg-user-1","role":"user","content":[{"type":"input_text","text":"请检查 demo 文件。"}]}}
+{"timestamp":"2026-09-16T00:00:02.000Z","type":"response_item","payload":{"type":"message","id":"msg-assistant-1","role":"assistant","content":[{"type":"output_text","text":"我先读一下 demo。"}]}}
+{"timestamp":"2026-09-16T00:00:03.000Z","type":"response_item","payload":{"type":"function_call","id":"fc-1","name":"exec_command","arguments":"{\"cmd\":\"cat demo.txt\",\"workdir\":\"/tmp/ocean-fixture-project\"}","call_id":"call-fixture-1"}}
+{"timestamp":"2026-09-16T00:00:03.250Z","type":"response_item","payload":{"type":"function_call_output","id":"fco-1","call_id":"call-fixture-1","output":"hello\nProcess exited with code 0\n"}}
+{"timestamp":"2026-09-16T00:00:04.000Z","type":"response_item","payload":{"type":"function_call","id":"fc-2","name":"exec_command","arguments":"{\"cmd\":\"cat secret.txt\"}","call_id":"call-fixture-2"}}
+{"timestamp":"2026-09-16T00:00:05.500Z","type":"response_item","payload":{"type":"function_call_output","id":"fco-2","call_id":"call-fixture-2","output":"OPENAI_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz0123456789\nGITHUB=ghp_abcdefghijklmnopqrstuvwxyz0123456789\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\napi_key=plain-secret-value\nProcess exited with code 2\n"}}
+{"timestamp":"2026-09-16T00:00:06.000Z","type":"event_msg","payload":{"type":"error","message":"工具调用失败：模拟错误"}}
