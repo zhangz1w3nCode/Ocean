@@ -2,6 +2,11 @@
   "generatedBy": "hand-written",
   "note": "en 映射：key 与 errors/zh.json 一致（key 只由中文原文决定）。参数占位符必须与 zh 完全一致。",
   "messages": {
+    "err.4897f8173d": "Approving requires --by <human[:name]|agent:<id>> to identify the approver",
+    "err.5d2c142b11": "Invalid approver identity (expected human[:name] or agent:<id>)",
+    "err.703b69af06": "Cannot approve a change produced by yourself (source actor equals the approver); add --allow-self-approve to override",
+    "err.95130cb2bd": "This approval used --allow-self-approve (self-approval override); Self-approved: true was written to the commit message",
+    "err.d20ac3185b": "This pending snapshot has no source record; treating it as legacy and writing Source: legacy:unknown",
     "err.0035100225": "--graph-file does not exist: {{p1}}",
     "err.00d25dff7d": "A single ingest can only write one run_id: {{p1}} / {{p2}}",
     "err.01a7ab60fd": "Workflow draft cannot be parsed: {{p1}} ({{p2}})",

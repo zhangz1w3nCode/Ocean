@@ -73,7 +73,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核删除提示（子进程）', () => {
     expect(run(root, ['workflow', 'import', 'wf', '--graph-file', writeGraph(root)]).code, 'import v1').toBe(0)
     const first = pending(root)
     expect(first).toHaveLength(1)
-    expect(run(root, ['review', 'approve', 'workflows', 'wf', first[0].timestamp]).code, 'approve v1').toBe(0)
+    expect(run(root, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf', first[0].timestamp]).code, 'approve v1').toBe(0)
   }
 
   const liveNodes = (): string[] => {
@@ -96,11 +96,11 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核删除提示（子进程）', () => {
     expect(pending(root).length).toBe(2)
 
     // 先过新的：线上出现 nodes/局部2.md
-    expect(run(root, ['review', 'approve', 'workflows', 'wf', newer]).code, 'approve v3').toBe(0)
+    expect(run(root, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf', newer]).code, 'approve v3').toBe(0)
     expect(liveNodes()).toEqual(['局部2.md'])
 
     // 旧条目确实过不去（这正是提示误导的证据）
-    const blocked = run(root, ['review', 'approve', 'workflows', 'wf', old])
+    const blocked = run(root, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf', old])
     expect(blocked.code, '过时条目必须被基线闸拒绝').toBe(1)
     expect(blocked.stderr + blocked.stdout).toContain('--force')
 
@@ -158,7 +158,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核删除提示（子进程）', () => {
     expect(run(root, ['workflow', 'local-node', 'create', 'wf', '局部1', '--content', '局部1 v1']).code).toBe(0)
     expect(run(root, ['workflow', 'save', 'wf']).code).toBe(0)
     const withNode = pending(root)[0].timestamp
-    expect(run(root, ['review', 'approve', 'workflows', 'wf', withNode]).code).toBe(0)
+    expect(run(root, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf', withNode]).code).toBe(0)
     expect(liveNodes()).toEqual(['局部1.md'])
 
     // 从草稿里删掉该局部节点再保存：新快照不含它 → 通过时会删（这条能正常通过，不算过时）
@@ -177,7 +177,7 @@ describe.skipIf(!CLI_EXISTS)('CLI 审核删除提示（子进程）', () => {
     expect(shown.stdout).not.toContain('--force')
 
     // prune 行为没变：这条能通过，并且文件真的被删掉
-    expect(run(root, ['review', 'approve', 'workflows', 'wf', next]).code).toBe(0)
+    expect(run(root, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf', next]).code).toBe(0)
     expect(liveNodes()).toEqual([])
   })
 })

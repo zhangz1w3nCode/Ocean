@@ -68,6 +68,7 @@
     "err.44d05a0754": "新 domain 不能是旧 domain 的子路径",
     "err.46c2613085": "写入 status.json 失败: {{p1}}",
     "err.483d30a681": "reference 项缺少合法的 type/name: {{p1}}",
+    "err.4897f8173d": "审核通过必须提供 --by <human[:name]|agent:<id>> 指定审批人身份",
     "err.4acc2cdcfa": "节点 {{p1}} 仅执行 {{p2}} 次，需至少 2 次才能对比",
     "err.4c5229e2ca": "智能体已存在: {{p1}}",
     "err.51253ba9be": "资产托管仓库不可用，已拒绝{{p1}}（避免绕过审核直写线上）: {{p2}}",
@@ -87,6 +88,7 @@
     "err.58b8f82ad7": "分支 {{p1}} 不存在，可选: {{p2}}",
     "err.5b74131ac6": "超出最大重试次数 {{p1}}",
     "err.5c9ee631f3": "审核托管中{{p1}}随工作流保存一起提交：请在工作流编辑器里保存工作流（局部节点不直写线上）",
+    "err.5d2c142b11": "审批人身份格式非法（要求 human[:name] 或 agent:<id>）",
     "err.5eac83e59f": "存在没有连接到任何其他节点的孤立节点",
     "err.5ec3a59dad": "flowData 不是合法 JSON: {{p1}}",
     "err.60b9f076a5": "context 必须是非负整数",
@@ -108,6 +110,7 @@
     "err.6f71b1155c": ".ocean/.git 不是独立仓库根（rev-parse 返回 {{p1}}）",
     "err.6fd53f80c2": "上下文文件夹不能为空，不能以 . 开头，且不能包含 / \\ .. 等非法字符",
     "err.6fde193efc": "frontmatter 不是映射结构",
+    "err.703b69af06": "不能批准自己产生的变更（来源 actor 与审批人相同）；确需批准请显式加 --allow-self-approve",
     "err.70c33e4677": "节点不存在: {{p1}}",
     "err.727b9900fe": "代码库名称不能为空",
     "err.72dff8bf4b": "节点引用不在支持的目录内，已跳过：{{p1}}（节点「{{p2}}」）",
@@ -153,6 +156,7 @@
     "err.930b6c3711": "写入拒绝状态失败",
     "err.940cc47740": "请先指定任务处理人，再推进到「处理中」",
     "err.94896ad8d0": "frontmatter 无法解析: {{p1}}",
+    "err.95130cb2bd": "本次通过使用了 --allow-self-approve（自批逃生口），提交信息已写入 Self-approved: true",
     "err.954dad526d": "未找到节点 {{p1}} ({{p2}}) 的产物，无法更新",
     "err.96858f1ac5": "domain 已存在: {{p1}}",
     "err.974d93d38c": "解析 flow.json 失败: {{p1}}",
@@ -235,6 +239,7 @@
     "err.cd3b3a7363": "非法的 --from 引用: {{p1}}（{{p2}}；可用短 SHA / HEAD / HEAD~2 / tag）",
     "err.cecf60a1d3": "--graph-file 必须是 { nodes, edges } 形式的图，或 { flow: { nodes, edges } } 的草稿文件",
     "err.d074a00c1c": "缺少结束节点，请添加一个结束节点",
+    "err.d20ac3185b": "该待审快照没有来源记录，按 legacy 处理并写入 Source: legacy:unknown",
     "err.d2dc63fadf": "存在未提交的草稿: {{p1}}；请先 ocean workflow save {{p2}} 或 ocean workflow discard {{p3}}",
     "err.d337ef098c": "工作流校验未通过: {{p1}}\n草稿已保留: {{p2}}",
     "err.d3b3c95f73": "节点 {{p1}} ({{p2}}) 未写入产物，请补写后再 next",
@@ -756,6 +761,13 @@
       ],
       "occurrences": 1
     },
+    "err.4897f8173d": {
+      "source": "electron/core/review-approver.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.4acc2cdcfa": {
       "source": "electron/core/artifact_query.ts",
       "categories": [
@@ -884,6 +896,13 @@
     },
     "err.5c9ee631f3": {
       "source": "electron/source/desktop/workflowAssetSave.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.5d2c142b11": {
+      "source": "electron/core/review-approver.ts",
       "categories": [
         "ipc-error"
       ],
@@ -1031,6 +1050,13 @@
     },
     "err.6fde193efc": {
       "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.703b69af06": {
+      "source": "electron/core/review-approver.ts",
       "categories": [
         "ipc-error"
       ],
@@ -1347,6 +1373,13 @@
     },
     "err.94896ad8d0": {
       "source": "electron/core/workflow.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.95130cb2bd": {
+      "source": "electron/core/review-approver.ts",
       "categories": [
         "ipc-error"
       ],
@@ -1922,6 +1955,13 @@
     },
     "err.d074a00c1c": {
       "source": "electron/core/workflow-validate.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d20ac3185b": {
+      "source": "electron/core/review-approver.ts",
       "categories": [
         "ipc-error"
       ],

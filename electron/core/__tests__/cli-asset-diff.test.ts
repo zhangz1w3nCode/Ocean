@@ -54,12 +54,12 @@ describe.skipIf(!CLI_EXISTS)('CLI ocean diff（子进程）', () => {
     expect(run(proj, ['node', 'create', 'a', '--content', 'v1']).code, 'create v1').toBe(0)
     let pending = pendingJson()
     expect(pending).toHaveLength(1)
-    expect(run(proj, ['review', 'approve', 'nodes', 'a', pending[0].timestamp]).code, 'approve v1').toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', 'a', pending[0].timestamp]).code, 'approve v1').toBe(0)
 
     expect(run(proj, ['node', 'update', 'a', '--content', 'v2']).code, 'update v2').toBe(0)
     pending = pendingJson()
     expect(pending).toHaveLength(1)
-    expect(run(proj, ['review', 'approve', 'nodes', 'a', pending[0].timestamp]).code, 'approve v2').toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'nodes', 'a', pending[0].timestamp]).code, 'approve v2').toBe(0)
   }
 
   beforeEach(() => {

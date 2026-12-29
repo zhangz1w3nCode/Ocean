@@ -113,7 +113,7 @@ describe.skipIf(!CLI_EXISTS)('CLI workflow 草稿 → save（子进程）', () =
     expect(fs.readdirSync(snapshotDir).filter((f) => f !== '.review.json').sort()).toEqual(['WORKFLOW.md', 'meta-data'])
     expect(fs.existsSync(draftFile(proj, 'wf1'))).toBe(false)
 
-    const approved = run(proj, ['review', 'approve', 'workflows', 'wf1', entries[0]])
+    const approved = run(proj, ['review', 'approve', '--by', 'human:test', 'workflows', 'wf1', entries[0]])
     expect(approved.code, approved.stderr).toBe(0)
     const flow = JSON.parse(fs.readFileSync(path.join(liveDir(proj, 'wf1'), 'meta-data', 'flow.json'), 'utf-8'))
     expect(flow.nodes.map((n: any) => n.id)).toEqual(['start-1', 'end-1', nodeId])
@@ -154,7 +154,7 @@ describe.skipIf(!CLI_EXISTS)('CLI workflow 草稿 → save（子进程）', () =
   it('list 标记草稿：文本加 *，--json 输出 draft: true', () => {
     expect(run(proj, ['workflow', 'create', 'live-wf']).code).toBe(0)
     expect(run(proj, ['workflow', 'save', 'live-wf']).code).toBe(0)
-    expect(run(proj, ['review', 'approve', 'workflows', 'live-wf', queueEntries(proj, 'live-wf')[0]]).code).toBe(0)
+    expect(run(proj, ['review', 'approve', '--by', 'human:test', 'workflows', 'live-wf', queueEntries(proj, 'live-wf')[0]]).code).toBe(0)
     expect(run(proj, ['workflow', 'create', 'draft-only']).code).toBe(0)
 
     const text = run(proj, ['workflow', 'list'])

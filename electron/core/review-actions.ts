@@ -26,6 +26,14 @@ import {
 import { type QueueFile, newerPendingTimestamp, readEntry, removeEntry, setEntryStatus } from './review-queue'
 import { setFrontmatterFields } from './review-frontmatter'
 import { type DiffFileResult, diffReviewFiles } from './review-diff'
+import {
+  type ReviewSource,
+  approvalCommitMessage,
+  legacySourceMessage,
+  normalizeReviewSource,
+  selfApproveOverrideMessage,
+  selfApproveRejectedMessage,
+} from './review-approver'
 import { generateKnowledgeIndex } from './knowledge-index'
 import { assetNameIndex, scanAssets } from './asset-scan'
 import {
@@ -43,6 +51,16 @@ export interface ApproveResult {
   hash?: string
   message?: string
   error?: string
+  // 审批人（--by 原样串）；GUI 旧路径没有审批人时不返回
+  approver?: string
+  // 快照来源；缺省/非法 = legacy（不返回该字段）
+  source?: ReviewSource
+  // 本次通过时快照没有来源（legacy），CLI 需要给 warning 并写 Source: legacy:unknown
+  legacySource?: boolean
+  // 本次通过走了 --allow-self-approve 自批逃生口（提交里有 Self-approved: true）
+  selfApproved?: boolean
+  // 需要提示给用户的警告（legacy / 自批逃生口）；CLI 文本输出逐条打印
+  warnings?: string[]
   // HEAD 树里快照之外「不会被删」的文本文件（如快照域之外的 instance 段）：通过时一律保留，
   // 在这里如实回报。工作区未跟踪的手工文件不在 HEAD，一律当作没看到（不删、也不列入）
   skippedPruneFiles?: string[]
@@ -75,6 +93,12 @@ export interface CommitEntry {
   message: string
   kind: AssetKind
   name: string
+  // 提交 trailer 解析出来的审批人（Reviewed-by），没有则 undefined
+  approver?: string
+  // 提交 trailer 解析出来的来源（Source），没有则 undefined（展示层回落 legacy）
+  source?: string
+  // 提交 trailer 解析出来的自批逃生口标记
+  selfApproved?: boolean
 }
 
 export interface ReviewDetailFile {
@@ -152,10 +176,15 @@ function checkBaseRef(
   }
 }
 
-// 通过后线上文件即「已通过」：统一写 reviewStatus/ reviewedAt（六类资产完全一致，无知识专属逻辑）。
+// 通过后线上文件即「已通过」：统一写 reviewStatus / reviewedAt / approver（六类资产完全一致，无知识专属逻辑）。
 // 导出给 review-sync（一键同步资产）复用：审核标记的字段集只有这一份实现，sync 不得自己拼字段。
-export function approvedContent(content: string, at: string): string {
-  return setFrontmatterFields(content, { reviewStatus: 'approved', reviewedAt: at })
+// approver 缺省（GUI 旧路径 / sync）时不写该字段——「没有就跳过」，不新建并行记录。
+export function approvedContent(content: string, at: string, approver?: string): string {
+  return setFrontmatterFields(content, {
+    reviewStatus: 'approved',
+    reviewedAt: at,
+    ...(approver ? { approver } : {}),
+  })
 }
 
 // 快照之外的「线上」文件按 HEAD 树分类（相对资产根）：
@@ -236,7 +265,7 @@ export function approveEntry(
   kind: AssetKind,
   name: string,
   ts: string,
-  opts?: { message?: string; force?: boolean },
+  opts?: { message?: string; force?: boolean; by?: string; allowSelfApprove?: boolean },
 ): ApproveResult {
   const managed = managedStateDetail(root)
   if (managed.state === 'none') return { success: false, error: '尚未开启资产托管' }
@@ -248,6 +277,21 @@ export function approveEntry(
   const entry = readEntry(root, kind, norm, ts)
   if (!entry) return { success: false, error: '待审条目不存在' }
   if (entry.status !== 'pending') return { success: false, error: '该条目已被处理' }
+
+  // 审批人与来源（写盘前最前面判定，自批必须零副作用拒绝）：
+  // - by：CLI 已保证必填且格式合法；GUI 旧路径不传，则不加 Reviewed-by / 不做自批判定。
+  // - provenance：快照 metadata 里的 { kind, ref, actor }；缺省/非法 = legacy。
+  const approver = typeof opts?.by === 'string' && opts.by.trim() ? opts.by.trim() : undefined
+  const source = normalizeReviewSource(entry.provenance)
+  const selfApprove = !!source && !!approver && source.actor === approver
+  if (selfApprove && opts?.allowSelfApprove !== true) {
+    return { success: false, error: selfApproveRejectedMessage }
+  }
+  const selfApproved = selfApprove && opts?.allowSelfApprove === true
+  const legacySource = source === null
+  const warnings: string[] = []
+  if (legacySource) warnings.push(legacySourceMessage)
+  if (selfApproved) warnings.push(selfApproveOverrideMessage)
 
   // 写盘前最后一处闸门：重新解析快照正文（工作流还含 flow.json），声明集合必须与实际集合一致。
   // 必须在 revertAssetWorktreeToHead 之前执行，校验失败时不能先破坏工作区手改。
@@ -352,7 +396,9 @@ export function approveEntry(
   }
 
   const at = new Date().toISOString()
-  const message = (opts?.message || '').trim() || defaultCommitMessage(kind, norm, ts)
+  const baseMessage = (opts?.message || '').trim() || defaultCommitMessage(kind, norm, ts)
+  // 提交信息追加审批 trailer（Reviewed-by / Source / 可选 Self-approved）：审计信息必须随资产一起提交
+  const message = approvalCommitMessage(baseMessage, { by: approver, source, selfApproved })
   const relPaths: string[] = []
   const liveBase = liveAssetBaseDir(root, kind, norm)
   const dirKind = isDirKind(kind)
@@ -372,7 +418,7 @@ export function approveEntry(
   try {
     for (const file of entry.files) {
       const content = file.relPath === entry.primaryRelPath
-        ? approvedContent(file.content, at)
+        ? approvedContent(file.content, at, approver)
         : file.content
       const target = path.join(liveBase, ...file.relPath.split('/'))
       fs.mkdirSync(path.dirname(target), { recursive: true })
@@ -415,6 +461,11 @@ export function approveEntry(
     success: true,
     hash: commit.hash,
     message,
+    ...(approver ? { approver } : {}),
+    ...(source ? { source } : {}),
+    ...(legacySource ? { legacySource: true } : {}),
+    ...(selfApproved ? { selfApproved: true } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
     ...(deletedFiles.length > 0 ? { deletedFiles } : {}),
     ...(skippedPruneFiles.length > 0 ? { skippedPruneFiles } : {}),
     ...(force ? { forced: true } : {}),
@@ -596,14 +647,35 @@ export function rejectEntry(
 // 已通过列表不单独存历史：读 git log，按六类路径过滤，每条 commit 一张卡
 export function listApproved(root: string, limit: number = 200): CommitEntry[] {
   if (managedStateDetail(root).state !== 'managed') return []
+  const n = Math.max(1, limit)
   const res = runGit(root, [
     '-c', 'core.quotepath=false',
     'log',
     '--name-status',
-    `-n${Math.max(1, limit)}`,
+    `-n${n}`,
     '--format=%x1e%h%x09%cI%x09%s',
   ])
   if (res.status !== 0) return []
+
+  // 审批 trailer（Reviewed-by / Source / Self-approved）在提交正文里；单独一次 git log 按短哈希取正文，
+  // 避免把正文换行混进上一条 --name-status 的逐行解析，也避免每条提交再跑一次 git。
+  const bodyByHash = new Map<string, string>()
+  const bodies = runGit(root, ['-c', 'core.quotepath=false', 'log', `-n${n}`, '--format=%x1e%h%x1f%B'])
+  if (bodies.status === 0) {
+    for (const record of String(bodies.stdout || '').split('\x1e')) {
+      const sep = record.indexOf('\x1f')
+      if (sep < 0) continue
+      const hash = record.slice(0, sep).trim()
+      const body = record.slice(sep + 1)
+      if (hash) bodyByHash.set(hash, body)
+    }
+  }
+
+  const trailerValue = (body: string, key: string): string | undefined => {
+    const re = new RegExp(`^${key}:\\s*(.+)$`, 'm')
+    const m = body.match(re)
+    return m ? m[1].trim() : undefined
+  }
 
   const out: CommitEntry[] = []
   for (const block of String(res.stdout || '').split('\x1e')) {
@@ -611,6 +683,7 @@ export function listApproved(root: string, limit: number = 200): CommitEntry[] {
     if (lines.length === 0) continue
     const [hash, date, ...subjectParts] = lines[0].split('\t')
     const message = subjectParts.join('\t')
+    const body = bodyByHash.get(hash) ?? ''
     for (const line of lines.slice(1)) {
       // name-status 行：状态 + 制表符 + 路径（重命名时有两列）
       const cols = line.split('\t')
@@ -618,7 +691,19 @@ export function listApproved(root: string, limit: number = 200): CommitEntry[] {
       const filePath = cols[cols.length - 1].trim()
       const asset = toAsset(filePath)
       if (!asset) continue
-      out.push({ hash, date, message, kind: asset.kind, name: asset.name })
+      const approver = trailerValue(body, 'Reviewed-by')
+      const source = trailerValue(body, 'Source')
+      const selfApproved = trailerValue(body, 'Self-approved') === 'true'
+      out.push({
+        hash,
+        date,
+        message,
+        kind: asset.kind,
+        name: asset.name,
+        ...(approver ? { approver } : {}),
+        ...(source ? { source } : {}),
+        ...(selfApproved ? { selfApproved: true } : {}),
+      })
       break
     }
   }
