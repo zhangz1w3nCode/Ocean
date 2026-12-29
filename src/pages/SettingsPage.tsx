@@ -8,6 +8,7 @@ import { AgenticSettings } from '../components/settings/AgenticSettings'
 import { SkillSettings } from '../components/settings/SkillSettings'
 import { KnowledgeSettings } from '../components/settings/KnowledgeSettings'
 import { AssetSourceSettings } from '../components/settings/AssetSourceSettings'
+import { AssetIndexSettings } from '../components/settings/AssetIndexSettings'
 import { GeneralSettings } from '../components/settings/GeneralSettings'
 
 export const SettingsPage: FC = () => {
@@ -33,6 +34,8 @@ export const SettingsPage: FC = () => {
         return <KnowledgeSettings />
       case 'asset':
         return <AssetSourceSettings />
+      case 'index':
+        return <AssetIndexSettings />
       case 'general':
         return <GeneralSettings />
     }

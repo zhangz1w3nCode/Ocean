@@ -5,7 +5,8 @@
     "agentic": "Agentic",
     "skill": "Skills",
     "knowledge": "Knowledge",
-    "asset": "Sources"
+    "asset": "Sources",
+    "index": "Index"
   },
   "common": {
     "unknownError": "Unknown error",
@@ -305,5 +306,38 @@
     "title": "Other Settings",
     "wip": "Other settings are under construction",
     "hint": "Appearance, language and keyboard shortcuts are coming soon"
+  },
+  "index": {
+    "title": "Asset index",
+    "description": "Build a local index for search and reference lookups. When off, Ocean reads assets directly.",
+    "state": {
+      "loading": "Loading status…",
+      "idle": "Not built",
+      "building": "Building",
+      "ready": "Ready",
+      "failed": "Failed",
+      "unavailable": "Index status unavailable"
+    },
+    "processed": "{{processed}} / {{total}} processed",
+    "processedUnknown": "{{processed}} processed",
+    "readyDetail": "{{count}} assets · {{time}}",
+    "readyDetailNoTime": "{{count}} assets",
+    "rebuild": "Rebuild",
+    "rebuilding": "Rebuilding…",
+    "progressLabel": "Build progress",
+    "toast": {
+      "rebuildStarted": "Rebuilding the index"
+    },
+    "error": {
+      "no-project": "No project is open",
+      "disabled": "Index is off",
+      "unavailable": "Index service is unavailable (rebuild the desktop app)",
+      "build-failed": "Build failed",
+      "corrupt": "Index file is corrupt, rebuild it",
+      "withDetail": "{{detail}}",
+      "unknown": "Unknown error",
+      "toast": "Index operation failed: {{detail}}"
+    },
+    "webDesktopOnly": "The asset index is available on desktop only"
   }
 }

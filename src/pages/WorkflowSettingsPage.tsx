@@ -2,7 +2,8 @@ import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { Settings, Sparkles, RotateCcw } from 'lucide-react'
-import { Button, Switch, MarkdownEditor, Dropdown, Input } from '../components/ui'
+import { Button, MarkdownEditor, Dropdown, Input } from '../components/ui'
+import { ToggleCard } from '../components/settings/ToggleCard'
 import { useToastStore } from '../stores/toastStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import type { LlmReviewConfig } from '../types'
@@ -119,21 +120,13 @@ export const WorkflowSettingsPage: FC = () => {
             </div>
 
             {/* LLM 智能审核产物 */}
-            <div className="p-4 rounded-lg border border-gray-100">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={16} className="text-macos-text-secondary" />
-                  <div className="text-sm font-medium text-macos-text">{t('settings.reviewProduct')}</div>
-                </div>
-                <Switch
-                  checked={llmReviewConfig.enabled}
-                  onChange={handleReviewToggle}
-                  size="sm"
-                />
-              </div>
-              <div className="mt-2 text-xs text-macos-text-tertiary leading-relaxed">
-                {t('settings.reviewDesc')}
-              </div>
+            <ToggleCard
+              icon={<Sparkles size={16} className="text-macos-text-secondary" />}
+              title={t('settings.reviewProduct')}
+              description={t('settings.reviewDesc')}
+              checked={llmReviewConfig.enabled}
+              onToggle={handleReviewToggle}
+            >
 
               {llmReviewConfig.enabled && (
                 <>
@@ -244,7 +237,7 @@ export const WorkflowSettingsPage: FC = () => {
                   </div>
                 </>
               )}
-            </div>
+            </ToggleCard>
           </div>
         </div>
       </div>

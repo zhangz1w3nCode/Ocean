@@ -30,6 +30,8 @@ require('./server/webServerHost.cjs')
 
 let mainWindow = null
 let currentProjectPath = null  // 当前项目路径
+// 资产索引管理器（设置 → 索引）：按当前项目懒创建，项目切换时丢弃
+let assetIndexManager = null
 
 // 应用配置文件路径（存储在用户目录）
 const getAppConfigPath = () => {
@@ -94,6 +96,9 @@ const setProjectPath = (projectPath) => {
   currentProjectPath = typeof projectPath === 'string' && projectPath ? projectPath : null
   // 项目切换：语言缓存失效，下次 mainLanguage() 重新读取目标项目的 general.json
   invalidateMainLanguageCache()
+  // 项目切换：索引管理器绑定项目路径，必须重建；进行中的 worker 结果按 generation 丢弃
+  try { assetIndexManager?.dispose() } catch {}
+  assetIndexManager = null
   if (!currentProjectPath) return
   // 网页端按目标项目的通用设置自动启停/跟随
   try { require('./server/webServerHost.cjs').syncProject(currentProjectPath) } catch {}
@@ -3321,3 +3326,55 @@ const runReferenceInit = (root) => {
 }
 
 ipcMain.handle('reference-init', () => runReferenceInit(getProjectRoot()))
+
+// ===== 资产索引 IPC（设置 → 索引）=====
+// 逻辑名 index:get-status / index:set-enabled / index:rebuild，channel 名按仓库既有
+// kebab-case 风格注册（与 review-git-status、reference-graph 一致）。
+// 错误一律返回稳定错误码（no-project / disabled / unavailable / build-failed），
+// 具体中文/英文文案由渲染层 i18n 决定，主进程不拼中文。
+const getAssetIndexManager = () => {
+  if (assetIndexManager) return assetIndexManager
+  const { createAssetIndexManager, createWorkerBuildRunner } = require('./dist/source/desktop/assetIndex.js')
+  assetIndexManager = createAssetIndexManager({
+    getProjectRoot: () => (currentProjectPath || getProjectRoot()),
+    getUserDataDir: () => app.getPath('userData'),
+    readSetting: (root) => generalSettings.readGeneralSettings(root),
+    // read-merge-write：只覆盖 assetIndex.enabled，其它字段由 updateGeneralSettings 深合并保留
+    writeSetting: (root, enabled) => generalSettings.updateGeneralSettings(root, { assetIndex: { enabled } }),
+    // 构建在 worker_threads 里跑，主进程只收进度消息
+    runBuild: createWorkerBuildRunner(path.join(__dirname, 'dist', 'core', 'asset-index-worker.js')),
+  })
+  return assetIndexManager
+}
+
+const assetIndexErrorCode = (error) => {
+  const message = String(error && error.message ? error.message : error)
+  if (message === 'no-project') return 'no-project'
+  if (message === 'disabled') return 'disabled'
+  if (message.includes("Cannot find module")) return 'unavailable'
+  return 'build-failed'
+}
+
+const withAssetIndex = (fn) => {
+  try {
+    return { success: true, status: fn(getAssetIndexManager()) }
+  } catch (error) {
+    console.error('资产索引操作失败:', error)
+    return { success: false, error: assetIndexErrorCode(error), status: null }
+  }
+}
+
+ipcMain.handle('index-get-status', () => {
+  if (!currentProjectPath) return { success: false, error: 'no-project', status: null }
+  return withAssetIndex((manager) => manager.getStatus())
+})
+
+ipcMain.handle('index-set-enabled', (_event, enabled) => {
+  if (!currentProjectPath) return { success: false, error: 'no-project', status: null }
+  return withAssetIndex((manager) => manager.setEnabled(enabled === true))
+})
+
+ipcMain.handle('index-rebuild', () => {
+  if (!currentProjectPath) return { success: false, error: 'no-project', status: null }
+  return withAssetIndex((manager) => manager.rebuild())
+})

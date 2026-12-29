@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Cpu, Bot, Wand2, BookOpen, Layers, Settings, LucideIcon } from 'lucide-react'
+import { Cpu, Bot, Wand2, BookOpen, Layers, Settings, Database, LucideIcon } from 'lucide-react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { SettingsCategory } from '../../types'
 
@@ -73,6 +73,11 @@ export const SettingsSidebar: FC = () => {
       id: 'asset' as SettingsCategory,
       label: t('nav.asset'),
       icon: Layers,
+    },
+    {
+      id: 'index' as SettingsCategory,
+      label: t('nav.index'),
+      icon: Database,
     }
   ]
 

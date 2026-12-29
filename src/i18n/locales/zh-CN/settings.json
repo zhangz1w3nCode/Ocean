@@ -5,7 +5,8 @@
     "agentic": "Agentic",
     "skill": "技能",
     "knowledge": "知识",
-    "asset": "来源"
+    "asset": "来源",
+    "index": "索引"
   },
   "common": {
     "unknownError": "未知错误",
@@ -305,5 +306,38 @@
     "title": "其他设置",
     "wip": "其他设置功能开发中",
     "hint": "后续将支持外观、语言、快捷键等配置"
+  },
+  "index": {
+    "title": "资产索引",
+    "description": "开启后建立本地索引用于搜索与引用查询，关闭则走直接读取。",
+    "state": {
+      "loading": "读取状态…",
+      "idle": "未构建",
+      "building": "构建中",
+      "ready": "已就绪",
+      "failed": "失败",
+      "unavailable": "索引状态不可用"
+    },
+    "processed": "已处理 {{processed}} / {{total}}",
+    "processedUnknown": "已处理 {{processed}}",
+    "readyDetail": "{{count}} 个资产 · {{time}}",
+    "readyDetailNoTime": "{{count}} 个资产",
+    "rebuild": "重新构建",
+    "rebuilding": "重建中…",
+    "progressLabel": "构建进度",
+    "toast": {
+      "rebuildStarted": "已开始重新构建索引"
+    },
+    "error": {
+      "no-project": "未打开项目",
+      "disabled": "索引未开启",
+      "unavailable": "索引服务不可用（请重新构建桌面端）",
+      "build-failed": "构建失败",
+      "corrupt": "索引文件损坏，请重新构建",
+      "withDetail": "{{detail}}",
+      "unknown": "未知错误",
+      "toast": "索引操作失败：{{detail}}"
+    },
+    "webDesktopOnly": "索引仅在桌面端可用"
   }
 }
