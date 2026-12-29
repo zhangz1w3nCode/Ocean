@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEffect, useMemo, useState } from 'react'
-import { AlertCircle, Loader2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Loader2, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { Button, Dropdown } from '../components/ui'
 // 直接引用组件文件而不是 barrel：ReviewLayout 会反向 import 本页，走 barrel 会形成循环依赖
 import { ReviewCard, ReviewCommitCard } from '../components/review/ReviewCard'
@@ -69,6 +69,17 @@ export const ReviewManagePage: FC = () => {
     loadLLMProviders()
     loadReviewConfig().then(setConfig)
   }, [load, loadLLMProviders])
+
+  // 未提交变更提示：本页生命周期内只弹一次。首次观察到 pendingCommits > 0 即弹，
+  // 之后停留期间的刷新/轮询/筛选切换都不重复；离开页面组件卸载后再进入重新允许一次。
+  const pendingCommitsToastShownRef = useRef(false)
+
+  useEffect(() => {
+    if (pendingCommitsToastShownRef.current) return
+    if (status.pendingCommits <= 0) return
+    pendingCommitsToastShownRef.current = true
+    addToast(t('manage.pendingCommits', { count: status.pendingCommits }), 'warning', 5000)
+  }, [status.pendingCommits, addToast, t])
 
   const filters = { type: typeFilter, query }
 
@@ -203,13 +214,6 @@ export const ReviewManagePage: FC = () => {
 
       {/* 页面内容 */}
       <div className="flex-1 px-6 pb-6 pt-4 overflow-y-auto">
-        {statusFilter === 'pending' && status.pendingCommits > 0 && (
-          <div className="max-w-6xl mx-auto mb-3 flex items-start gap-1.5 text-xs text-amber-600">
-            <AlertCircle size={14} className="mt-0.5 shrink-0" />
-            <span>{t('manage.pendingCommits', { count: status.pendingCommits })}</span>
-          </div>
-        )}
-
         {entryItems.length + commitItems.length > 0 ? (
           <div className="max-w-6xl mx-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
