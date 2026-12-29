@@ -18,6 +18,11 @@ export interface ReviewSource {
   kind: ReviewSourceKind
   ref: string
   actor: string
+  // 自我进化 promote 的溯源扩展：candidate / run / anchor 三项与 ref/actor 一起落在
+  // .review.json 的 provenance 里（旧调用方不带这些字段，读取时按 undefined 处理）。
+  candidate_id?: string
+  run_id?: string
+  anchor_id?: string
 }
 
 export type ReviewerKind = 'human' | 'agent'
@@ -52,7 +57,13 @@ export function normalizeReviewSource(value: unknown): ReviewSource | null {
   const ref = typeof obj.ref === 'string' ? obj.ref.trim() : ''
   const actor = typeof obj.actor === 'string' ? obj.actor.trim() : ''
   if (!ref || !actor) return null
-  return { kind: obj.kind, ref, actor }
+  const source: ReviewSource = { kind: obj.kind, ref, actor }
+  const optional = ['candidate_id', 'run_id', 'anchor_id'] as const
+  for (const key of optional) {
+    const value = typeof obj[key] === 'string' ? (obj[key] as string).trim() : ''
+    if (value) source[key] = value
+  }
+  return source
 }
 
 // agent id：非空、以字母数字开头，允许 . _ : @ / -（覆盖 codex-2 / claude:sonnet 之类）

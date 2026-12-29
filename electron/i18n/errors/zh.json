@@ -6,6 +6,7 @@
     "err.00d25dff7d": "一次 ingest 只能写同一个 run_id：{{p1}} / {{p2}}",
     "err.01a7ab60fd": "工作流草稿无法解析: {{p1}}（{{p2}}）",
     "err.026f19a330": "写入 error.md 失败: {{p1}}",
+    "err.027cd0cbce": "目标名不能包含 / 或 \\",
     "err.02f8c3b03e": "创建 trace 目录失败: {{p1}}",
     "err.0363e5220b": "尚未开启资产托管（.ocean/.git 不存在）；请先运行 ocean review init 再补齐引用",
     "err.041e6e8d05": "非法局部节点名: {{p1}}（不能包含 / 或越界路径）",
@@ -46,9 +47,11 @@
     "err.2ff356237f": "top 必须是正整数",
     "err.3107e9afe1": "复制 instance.md 失败: {{p1}}",
     "err.3111a652b7": "尚未开启资产托管",
+    "err.3389dfdaf7": "候选当前状态为 {{p1}}，只有 status=proposed 才能 promote",
     "err.352681ab7f": "reference 字段不是合法 YAML: {{p1}}",
     "err.3848014fe9": "技能不存在: {{p1}}",
     "err.388548f99f": "读取 HEAD 目录树失败: {{p1}}",
+    "err.3a590b06ac": "目标名为空",
     "err.3a69c5adc5": "business 节点 {{p1}} 存在多条出边",
     "err.3ae2901365": "资产名归一化冲突（都归一到 '{{p1}}'）：{{p2}}；请先重命名其中一个再补齐引用",
     "err.3b601af8b1": "当前已是结束节点",
@@ -67,10 +70,12 @@
     "err.4388790d2d": "请求超时（{{p1}}ms，可在工作流设置「审核超时」中调整）",
     "err.44d05a0754": "新 domain 不能是旧 domain 的子路径",
     "err.46c2613085": "写入 status.json 失败: {{p1}}",
+    "err.47b9a1d5a1": "目标名不能以 . 开头",
     "err.483d30a681": "reference 项缺少合法的 type/name: {{p1}}",
     "err.4897f8173d": "审核通过必须提供 --by <human[:name]|agent:<id>> 指定审批人身份",
     "err.4acc2cdcfa": "节点 {{p1}} 仅执行 {{p2}} 次，需至少 2 次才能对比",
     "err.4c5229e2ca": "智能体已存在: {{p1}}",
+    "err.50b80a2977": "候选类型 {{p1}} 没有对应的 Ocean 资产类型；rule 与 memory 需要等资产类型扩展落地",
     "err.51253ba9be": "资产托管仓库不可用，已拒绝{{p1}}（避免绕过审核直写线上）: {{p2}}",
     "err.518064454b": "写入产物失败：产物未按照节点内容执行/格式输出{{p1}}\n",
     "err.5215c8a853": "无法解析的 WikiLink，已进入 unresolved: {{p1}}",
@@ -96,6 +101,7 @@
     "err.630751f7cd": "reference 字段必须是数组",
     "err.63ee5454aa": "上下文文件夹不能为空",
     "err.64470bc7d5": "下一个节点不存在",
+    "err.64918af0ab": "候选状态更新失败，已回滚队列快照: {{p1}}",
     "err.65aecb4c19": "创建实例目录失败: {{p1}}",
     "err.65e4af5a5b": "读取 status.json 失败 {{p1}}: {{p2}}",
     "err.669db6faf1": "写入 .gitignore 失败: {{p1}}",
@@ -121,6 +127,7 @@
     "err.75ba0c5df2": "托管分支还没有基线提交",
     "err.75dd4d1d8a": "没有草稿: {{p1}}",
     "err.76c3655e19": "未找到 .ocean 目录，请用 --root 指定项目根",
+    "err.77b87669bd": "actor 身份格式非法（要求 human[:name] 或 agent:<id>）: {{p1}}",
     "err.789cb56ff3": "资产托管仓库不可用（{{p1}}已中止，不会直写线上）: {{p2}}",
     "err.78a2208cb7": "未选择项目目录",
     "err.78ff17a1bc": "待审快照的 reference 自动生成失败: {{p1}}",
@@ -151,6 +158,7 @@
     "err.8fc2bb048a": "不是有效的 Ocean 工作流导出包：无法解压（文件不是 zip 或已损坏）",
     "err.8fc59e0742": "知识不存在: {{p1}}",
     "err.90906ec697": "复制失败: {{p1}}",
+    "err.910664311f": "候选不存在或无法解析: {{p1}}",
     "err.923971d352": "写入失败: {{p1}}",
     "err.928671b416": "无法解析 cat-file 输出: {{p1}}",
     "err.930b6c3711": "写入拒绝状态失败",
@@ -184,6 +192,7 @@
     "err.aba2b5e572": "草稿已存在: {{p1}}；继续编辑，或 ocean workflow save / discard {{p2}}",
     "err.ac581ccad4": "{{p1}}不能包含 / \\ .. 等非法字符",
     "err.ad66a5e464": "资产托管仓库不可用，无法初始化: {{p1}}",
+    "err.ae4671f6ef": "该候选已经 promote 过（status=promoted），不能重复物化",
     "err.aeb08da742": "代码库不存在: {{p1}}",
     "err.aef40e60e5": "任务内容不能为空",
     "err.af1fa01730": "无法读取托管分支 HEAD: {{p1}}",
@@ -200,6 +209,7 @@
     "err.b887e6309f": "没有可提交的路径",
     "err.b8d6328e55": "存在无法从起始节点到达的节点，请检查节点连线",
     "err.b9d962d0c5": "超出最大环回次数 {{p1}}",
+    "err.ba7104fd42": "目标名不能包含控制字符",
     "err.baf3cfad24": "domain 不存在: {{p1}}",
     "err.bd82abc6d0": "同资产存在更新的待审快照 {{p1}}，现在通过 {{p2}} 会把线上内容回退到旧版本。请先通过较新的快照；确认要以旧快照为准时可用 CLI 的 --force 强制通过",
     "err.beb5573af1": "工作流已存在: {{p1}}",
@@ -228,6 +238,7 @@
     "err.c9a6a4f1c6": "events.jsonl 第 {{p1}} 行缺少合法 seq，拒绝覆盖已有账本: {{p2}}",
     "err.ca2bb495e4": "未找到 {{p1}} ({{p2}}) {{p3}} 的产物",
     "err.ca486a0012": "导出包内的 flow.json 无法解析",
+    "err.caad15127f": "引用无法解析: {{p1}}",
     "err.caba74518e": "invalid or missing token（从服务端首页获取 token）",
     "err.cad71731f9": "资产 {{p1}}/{{p2}} 在 {{p3}} 与 {{p4}} 两个版本里都不存在（可用 ocean review list --status approved 查看已通过资产）",
     "err.cbb29f553d": "资产托管仓库不可用，审核拒绝已中止: {{p1}}",
@@ -239,6 +250,7 @@
     "err.cd3b3a7363": "非法的 --from 引用: {{p1}}（{{p2}}；可用短 SHA / HEAD / HEAD~2 / tag）",
     "err.cecf60a1d3": "--graph-file 必须是 { nodes, edges } 形式的图，或 { flow: { nodes, edges } } 的草稿文件",
     "err.d074a00c1c": "缺少结束节点，请添加一个结束节点",
+    "err.d182a80e4c": "目标名过长（上限 {{p1}} 字符）",
     "err.d20ac3185b": "该待审快照没有来源记录，按 legacy 处理并写入 Source: legacy:unknown",
     "err.d2dc63fadf": "存在未提交的草稿: {{p1}}；请先 ocean workflow save {{p2}} 或 ocean workflow discard {{p3}}",
     "err.d337ef098c": "工作流校验未通过: {{p1}}\n草稿已保留: {{p2}}",
@@ -276,6 +288,7 @@
     "err.ed9f2f8668": "{{p1}}必须是字符串数组",
     "err.ee2bea2922": "reference.graphDepth 读取失败，已回落为 {{p1}}: {{p2}}",
     "err.ee95e80341": "任务名称已存在",
+    "err.ef363d1bdb": "目标名不符合该资产类型的命名规则",
     "err.f002cde48b": "reference.graphDepth 配置解析失败，已回落为 {{p1}}",
     "err.f2060056ef": "局部节点缺少内容: {{p1}}",
     "err.f237eb7d80": "局部节点不存在: {{p1}}",
@@ -289,6 +302,7 @@
     "err.f6a8129abb": "端口 {{p1}} 已被占用（可能是手动启动的网页端），如需桌面托管请先停掉占用进程",
     "err.f6bfe976c3": "dist 未构建：{{p1}}，请先执行 pnpm web:build",
     "err.f8b3b01bd7": "不支持的节点类型: {{p1}}",
+    "err.f97509bcfa": "目标名不能包含 ..",
     "err.fa6bc1cbf9": "请通过 --invoke 指定执行ID",
     "err.faf93e5836": "非法的提交 hash: {{p1}}",
     "err.fb28a0d7ae": "API 请求失败: {{p1}} {{p2}}\n{{p3}}",
@@ -324,6 +338,13 @@
       "source": "electron/core/artifact.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.027cd0cbce": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },
@@ -607,6 +628,13 @@
       ],
       "occurrences": 6
     },
+    "err.3389dfdaf7": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
     "err.352681ab7f": {
       "source": "electron/core/reference.ts",
       "categories": [
@@ -625,6 +653,13 @@
       "source": "electron/core/head-index.ts",
       "categories": [
         "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.3a590b06ac": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },
@@ -754,6 +789,13 @@
       ],
       "occurrences": 1
     },
+    "err.47b9a1d5a1": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
     "err.483d30a681": {
       "source": "electron/core/reference.ts",
       "categories": [
@@ -779,6 +821,13 @@
       "source": "electron/core/agent.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.50b80a2977": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },
@@ -957,6 +1006,13 @@
       ],
       "occurrences": 2
     },
+    "err.64918af0ab": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
     "err.65aecb4c19": {
       "source": "electron/core/instance.ts",
       "categories": [
@@ -1129,6 +1185,13 @@
       "source": "electron/core/executor.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.77b87669bd": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "ipc-error"
       ],
       "occurrences": 1
     },
@@ -1339,6 +1402,13 @@
       "source": "electron/core/codebases.ts",
       "categories": [
         "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.910664311f": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },
@@ -1574,6 +1644,13 @@
       ],
       "occurrences": 1
     },
+    "err.ae4671f6ef": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
     "err.aeb08da742": {
       "source": "electron/core/codebases.ts",
       "categories": [
@@ -1683,6 +1760,13 @@
       "source": "electron/core/limits.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.ba7104fd42": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },
@@ -1882,6 +1966,13 @@
       ],
       "occurrences": 1
     },
+    "err.caad15127f": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
     "err.caba74518e": {
       "source": "electron/server/http.cjs",
       "categories": [
@@ -1957,6 +2048,13 @@
       "source": "electron/core/workflow-validate.ts",
       "categories": [
         "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.d182a80e4c": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },
@@ -2220,6 +2318,13 @@
       ],
       "occurrences": 1
     },
+    "err.ef363d1bdb": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
+      ],
+      "occurrences": 1
+    },
     "err.f002cde48b": {
       "source": "electron/core/reference-graph.ts",
       "categories": [
@@ -2308,6 +2413,13 @@
       "source": "electron/core/workflow.ts",
       "categories": [
         "throw"
+      ],
+      "occurrences": 1
+    },
+    "err.f97509bcfa": {
+      "source": "electron/core/run-promote.ts",
+      "categories": [
+        "message"
       ],
       "occurrences": 1
     },

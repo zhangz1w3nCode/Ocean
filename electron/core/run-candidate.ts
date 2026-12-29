@@ -22,7 +22,7 @@ export const CANDIDATE_TYPES = [
 ] as const
 export type CandidateType = (typeof CANDIDATE_TYPES)[number]
 
-export const CANDIDATE_STATUSES = ['proposed', 'discarded'] as const
+export const CANDIDATE_STATUSES = ['proposed', 'discarded', 'promoted'] as const
 export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number]
 
 /** 模型只填这些事实字段；类型由 run-extract 的固定规则计算。 */
@@ -65,6 +65,10 @@ export interface RunCandidate {
   }
   status: CandidateStatus
   discardReason?: string
+  /** promote 成功后的物化时间（ISO 字符串）。 */
+  promotedAt?: string
+  /** promote 成功后的目标资产引用；kind 是六类资产目录之一。 */
+  assetRef?: { kind: string; name: string }
   /**
    * 是否为「一次性观测」：抽取出口的价值过滤判定为不可复用资产（例如 verification
    * 锚点上只描述本次测试计数/耗时的 claim）。ephemeral=true 的候选一律

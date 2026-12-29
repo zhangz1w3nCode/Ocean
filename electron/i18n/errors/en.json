@@ -296,6 +296,20 @@
     "err.fefb0f8c16": "Invalid domain path: {{p1}}",
     "err.ff69e51997": "Workflow name is too long (limit: 100 characters)",
     "err.09b180b6c0": "Request timed out ({{p1}}ms)",
-    "err.b2f922e549": "Invalid candidate_id: {{p1}}"
+    "err.b2f922e549": "Invalid candidate_id: {{p1}}",
+    "err.027cd0cbce": "Target name must not contain / or \\\\",
+    "err.3389dfdaf7": "Candidate status is {{p1}}; only status=proposed can be promoted",
+    "err.3a590b06ac": "Target name is empty",
+    "err.47b9a1d5a1": "Target name must not start with a dot",
+    "err.50b80a2977": "Candidate type {{p1}} has no matching Ocean asset type; rule and memory need asset type expansion first",
+    "err.64918af0ab": "Failed to update candidate status; queue snapshot rolled back: {{p1}}",
+    "err.77b87669bd": "Invalid actor identity (expected human[:name] or agent:<id>): {{p1}}",
+    "err.910664311f": "Candidate not found or unparsable: {{p1}}",
+    "err.ae4671f6ef": "Candidate already promoted (status=promoted); it cannot be materialized again",
+    "err.ba7104fd42": "Target name must not contain control characters",
+    "err.caad15127f": "Unresolved reference: {{p1}}",
+    "err.d182a80e4c": "Target name is too long (limit: {{p1}} characters)",
+    "err.ef363d1bdb": "Target name does not follow the naming rule for this asset kind",
+    "err.f97509bcfa": "Target name must not contain .."
   }
 }
