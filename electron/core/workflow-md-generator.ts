@@ -185,10 +185,10 @@ export function generateWorkflowMd(workflow: any, nodes: any[], edges: any[], la
     if (node.type === 'start') return L.start
     if (node.type === 'end') return L.end
     if (node.type === 'business') {
-      return node.data?.nodeDefName || node.data?.label || node.id
+      return node.data?.label || node.data?.nodeDefName || node.id
     }
     if (node.type === 'local') {
-      return node.data?.localNodeName || node.data?.label || node.id
+      return node.data?.label || node.data?.localNodeName || node.id
     }
     if (node.type === 'process') {
       return node.data?.label || node.data?.content?.slice(0, 20) || L.process
