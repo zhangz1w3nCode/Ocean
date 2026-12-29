@@ -154,6 +154,8 @@
     "binaryPreviewTitle": "二进制文件，无法文本预览",
     "binaryPreviewHint": "该文件不参与文本 diff，通过时也不会被改写或删除。",
     "resizeFilesPane": "调整文件栏宽度",
+    "deleteFilesSummary": "本次通过会删除 {{count}} 个文件（已跟踪、不在快照内）",
+    "deleteFilesSummaryStale": "该条目已过时，通过会被拒绝；若用 --force 强制通过，将删除 {{count}} 个文件（已跟踪、不在快照内）",
     "fileStatus": {
       "added": "新增",
       "modified": "修改",

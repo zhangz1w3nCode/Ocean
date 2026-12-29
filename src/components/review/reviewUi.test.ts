@@ -40,6 +40,7 @@ import { ReviewManagePage } from '../../pages/ReviewManagePage'
 import { ReviewSettingsPage } from '../../pages/ReviewSettingsPage'
 import { AssetHistorySection } from './AssetHistorySection'
 import { Modal, setLayout } from '../ui/Modal'
+import { initI18n } from '../../i18n'
 
 // Modal 用 window.innerWidth 计算初始尺寸（SSR 无 DOM），这里给最小桩
 ;(globalThis as unknown as { window: unknown }).window = { innerWidth: 1200, innerHeight: 800 }
@@ -209,9 +210,8 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
   })
 
   // 过时条目（基线已落后）：现在通过会被后端拒绝，删除只会在 --force 强过时发生。
-  // 与能正常通过的条目共用同一句常量（deletedFilesSummary），但措辞必须区分，
-  // 否则看起来就是「点通过就会删」。
-  it('过时条目的删除提示：写明「通过会被拒绝 / 仅 --force 才会删」（与 CLI 同一句文案）', () => {
+  // 桌面端经 review i18n 使用独立措辞；CLI 仍保留 deletedFilesSummary，两者语义一致。
+  it('过时条目的删除提示：写明「通过会被拒绝 / 仅 --force 才会删」', () => {
     const stale = renderToString(createElement(DeleteFilesNote, { files: ['nodes/局部2.md'], stale: true }))
     expect(stale).toContain('该条目已过时')
     expect(stale).toContain('通过会被拒绝')
@@ -223,6 +223,35 @@ describe('review UI 渲染冒烟（默认 store 状态）', () => {
     const normal = renderToString(createElement(DeleteFilesNote, { files: ['nodes/局部2.md'] }))
     expect(normal).toContain('本次通过会删除')
     expect(normal).not.toContain('已过时')
+  })
+
+  it('删除提示跟随 en-US / zh-CN 本地化，普通与 stale 都不漏中文、冒号为 ASCII', async () => {
+    await initI18n('en-US')
+    try {
+      const normalOne = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'] }))
+      const normalTwo = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md', 'nodes/b.md'] }))
+      const staleOne = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'], stale: true }))
+      const staleTwo = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md', 'nodes/b.md'], stale: true }))
+      expect(normalOne).toContain('Approval will delete 1 file (tracked, outside the snapshot):')
+      expect(normalTwo).toContain('Approval will delete 2 files (tracked, outside the snapshot):')
+      expect(staleOne).toContain('This entry is stale; approval will be rejected. With --force, 1 file will be deleted (tracked, outside the snapshot):')
+      expect(staleTwo).toContain('This entry is stale; approval will be rejected. With --force, 2 files will be deleted (tracked, outside the snapshot):')
+      for (const html of [normalOne, normalTwo, staleOne, staleTwo]) {
+        expect(html).not.toContain('本次通过会删除')
+        expect(html).not.toContain('该条目已过时')
+        expect(html).not.toContain('通过会被拒绝')
+        expect(html).not.toContain('）：')
+      }
+    } finally {
+      await initI18n('zh-CN')
+    }
+
+    const zhNormal = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'] }))
+    const zhStale = renderToString(createElement(DeleteFilesNote, { files: ['nodes/a.md'], stale: true }))
+    expect(zhNormal).toContain('本次通过会删除 1 个文件（已跟踪、不在快照内）:')
+    expect(zhStale).toContain('该条目已过时，通过会被拒绝；若用 --force 强制通过，将删除 1 个文件（已跟踪、不在快照内）:')
+    expect(zhNormal).not.toContain('）：')
+    expect(zhStale).not.toContain('）：')
   })
 
   // 提示块单行摘要（弹窗高度有限，多块提示会把 diff 挤没）：折叠只看一行，展开必须能看全。

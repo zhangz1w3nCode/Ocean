@@ -186,6 +186,8 @@ function prepareProject() {
   const skill = path.join(ocean, 'skills', 'demo')
   fs.mkdirSync(path.join(skill, 'references'), { recursive: true })
   fs.mkdirSync(path.join(skill, 'assets'), { recursive: true })
+  fs.mkdirSync(path.join(ocean, 'setting'), { recursive: true })
+  fs.writeFileSync(path.join(ocean, 'setting', 'general.json'), JSON.stringify({ language: 'en-US' }, null, 2) + '\n')
   fs.mkdirSync(USER, { recursive: true })
 
   fs.writeFileSync(path.join(skill, 'SKILL.md'), [
@@ -255,11 +257,13 @@ async function main() {
   if (!await waitHttp(`${APP_URL}/`)) throw new Error('vite failed')
   await launchApp()
 
-  const appReady = await waitFor(`document.querySelector('aside') && document.body.innerText.includes('审核管理')`, 45000)
+  const appReady = await waitFor(`document.querySelector('aside') && document.documentElement.lang === 'en-US' && document.body.innerText.includes('demo')`, 45000)
   if (!appReady) {
     const text = await sess.eval('document.body.innerText.slice(0,2000)')
     throw new Error(`app/review page not ready: ${text}`)
   }
+  const appLanguage = await sess.eval('document.documentElement.lang')
+  record('审核详情以 en-US 启动', appLanguage === 'en-US', { appLanguage })
   const cardClicked = await sess.eval(`(() => {
     const title = [...document.querySelectorAll('h3')].find((node) => node.textContent.trim() === 'demo')
     const card = title && title.closest('.cursor-pointer')
@@ -444,7 +448,9 @@ async function main() {
   const deletedText = await sess.eval(`document.querySelector('[data-review-file-section="references/old-guide.md"]')?.textContent || ''`)
   record('删除文件渲染 HEAD 旧内容', deletedText.includes('这条内容只存在于 HEAD'), deletedText.slice(0, 300))
   const binaryText = await sess.eval(`document.querySelector('[data-review-file-section="assets/logo.bin"]')?.textContent || ''`)
-  record('二进制文件显示不可文本预览占位', binaryText.includes('二进制文件，无法文本预览'), binaryText.slice(0, 200))
+  record('二进制文件显示不可文本预览占位', binaryText.includes('Binary file; no text preview'), binaryText.slice(0, 200))
+  const deleteSummaryText = await sess.eval('document.body.innerText')
+  record('en-US 删除摘要使用 i18n，普通路径不漏中文', deleteSummaryText.includes('Approval will delete 1 file (tracked, outside the snapshot):') && !deleteSummaryText.includes('本次通过会删除') && !deleteSummaryText.includes('该条目已过时') && !deleteSummaryText.includes('）：'), deleteSummaryText.slice(0, 1200))
 
   await sess.eval(`document.querySelector('[data-review-directory-path="references"]').click()`)
   await sleep(250)
@@ -558,7 +564,7 @@ async function main() {
   const narrowShot = await screenshot('review-continuous-narrow-drawer.png')
   record('窄窗无分隔条，Files 抽屉沿用 260px 宽度并保留 Tree/List 与当前高亮', narrowState.cardWidth < 760 && !narrowState.sidebar && !narrowState.splitter && narrowState.split === 'false' && narrowState.splitValues.every((value) => value === 'false') && narrowState.footerVisible && Math.abs(drawerState.width - 260) < 1 && drawerState.active === 'SKILL.md' && drawerState.mode === 'tree', { narrow, narrowState, drawerState, screenshot: narrowShot })
 
-  await sess.eval(`document.querySelector('[data-review-files-drawer] button[aria-label="关闭"]')?.click()`)
+  await sess.eval(`document.querySelector('[data-review-files-drawer-sheet] button')?.click()`)
   await sleep(250)
 
   const southPoint = await sess.eval(`(() => {

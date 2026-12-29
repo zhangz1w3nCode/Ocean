@@ -36,9 +36,9 @@ import {
 } from '../../utils/reviewDiffNavigation'
 import { loadReviewDetail } from '../../utils/storage'
 import { ReviewReferenceImpact } from '../reference/ReviewReferenceImpact'
-// 与 CLI 同一份实现（review-text 是纯文本模块，无 node 依赖才能进渲染进程；
-// review-diff 要读 git 历史，只能在主进程用）
-import { deletedFilesSummary, stripReviewFields } from '../../../electron/core/review-text'
+// review-text 是纯文本模块，无 node 依赖才能进渲染进程。桌面端只复用审核字段剥离；
+// CLI 的 deletedFilesSummary 文案不再进入 UI，改由 review 命名空间本地化。
+import { stripReviewFields } from '../../../electron/core/review-text'
 
 interface ReviewDetailModalProps {
   isOpen: boolean
@@ -156,15 +156,20 @@ export const KeptFilesNote: FC<{ files: string[] }> = ({ files }) => {
  * 与通过时的 prune 同一份判定（getEntryDetail 的 deletedFiles）。
  *
  * stale（基线已落后）条目现在通过会被后端拒绝，删除只会在 --force 强过时发生：
- * 措辞必须区分（与 CLI 文本输出共用同一句常量，不搞两套口径）。
+ * 桌面端措辞必须区分，并通过 review i18n 按当前界面语言展示。
  * 色彩仍用 warning：无论能不能过，删文件都是不可逆的，不用颜色淡它的严重性，靠文字说清条件。
  */
 export const DeleteFilesNote: FC<{ files: string[]; stale?: boolean }> = ({ files, stale = false }) => {
+  const { t } = useTranslation('review')
   if (files.length === 0) return null
+  const summary = t(
+    stale ? 'detail.deleteFilesSummaryStale' : 'detail.deleteFilesSummary',
+    { count: files.length },
+  )
   return (
     <FileListNote
       tone="warning"
-      summary={`${deletedFilesSummary(files.length, stale)}：`}
+      summary={`${summary}:`}
       files={files}
     />
   )
