@@ -413,7 +413,7 @@ export function promoteCandidate(root: string, candidateId: string, opts: Promot
   }
 
   const provenance = {
-    kind: 'run' as const,
+    kind: 'trace' as const,
     // ref 同时带 candidate 与 trace，approve 的 Source trailer 因此能指回两者
     ref: `${candidate.candidate_id}@${candidate.trace_id}`,
     actor: actor.raw,

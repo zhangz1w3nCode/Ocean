@@ -46,7 +46,7 @@ export interface SaveAssetInput {
   replaceScopes?: string[]
   // CLI --reference 的 relation 覆盖（按 type/name）；不传时 reference 生成行为完全不变。
   relationOverrides?: ReferenceRelationOverrides
-  // 变更来源（run|instance|manual，可带 candidate/run/anchor 扩展）；仅托管入队时落进
+  // 变更来源（trace|instance|manual，可带 candidate/trace/anchor 扩展）；仅托管入队时落进
   // 队列快照的 .review.json provenance，供 approve 写 Source trailer。
   provenance?: ReviewSource
 }

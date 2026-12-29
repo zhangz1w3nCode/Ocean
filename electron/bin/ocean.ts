@@ -896,7 +896,7 @@ flag:
 
 审批溯源：
   --by 必填（human[:name] 或 agent:<id>，缺失/格式非法 exit 2）；提交追加 trailer「Reviewed-by: <by>」，
-  资产主 Markdown frontmatter 追加「approver」。快照 metadata 带 provenance（run|instance|manual）时写
+  资产主 Markdown frontmatter 追加「approver」。快照 metadata 带 provenance（trace|instance|manual）时写
   「Source: <kind>:<ref> (actor: <actor>)」；没有来源的历史快照视为 legacy，允许通过但告警并写「Source: legacy:unknown」
   （不要求所有历史快照补 source，避免卡死现有队列）。来源 actor 与 --by 相同视为自批：默认拒绝（exit 1），
   加 --allow-self-approve 才放行，并写「Self-approved: true」并在输出告警。

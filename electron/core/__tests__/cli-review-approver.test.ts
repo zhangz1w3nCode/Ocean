@@ -67,12 +67,12 @@ describe.skipIf(!CLI_EXISTS)('CLI review approve 审批人 / 来源契约', () =
   it('正常带 source：提交信息含 Reviewed-by 与 Source（actor 同行）', () => {
     expect(run(proj, ['node', 'create', 'n1', '--content', '正文']).code).toBe(0)
     const ts = tsOf(proj, 'n1')
-    setProvenance(proj, 'nodes', 'n1', ts, { kind: 'run', ref: 'run-9', actor: 'agent:codex' })
+    setProvenance(proj, 'nodes', 'n1', ts, { kind: 'trace', ref: 'trace-9', actor: 'agent:codex' })
     const r = run(proj, ['review', 'approve', 'nodes', 'n1', ts, '--by', 'human:alice'])
     expect(r.code, r.stderr).toBe(0)
     const body = commitBody(proj)
     expect(body).toContain('Reviewed-by: human:alice')
-    expect(body).toContain('Source: run:run-9 (actor: agent:codex)')
+    expect(body).toContain('Source: trace:trace-9 (actor: agent:codex)')
   })
 
   it('legacy（无 source）：允许 + warning + Source: legacy:unknown', () => {
@@ -87,7 +87,7 @@ describe.skipIf(!CLI_EXISTS)('CLI review approve 审批人 / 来源契约', () =
   it('自批：默认 exit 1；--allow-self-approve 才通过且提交含 Self-approved: true', () => {
     expect(run(proj, ['node', 'create', 'n1', '--content', '正文']).code).toBe(0)
     const ts = tsOf(proj, 'n1')
-    setProvenance(proj, 'nodes', 'n1', ts, { kind: 'run', ref: 'run-10', actor: 'agent:codex' })
+    setProvenance(proj, 'nodes', 'n1', ts, { kind: 'trace', ref: 'trace-10', actor: 'agent:codex' })
 
     const blocked = run(proj, ['review', 'approve', 'nodes', 'n1', ts, '--by', 'agent:codex'])
     expect(blocked.code).toBe(1)
@@ -100,6 +100,6 @@ describe.skipIf(!CLI_EXISTS)('CLI review approve 审批人 / 来源契约', () =
     expect(`${allowed.stdout}${allowed.stderr}`).toContain('自批')
     const body = commitBody(proj)
     expect(body).toContain('Self-approved: true')
-    expect(body).toContain('Source: run:run-10 (actor: agent:codex)')
+    expect(body).toContain('Source: trace:trace-10 (actor: agent:codex)')
   })
 })

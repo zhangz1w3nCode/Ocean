@@ -23,9 +23,9 @@ describe('review-approver: 审批人身份解析', () => {
 })
 
 describe('review-approver: 来源归一化', () => {
-  it('接受 run/instance/manual，ref 与 actor 必须非空', () => {
-    expect(normalizeReviewSource({ kind: 'run', ref: 'r1', actor: 'agent:codex' })).toEqual({
-      kind: 'run', ref: 'r1', actor: 'agent:codex',
+  it('接受 trace/instance/manual，ref 与 actor 必须非空', () => {
+    expect(normalizeReviewSource({ kind: 'trace', ref: 'r1', actor: 'agent:codex' })).toEqual({
+      kind: 'trace', ref: 'r1', actor: 'agent:codex',
     })
     expect(normalizeReviewSource({ kind: 'instance', ref: 'inst-1', actor: 'human:alice' })).not.toBeNull()
     expect(normalizeReviewSource({ kind: 'manual', ref: 'm1', actor: 'human' })).not.toBeNull()
@@ -33,14 +33,18 @@ describe('review-approver: 来源归一化', () => {
 
   it('缺 ref / actor、未知 kind、非对象都视为 legacy（null）', () => {
     expect(normalizeReviewSource(null)).toBeNull()
-    expect(normalizeReviewSource('run')).toBeNull()
-    expect(normalizeReviewSource({ kind: 'run', ref: '', actor: 'a' })).toBeNull()
-    expect(normalizeReviewSource({ kind: 'run', ref: 'r1', actor: '' })).toBeNull()
+    expect(normalizeReviewSource('trace')).toBeNull()
+    expect(normalizeReviewSource({ kind: 'trace', ref: '', actor: 'a' })).toBeNull()
+    expect(normalizeReviewSource({ kind: 'trace', ref: 'r1', actor: '' })).toBeNull()
     expect(normalizeReviewSource({ kind: 'other', ref: 'r1', actor: 'a' })).toBeNull()
   })
 
+  it('不做向后兼容：旧的 kind=run 一律视为 legacy（null）', () => {
+    expect(normalizeReviewSource({ kind: 'run', ref: 'r1', actor: 'agent:codex' })).toBeNull()
+  })
+
   it('describeReviewSource 展示 kind:ref + actor', () => {
-    expect(describeReviewSource({ kind: 'run', ref: 'r1', actor: 'agent:codex' })).toBe('run:r1 (actor: agent:codex)')
+    expect(describeReviewSource({ kind: 'trace', ref: 'r1', actor: 'agent:codex' })).toBe('trace:r1 (actor: agent:codex)')
     expect(describeReviewSource(null)).toBeNull()
   })
 })
@@ -49,10 +53,10 @@ describe('review-approver: 提交信息 trailer', () => {
   it('有来源：Reviewed-by + Source(kind:ref + actor) 同行', () => {
     const msg = approvalCommitMessage('chore(nodes): n 1', {
       by: 'human:alice',
-      source: { kind: 'run', ref: 'r1', actor: 'agent:codex' },
+      source: { kind: 'trace', ref: 'r1', actor: 'agent:codex' },
       selfApproved: false,
     })
-    expect(msg).toBe('chore(nodes): n 1\n\nReviewed-by: human:alice\nSource: run:r1 (actor: agent:codex)')
+    expect(msg).toBe('chore(nodes): n 1\n\nReviewed-by: human:alice\nSource: trace:r1 (actor: agent:codex)')
   })
 
   it('无来源：写 Source: legacy:unknown', () => {
@@ -64,13 +68,13 @@ describe('review-approver: 提交信息 trailer', () => {
   it('自批逃生口：追加 Self-approved: true（顺序在最后）', () => {
     const msg = approvalCommitMessage('chore(nodes): n 1', {
       by: 'agent:codex',
-      source: { kind: 'run', ref: 'r1', actor: 'agent:codex' },
+      source: { kind: 'trace', ref: 'r1', actor: 'agent:codex' },
       selfApproved: true,
     })
     const lines = msg.split('\n')
     expect(lines[lines.length - 1]).toBe('Self-approved: true')
     expect(msg).toContain('Reviewed-by: agent:codex')
-    expect(msg).toContain('Source: run:r1 (actor: agent:codex)')
+    expect(msg).toContain('Source: trace:r1 (actor: agent:codex)')
   })
 
   it('GUI 旧路径无审批人：不写 Reviewed-by，但仍写 legacy 来源', () => {

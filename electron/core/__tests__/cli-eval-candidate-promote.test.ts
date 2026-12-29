@@ -95,7 +95,7 @@ describe.skipIf(!CLI_EXISTS)('CLI eval candidate promote 契约', () => {
     expect(approve.code, approve.stderr).toBe(0)
     const body = commitBody(proj)
     expect(body).toContain('Reviewed-by: human:e2e')
-    expect(body).toContain(`Source: run:${CANDIDATE_ID}@${TRACE_ID} (actor: agent:e2e)`)
+    expect(body).toContain(`Source: trace:${CANDIDATE_ID}@${TRACE_ID} (actor: agent:e2e)`)
   })
 
   it('rule → exit 1 / reason=no_matching_asset_type', () => {

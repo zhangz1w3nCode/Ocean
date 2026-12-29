@@ -127,7 +127,7 @@ describe('eval candidate promote：类型映射与物化', () => {
 
       const meta = JSON.parse(fs.readFileSync(path.join(queueDir, '.review.json'), 'utf-8'))
       expect(meta.provenance).toMatchObject({
-        kind: 'run',
+        kind: 'trace',
         actor: 'agent:codex',
         candidate_id: candidate.candidate_id,
         trace_id: TRACE_ID,
