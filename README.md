@@ -205,6 +205,7 @@ The unified entry for agents, operating on the same assets as the GUI:
 | `task` | Task CRUD, context, trace, search |
 | `node` / `resource` / `agent` / `skill` | CRUD for each |
 | `reference` | Reference graph queries (`in` / `out` / `impact` / `graph`) and `doctor` self-check |
+| `run` | Session run record collection and normalization (`ingest` / `scan` / `list` / `show`) |
 | `config` | Asset source configuration |
 
 Every command supports `--json` (machine-readable) and `--help`; table and box output is rendered by an internal width-aware renderer (`electron/source/cli/ui.ts`), which adapts to the terminal width and falls back to `OCEAN_WIDTH` / `COLUMNS` when running under a pipe.
@@ -236,6 +237,24 @@ ocean reference init --json                  # backfill reference for existing a
 `create` / `update` for the five single-asset namespaces and `workflow save` accept a repeatable `--reference <kind>:<name>[:<label>]`. It is a validation flag: the `kind` + `name` set must exactly match the references parsed from the body `[[...]]` links. A body link missing from `--reference`, a target supplied by `--reference` that the body does not contain, or `--reference` on a body with no links is a usage error (exit 2) and writes nothing. `label` is excluded from set comparison and, when present, overrides the persisted `relation` for that target (body `|old` becomes `relation: new`; a body link without a label gets the CLI label). The CLI does not rewrite the body. `doctor` exits 1 for error-level findings, including dangling targets (a reference to a missing asset); ambiguous bare names, malformed `[[`, legacy prefixes and ignored links are warnings.
 
 `ocean reference init [--json]` backfills references for existing assets. Assets are enumerated from **the review branch HEAD plus brand-new assets that exist only on disk**, so a tracked asset whose primary file was deleted from a dirty worktree is still processed from HEAD instead of silently disappearing. For assets already tracked on the review branch HEAD it builds the snapshot from the **branch HEAD content** (the working copy is only used for brand-new assets that HEAD does not yet contain), recomputes each asset's `reference` from its body with the same rules as a normal save, and then compares the **rewritten main Markdown** (review-only fields such as `reviewStatus` stripped) against live. Bare-name resolution (`[[same]]`) uses the same HEAD-plus-new-disk name index, so deleting one of two same-named HEAD assets in a dirty worktree cannot turn an ambiguity into a bogus reference. Assets whose rewritten main Markdown already matches live are skipped; anything that differs is enqueued as a pending snapshot — including a `relation`/format drift where the `type`+`name` set is unchanged (this is what a normal save would enqueue for the reference change; `source` is `update` for tracked assets and `create` for new ones). Assets that already have a pending entry are skipped without being overwritten, but if their current body has a parse problem the diagnostic is surfaced as a `warning`. A malformed body, an invalid/duplicate `reference` field, an ambiguous or unknown bare name, an invalid link path, a name with leading/trailing whitespace, or a non-text/symlink primary file is reported per-asset as `failed` without blocking the others (non-text/symlink primaries still count toward `total`). When two files normalize to the same asset name (for example `nodes/a.md` with `nodes/a .md`, or `skills/s/` with `skills/s /`), every conflicting file is reported as `failed` with all paths listed, and `total` always equals processed plus failed. The command only works on managed projects (`.ocean/.git`); otherwise it exits 2 and asks you to run `ocean review init` first. With `--json` the same object shape (`schemaVersion`, `success`, `total`, `results`, `counts`, plus `error` for entry-level failures) is printed to stdout for both success and failure; exit codes stay 2 for unmanaged projects and 1 for a broken repository. It is idempotent: a second run adds no new queue entries.
+
+### Run records (`ocean run`)
+
+`ocean run` collects local Codex / Pi session JSONL into `.ocean/runs/<run_id>/` — `meta.json` plus `events.jsonl`, with one normalized event schema (`message`, `tool_call`, `tool_result`, `error`; `user_correction` / `test_result` are reserved for later stages). It is collection only: no extraction, review, database writes, or changes to other `.ocean` assets.
+
+```bash
+ocean run ingest path/to/session.jsonl                 # auto: first line session_meta → codex, session → pi
+ocean run ingest path/to/session.jsonl --harness pi --json
+ocean run scan --dir ~/.codex/sessions --since 2026-12-01 --json
+ocean run list --json                                  # a JSON array
+ocean run show <run_id> --limit 20 --json
+```
+
+- `ingest` accepts a file or `-` (stdin); `--harness` defaults to `auto`.
+- `scan` recursively picks only `.jsonl`, does not follow symlinks, and filters by file mtime for `--since YYYY-MM-DD`.
+- Writes are idempotent on `run_id + seq`: re-ingesting the same session adds no event rows. Files are replaced atomically (tmp + rename), and concurrent ingests of the same run are serialized within the process.
+- Damaged JSONL lines are skipped, counted as `damaged`, and never abort the run.
+- `sk-...`, `ghp_` / `gho_` / `ghs_`, `Bearer` tokens, and `api_key=` values are stored as `[REDACTED]`.
 
 ## Web Mode (Personal, Local)
 
