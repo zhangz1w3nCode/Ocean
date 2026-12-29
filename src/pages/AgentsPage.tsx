@@ -5,12 +5,14 @@ import { Button } from '../components/ui/Button'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { AgentCard } from '../components/agent/AgentCard'
 import { useAgentStore } from '../stores/agentStore'
-import { lazy, Suspense, useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef } from 'react'
 import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 import { useAssetSearch } from '../hooks/useAssetSearch'
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
+import { AssetListFooter } from '../components/asset/AssetListFooter'
 
 // 弹窗（含 MarkdownRenderer / 编辑器 / 历史 diff）只在真正打开时加载：
 // 它们不属于首屏卡片内容，留在页面 chunk 里会把默认页内容渲染推迟 200 ms 以上。
@@ -20,12 +22,16 @@ const AssetHistoryModal = lazy(() => import('../components/review/AssetHistoryMo
 
 export const AgentsPage: FC = () => {
   const { t } = useTranslation('agents')
-  const { agentFiles, isLoaded, dataSource, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
-    useAgentStore()
+  const {
+    agentFiles, isLoaded, dataSource, total: listTotal, nextCursor, isLoadingMore,
+    addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles, loadMore: loadListMore,
+  } = useAgentStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
 
   // 详情弹窗状态
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -58,7 +64,7 @@ export const AgentsPage: FC = () => {
     setIsDetailOpen(true)
   }
 
-  useRequestedAssetDetail('agents', isLoaded, agentFiles, handleCardClick)
+  useRequestedAssetDetail('agents', isLoaded, agentFiles, handleCardClick, undefined, { hasMore: nextCursor !== null, loadMore: loadListMore })
 
   // 关闭详情弹窗
   const handleDetailClose = () => {
@@ -144,16 +150,26 @@ export const AgentsPage: FC = () => {
     setDeletingAgentId(null)
   }
 
-  // 过滤智能体文件：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
-  const { results: filteredAgents } = useAssetSearch<AgentFile>({
+  // 过滤智能体文件：索引开 → IPC 分页（防抖 80ms）；索引关 → 原同步 filter
+  const {
+    results: filteredAgents, paged, searching, total, hasMore, loadingMore, loadMore: loadMoreResults,
+  } = useAssetSearch<AgentFile>({
     kind: 'agents',
     items: agentFiles,
     query: searchQuery,
     dataSource,
+    listPaging: { total: listTotal, hasMore: nextCursor !== null, loadMore: loadListMore, loadingMore: isLoadingMore },
     localFilter: (agent) =>
       agent.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       agent.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       agent.content?.toLowerCase().includes(searchQuery.toLowerCase()),
+  })
+
+  useInfiniteScroll({
+    rootRef: scrollRef,
+    sentinelRef: footerRef,
+    enabled: paged && hasMore && !loadingMore,
+    onLoadMore: loadMoreResults,
   })
 
   return (
@@ -197,7 +213,7 @@ export const AgentsPage: FC = () => {
         </div>
 
         {/* 页面内容 */}
-        <div className="flex-1 p-6 overflow-y-auto">
+        <div ref={scrollRef} data-testid="asset-scroll" data-asset-page="agents" className="flex-1 p-6 overflow-y-auto">
           {filteredAgents.length > 0 ? (
             <div className="max-w-6xl mx-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="agents">
@@ -212,6 +228,15 @@ export const AgentsPage: FC = () => {
                   />
                 ))}
               </div>
+              {paged ? (
+                <AssetListFooter
+                  kind="agents"
+                  loaded={filteredAgents.length}
+                  total={total}
+                  loading={loadingMore || searching}
+                  sentinelRef={footerRef}
+                />
+              ) : null}
             </div>
           ) : (
             /* 空状态 */

@@ -4,7 +4,7 @@ import { Plus, Search, Wand2 } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { SkillCard, SkillModal, SkillDetailModal } from '../components/skill'
 import { useSkillStore } from '../stores/skillStore'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { SkillFile } from '../types'
 import type { SkillDraftInput } from '../utils/skillDraft'
 import { useToastStore } from '../stores/toastStore'
@@ -12,14 +12,21 @@ import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 import { useAssetSearch } from '../hooks/useAssetSearch'
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
+import { AssetListFooter } from '../components/asset/AssetListFooter'
 
 export const SkillsPage: FC = () => {
   const { t } = useTranslation('skills')
-  const { skillFiles, isLoaded, dataSource, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
+  const {
+    skillFiles, isLoaded, dataSource, total: listTotal, nextCursor, isLoadingMore,
+    saveSkillDraft, deleteSkillFile, loadSkillFiles, loadMore: loadListMore,
+  } = useSkillStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
 
   // 详情弹窗状态
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -52,7 +59,7 @@ export const SkillsPage: FC = () => {
     setIsDetailOpen(true)
   }
 
-  useRequestedAssetDetail('skills', isLoaded, skillFiles, handleCardClick)
+  useRequestedAssetDetail('skills', isLoaded, skillFiles, handleCardClick, undefined, { hasMore: nextCursor !== null, loadMore: loadListMore })
 
   // 关闭详情弹窗
   const handleDetailClose = () => {
@@ -122,16 +129,26 @@ export const SkillsPage: FC = () => {
     setDeletingSkillId(null)
   }
 
-  // 过滤技能文件：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
-  const { results: filteredSkills } = useAssetSearch<SkillFile>({
+  // 过滤技能文件：索引开 → IPC 分页（防抖 80ms）；索引关 → 原同步 filter
+  const {
+    results: filteredSkills, paged, searching, total, hasMore, loadingMore, loadMore: loadMoreResults,
+  } = useAssetSearch<SkillFile>({
     kind: 'skills',
     items: skillFiles,
     query: searchQuery,
     dataSource,
+    listPaging: { total: listTotal, hasMore: nextCursor !== null, loadMore: loadListMore, loadingMore: isLoadingMore },
     localFilter: (skill) =>
       skill.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       skill.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       skill.content?.toLowerCase().includes(searchQuery.toLowerCase()),
+  })
+
+  useInfiniteScroll({
+    rootRef: scrollRef,
+    sentinelRef: footerRef,
+    enabled: paged && hasMore && !loadingMore,
+    onLoadMore: loadMoreResults,
   })
 
   return (
@@ -175,7 +192,7 @@ export const SkillsPage: FC = () => {
         </div>
 
         {/* 页面内容 */}
-        <div className="flex-1 p-6 overflow-y-auto">
+        <div ref={scrollRef} data-testid="asset-scroll" data-asset-page="skills" className="flex-1 p-6 overflow-y-auto">
           {filteredSkills.length > 0 ? (
             <div className="max-w-6xl mx-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="skills">
@@ -190,6 +207,15 @@ export const SkillsPage: FC = () => {
                   />
                 ))}
               </div>
+              {paged ? (
+                <AssetListFooter
+                  kind="skills"
+                  loaded={filteredSkills.length}
+                  total={total}
+                  loading={loadingMore || searching}
+                  sentinelRef={footerRef}
+                />
+              ) : null}
             </div>
           ) : (
             /* 空状态 */

@@ -188,8 +188,8 @@ const electronAPI = {
   indexSetEnabled: (enabled) => ipcRenderer.invoke('index-set-enabled', enabled),
   indexRebuild: () => ipcRenderer.invoke('index-rebuild'),
   // 六类列表/搜索的索引取数；source='unavailable' 时渲染层回落旧 loader
-  assetsListByKind: (kind) => ipcRenderer.invoke('assets-list-by-kind', kind),
-  assetsSearch: (kind, query) => ipcRenderer.invoke('assets-search', kind, query),
+  assetsListByKind: (kind, options) => ipcRenderer.invoke('assets-list-by-kind', kind, options),
+  assetsSearch: (kind, query, options) => ipcRenderer.invoke('assets-search', kind, query, options),
 
 }
 

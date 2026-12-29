@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
-import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
+import { appendUniqueAssets, loadAssetsPageWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -17,11 +17,18 @@ interface KnowledgeState {
   loadedAt: number
   /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
   dataSource: AssetDataSource
+  /** 整类总数（索引 COUNT(*)）；loader 模式等于已加载条数 */
+  total: number
+  /** 下一页 keyset cursor；null 表示没有更多 */
+  nextCursor: string | null
+  /** 是否正在追加下一页 */
+  isLoadingMore: boolean
   setKnowledgeFiles: (knowledges: KnowledgeFile[]) => void
   addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<AssetSaveOutcome>
   updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<AssetSaveOutcome>
   deleteKnowledgeFile: (id: string) => Promise<boolean>
   loadKnowledgeFiles: (options?: LoadOptions) => Promise<void>
+  loadMore: () => Promise<void>
   /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
   invalidate: () => void
 }
@@ -33,9 +40,12 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   isLoaded: false,
   loadedAt: 0,
   dataSource: 'loader',
+  total: 0,
+  nextCursor: null,
+  isLoadingMore: false,
 
   setKnowledgeFiles: (knowledgeFiles) => {
-    set({ knowledgeFiles })
+    set({ knowledgeFiles, total: knowledgeFiles.length, nextCursor: null })
     // 自动保存到本地
     saveKnowledgeFilesToLocal(knowledgeFiles)
   },
@@ -97,13 +107,41 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
 
   loadKnowledgeFiles: (options) => loadKnowledgeFilesSingleFlight(async ({ isCurrent }) => {
     // 开关开且索引可用时走索引；否则回落既有逐文件 loader
-    const loaded = await loadAssetsWithIndex<KnowledgeFile>('knowledges', loadKnowledgeFilesFromLocal)
+    const loaded = await loadAssetsPageWithIndex<KnowledgeFile>('knowledges', loadKnowledgeFilesFromLocal)
     if (!isCurrent()) return
-    set({ knowledgeFiles: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
+    set({
+      knowledgeFiles: loaded.items,
+      dataSource: loaded.source,
+      total: loaded.source === 'index' ? loaded.total : loaded.items.length,
+      nextCursor: loaded.nextCursor,
+      isLoaded: true,
+      loadedAt: Date.now(),
+    })
   }, options),
+
+  loadMore: async () => {
+    const { dataSource, nextCursor, isLoadingMore } = get()
+    if (dataSource !== 'index' || !nextCursor || isLoadingMore) return
+    set({ isLoadingMore: true })
+    try {
+      const page = await loadAssetsPageWithIndex<KnowledgeFile>('knowledges', loadKnowledgeFilesFromLocal, { cursor: nextCursor })
+      if (get().nextCursor !== nextCursor) return
+      if (page.source !== 'index') {
+        set({ nextCursor: null })
+        return
+      }
+      set((state) => ({
+        knowledgeFiles: appendUniqueAssets(state.knowledgeFiles, page.items),
+        nextCursor: page.nextCursor,
+        total: page.total >= 0 ? page.total : state.total,
+      }))
+    } finally {
+      set({ isLoadingMore: false })
+    }
+  },
 
   invalidate: () => {
     loadKnowledgeFilesSingleFlight.invalidate()
-    set({ knowledgeFiles: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
+    set({ knowledgeFiles: [], isLoaded: false, loadedAt: 0, dataSource: 'loader', total: 0, nextCursor: null, isLoadingMore: false })
   },
 }))

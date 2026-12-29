@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
-import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
+import { appendUniqueAssets, loadAssetsPageWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { AssetSaveOutcome, NodeDefinition } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -18,11 +18,18 @@ interface NodeState {
   loadedAt: number
   /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
   dataSource: AssetDataSource
+  /** 整类总数（索引 COUNT(*)）；loader 模式等于已加载条数 */
+  total: number
+  /** 下一页 keyset cursor；null 表示没有更多 */
+  nextCursor: string | null
+  /** 是否正在追加下一页 */
+  isLoadingMore: boolean
   setNodeDefinitions: (nodes: NodeDefinition[]) => void
   addNodeDefinition: (node: NodeDefinition) => Promise<AssetSaveOutcome>
   updateNodeDefinition: (id: string, updates: Partial<NodeDefinition>) => Promise<AssetSaveOutcome>
   deleteNodeDefinition: (id: string) => Promise<boolean>
   loadNodeDefinitions: (options?: LoadOptions) => Promise<void>
+  loadMore: () => Promise<void>
   /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
   invalidate: () => void
 }
@@ -34,9 +41,12 @@ export const useNodeStore = create<NodeState>((set, get) => ({
   isLoaded: false,
   loadedAt: 0,
   dataSource: 'loader',
+  total: 0,
+  nextCursor: null,
+  isLoadingMore: false,
 
   setNodeDefinitions: (nodeDefinitions) => {
-    set({ nodeDefinitions })
+    set({ nodeDefinitions, total: nodeDefinitions.length, nextCursor: null })
     // 自动保存到本地（Markdown 格式）
     saveNodeFilesToLocal(nodeDefinitions)
   },
@@ -100,13 +110,41 @@ export const useNodeStore = create<NodeState>((set, get) => ({
 
   loadNodeDefinitions: (options) => loadNodeDefinitionsSingleFlight(async ({ isCurrent }) => {
     // 开关开且索引可用时走索引；否则回落既有逐文件 loader
-    const loaded = await loadAssetsWithIndex<NodeDefinition>('nodes', loadNodeFilesFromLocal)
+    const loaded = await loadAssetsPageWithIndex<NodeDefinition>('nodes', loadNodeFilesFromLocal)
     if (!isCurrent()) return
-    set({ nodeDefinitions: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
+    set({
+      nodeDefinitions: loaded.items,
+      dataSource: loaded.source,
+      total: loaded.source === 'index' ? loaded.total : loaded.items.length,
+      nextCursor: loaded.nextCursor,
+      isLoaded: true,
+      loadedAt: Date.now(),
+    })
   }, options),
+
+  loadMore: async () => {
+    const { dataSource, nextCursor, isLoadingMore } = get()
+    if (dataSource !== 'index' || !nextCursor || isLoadingMore) return
+    set({ isLoadingMore: true })
+    try {
+      const page = await loadAssetsPageWithIndex<NodeDefinition>('nodes', loadNodeFilesFromLocal, { cursor: nextCursor })
+      if (get().nextCursor !== nextCursor) return
+      if (page.source !== 'index') {
+        set({ nextCursor: null })
+        return
+      }
+      set((state) => ({
+        nodeDefinitions: appendUniqueAssets(state.nodeDefinitions, page.items),
+        nextCursor: page.nextCursor,
+        total: page.total >= 0 ? page.total : state.total,
+      }))
+    } finally {
+      set({ isLoadingMore: false })
+    }
+  },
 
   invalidate: () => {
     loadNodeDefinitionsSingleFlight.invalidate()
-    set({ nodeDefinitions: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
+    set({ nodeDefinitions: [], isLoaded: false, loadedAt: 0, dataSource: 'loader', total: 0, nextCursor: null, isLoadingMore: false })
   },
 }))

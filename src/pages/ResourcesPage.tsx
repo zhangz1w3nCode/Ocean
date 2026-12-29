@@ -4,22 +4,28 @@ import { Plus, Search, FileText } from 'lucide-react'
 import { Button, ConfirmModal } from '../components/ui'
 import { ResourceCard, ResourceModal, ResourceDetailModal } from '../components/resource'
 import { useResourceStore } from '../stores/resourceStore'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { ResourceFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
 import { useAssetSearch } from '../hooks/useAssetSearch'
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
+import { AssetListFooter } from '../components/asset/AssetListFooter'
 
 export const ResourcesPage: FC = () => {
   const { t } = useTranslation('resources')
-  const { resourceFiles, isLoaded, dataSource, addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles } =
-    useResourceStore()
+  const {
+    resourceFiles, isLoaded, dataSource, total: listTotal, nextCursor, isLoadingMore,
+    addResourceFile, updateResourceFile, deleteResourceFile, loadResourceFiles, loadMore: loadListMore,
+  } = useResourceStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
 
   // 详情弹窗状态
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -52,7 +58,7 @@ export const ResourcesPage: FC = () => {
     setIsDetailOpen(true)
   }
 
-  useRequestedAssetDetail('resources', isLoaded, resourceFiles, handleCardClick)
+  useRequestedAssetDetail('resources', isLoaded, resourceFiles, handleCardClick, undefined, { hasMore: nextCursor !== null, loadMore: loadListMore })
 
   // 关闭详情弹窗
   const handleDetailClose = () => {
@@ -137,16 +143,26 @@ export const ResourcesPage: FC = () => {
     setDeletingResourceId(null)
   }
 
-  // 过滤资源文件：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
-  const { results: filteredResources } = useAssetSearch<ResourceFile>({
+  // 过滤资源文件：索引开 → IPC 分页（防抖 80ms）；索引关 → 原同步 filter
+  const {
+    results: filteredResources, paged, searching, total, hasMore, loadingMore, loadMore: loadMoreResults,
+  } = useAssetSearch<ResourceFile>({
     kind: 'resources',
     items: resourceFiles,
     query: searchQuery,
     dataSource,
+    listPaging: { total: listTotal, hasMore: nextCursor !== null, loadMore: loadListMore, loadingMore: isLoadingMore },
     localFilter: (resource) =>
       resource.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       !!resource.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       !!resource.content?.toLowerCase().includes(searchQuery.toLowerCase()),
+  })
+
+  useInfiniteScroll({
+    rootRef: scrollRef,
+    sentinelRef: footerRef,
+    enabled: paged && hasMore && !loadingMore,
+    onLoadMore: loadMoreResults,
   })
 
   return (
@@ -190,7 +206,7 @@ export const ResourcesPage: FC = () => {
         </div>
 
         {/* 页面内容 */}
-        <div className="flex-1 p-6 overflow-y-auto">
+        <div ref={scrollRef} data-testid="asset-scroll" data-asset-page="resources" className="flex-1 p-6 overflow-y-auto">
           {filteredResources.length > 0 ? (
             <div className="max-w-6xl mx-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="resources">
@@ -205,6 +221,15 @@ export const ResourcesPage: FC = () => {
                   />
                 ))}
               </div>
+              {paged ? (
+                <AssetListFooter
+                  kind="resources"
+                  loaded={filteredResources.length}
+                  total={total}
+                  loading={loadingMore || searching}
+                  sentinelRef={footerRef}
+                />
+              ) : null}
             </div>
           ) : (
             /* 空状态 */

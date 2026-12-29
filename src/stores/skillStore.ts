@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
-import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
+import { appendUniqueAssets, loadAssetsPageWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { SkillFile, CreateSkillInput, AssetSaveOutcome } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import type { SkillDraftInput } from '../utils/skillDraft'
@@ -18,9 +18,16 @@ interface SkillState {
   loadedAt: number
   /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
   dataSource: AssetDataSource
+  /** 整类总数（索引 COUNT(*)）；loader 模式等于已加载条数 */
+  total: number
+  /** 下一页 keyset cursor；null 表示没有更多 */
+  nextCursor: string | null
+  /** 是否正在追加下一页 */
+  isLoadingMore: boolean
   setSkillFiles: (skills: SkillFile[]) => void
   deleteSkillFile: (id: string) => Promise<boolean>
   loadSkillFiles: (options?: LoadOptions) => Promise<void>
+  loadMore: () => Promise<void>
   /** 项目/资产来源切换：作废进行中的加载，旧结果不写回 */
   invalidate: () => void
   createSkill: (input: CreateSkillInput) => Promise<SkillFile | null>
@@ -35,9 +42,12 @@ export const useSkillStore = create<SkillState>((set, get) => ({
   isLoaded: false,
   loadedAt: 0,
   dataSource: 'loader',
+  total: 0,
+  nextCursor: null,
+  isLoadingMore: false,
 
   setSkillFiles: (skillFiles) => {
-    set({ skillFiles })
+    set({ skillFiles, total: skillFiles.length, nextCursor: null })
   },
 
   deleteSkillFile: async (id) => {
@@ -52,14 +62,42 @@ export const useSkillStore = create<SkillState>((set, get) => ({
 
   loadSkillFiles: (options) => loadSkillFilesSingleFlight(async ({ isCurrent }) => {
     // 开关开且索引可用时走索引；否则回落既有逐文件 loader
-    const loaded = await loadAssetsWithIndex<SkillFile>('skills', loadSkillFilesFromLocal)
+    const loaded = await loadAssetsPageWithIndex<SkillFile>('skills', loadSkillFilesFromLocal)
     if (!isCurrent()) return
-    set({ skillFiles: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
+    set({
+      skillFiles: loaded.items,
+      dataSource: loaded.source,
+      total: loaded.source === 'index' ? loaded.total : loaded.items.length,
+      nextCursor: loaded.nextCursor,
+      isLoaded: true,
+      loadedAt: Date.now(),
+    })
   }, options),
+
+  loadMore: async () => {
+    const { dataSource, nextCursor, isLoadingMore } = get()
+    if (dataSource !== 'index' || !nextCursor || isLoadingMore) return
+    set({ isLoadingMore: true })
+    try {
+      const page = await loadAssetsPageWithIndex<SkillFile>('skills', loadSkillFilesFromLocal, { cursor: nextCursor })
+      if (get().nextCursor !== nextCursor) return
+      if (page.source !== 'index') {
+        set({ nextCursor: null })
+        return
+      }
+      set((state) => ({
+        skillFiles: appendUniqueAssets(state.skillFiles, page.items),
+        nextCursor: page.nextCursor,
+        total: page.total >= 0 ? page.total : state.total,
+      }))
+    } finally {
+      set({ isLoadingMore: false })
+    }
+  },
 
   invalidate: () => {
     loadSkillFilesSingleFlight.invalidate()
-    set({ skillFiles: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
+    set({ skillFiles: [], isLoaded: false, loadedAt: 0, dataSource: 'loader', total: 0, nextCursor: null, isLoadingMore: false })
   },
 
   createSkill: async (input) => {

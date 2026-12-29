@@ -45,5 +45,9 @@
     "deleteTitle": "Delete",
     "delete": "Delete",
     "cancel": "Cancel"
+  },
+  "assetList": {
+    "loading": "Loading…",
+    "loaded": "Loaded {{loaded}} / {{total}}"
   }
 }

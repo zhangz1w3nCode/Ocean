@@ -12,6 +12,7 @@ export function useRequestedAssetDetail<T extends { name: string }>(
   assets: T[],
   open: (asset: T) => void,
   keyOf: (asset: T) => string = (asset) => asset.name,
+  paging?: { hasMore: boolean; loadMore: () => Promise<void> },
 ): void {
   const request = useAppStore((state) => state.assetDetailRequest)
   const consume = useAppStore((state) => state.consumeAssetDetailRequest)
@@ -19,7 +20,17 @@ export function useRequestedAssetDetail<T extends { name: string }>(
   useEffect(() => {
     if (!isLoaded || !request || request.kind !== kind) return
     const asset = assets.find((item) => keyOf(item) === request.name)
-    if (asset) open(asset)
+    if (asset) {
+      open(asset)
+      consume(request.id)
+      return
+    }
+    // 索引分页模式：目标不在已加载页内时继续追加，直到找到或没有下一页。
+    // loader 模式（paging 缺省）保持原行为：找不到立即消费请求。
+    if (paging?.hasMore) {
+      void paging.loadMore()
+      return
+    }
     consume(request.id)
-  }, [assets, consume, isLoaded, keyOf, kind, open, request])
+  }, [assets, consume, isLoaded, keyOf, kind, open, paging?.hasMore, paging?.loadMore, request])
 }
