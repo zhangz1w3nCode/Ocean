@@ -3223,19 +3223,31 @@ ipcMain.handle('review-sync-apply', () => {
   }
 })
 
-// ===== 资产引用图 IPC（只读，读线上 .ocean，不缓存）=====
+// ===== 资产引用图 IPC（引用/图谱/影响面读索引，索引不可用回落线上 .ocean）=====
+// 轻量门禁：只读 index.json + index_meta，不调用 getStatus、不跑 git；索引来自某次 commit 快照，
+// 未提交改动只有在回落 scan 时才会读到。返回值带 source: 'index' | 'scan' 供验证/埋点（UI 忽略）。
 
 const emptyReferenceData = (error) => ({ success: false, error, data: [] })
+
+const assetIndexReference = () => require('./dist/core/asset-index-reference.js')
+
+const runReferenceQuery = (index, scan) =>
+  assetIndexReference().runReferenceQuery({
+    root: getProjectRoot(),
+    userDataDir: app.getPath('userData'),
+    index,
+    scan,
+  })
 
 ipcMain.handle('reference-in', (_, kind, name) => {
   try {
     const selector = parseReferenceSelector(kind, name)
     if (selector.error) return emptyReferenceData(selector.error)
-    const graph = buildLiveReferenceGraph(getProjectRoot())
-    return {
-      success: true,
-      data: referenceCore().graph.referenceNeighbors(graph, selector.kind, selector.name, 'in'),
-    }
+    const { source, data, indexMeta } = runReferenceQuery(
+      (dbPath) => assetIndexReference().neighbors(dbPath, selector.kind, selector.name, 'in'),
+      () => referenceCore().graph.referenceNeighbors(buildLiveReferenceGraph(getProjectRoot()), selector.kind, selector.name, 'in'),
+    )
+    return { success: true, source, data, ...(indexMeta ? { indexMeta } : {}) }
   } catch (error) {
     console.error('读取入向引用失败:', error)
     return emptyReferenceData(String(error))
@@ -3246,11 +3258,11 @@ ipcMain.handle('reference-out', (_, kind, name) => {
   try {
     const selector = parseReferenceSelector(kind, name)
     if (selector.error) return emptyReferenceData(selector.error)
-    const graph = buildLiveReferenceGraph(getProjectRoot())
-    return {
-      success: true,
-      data: referenceCore().graph.referenceNeighbors(graph, selector.kind, selector.name, 'out'),
-    }
+    const { source, data, indexMeta } = runReferenceQuery(
+      (dbPath) => assetIndexReference().neighbors(dbPath, selector.kind, selector.name, 'out'),
+      () => referenceCore().graph.referenceNeighbors(buildLiveReferenceGraph(getProjectRoot()), selector.kind, selector.name, 'out'),
+    )
+    return { success: true, source, data, ...(indexMeta ? { indexMeta } : {}) }
   } catch (error) {
     console.error('读取出向引用失败:', error)
     return emptyReferenceData(String(error))
@@ -3262,29 +3274,30 @@ ipcMain.handle('reference-graph', (_, options) => {
     const root = getProjectRoot()
     const { graph: graphCore } = referenceCore()
     const request = options && typeof options === 'object' ? options : {}
-    const fullGraph = buildLiveReferenceGraph(root)
-
-    if (request.center === undefined) {
-      return { success: true, data: fullGraph }
+    let centerSelector = null
+    let depth
+    if (request.center !== undefined) {
+      const rawCenter = request.center
+      if (!rawCenter || typeof rawCenter !== 'object') {
+        return { success: false, error: i18n.tMain('prompts.centerMustBeObject', mainLanguage()) }
+      }
+      const selector = parseReferenceSelector(rawCenter.kind, rawCenter.name)
+      if (selector.error) return { success: false, error: selector.error }
+      if (request.depth !== undefined && (!Number.isInteger(request.depth) || request.depth <= 0)) {
+        return { success: false, error: i18n.tMain('prompts.depthMustBePositiveInteger', mainLanguage()) }
+      }
+      centerSelector = { kind: selector.kind, name: selector.name }
+      depth = request.depth === undefined ? graphCore.readReferenceGraphDepth(root) : request.depth
     }
-
-    const rawCenter = request.center
-    if (!rawCenter || typeof rawCenter !== 'object') {
-      return { success: false, error: i18n.tMain('prompts.centerMustBeObject', mainLanguage()) }
-    }
-    const selector = parseReferenceSelector(rawCenter.kind, rawCenter.name)
-    if (selector.error) return { success: false, error: selector.error }
-
-    if (request.depth !== undefined && (!Number.isInteger(request.depth) || request.depth <= 0)) {
-      return { success: false, error: i18n.tMain('prompts.depthMustBePositiveInteger', mainLanguage()) }
-    }
-    const depth = request.depth === undefined
-      ? graphCore.readReferenceGraphDepth(root)
-      : request.depth
-    return {
-      success: true,
-      data: graphCore.subgraphAround(fullGraph, selector.kind, selector.name, depth),
-    }
+    const { source, data, indexMeta } = runReferenceQuery(
+      (dbPath) => assetIndexReference().graph(dbPath, centerSelector ? { center: centerSelector, depth } : undefined),
+      () => {
+        const fullGraph = buildLiveReferenceGraph(root)
+        if (!centerSelector) return fullGraph
+        return graphCore.subgraphAround(fullGraph, centerSelector.kind, centerSelector.name, depth)
+      },
+    )
+    return { success: true, source, data, ...(indexMeta ? { indexMeta } : {}) }
   } catch (error) {
     console.error('读取引用图失败:', error)
     return { success: false, error: String(error), data: { nodes: [], edges: [] } }
@@ -3297,9 +3310,17 @@ ipcMain.handle('reference-impact', (_, kind, name) => {
     if (selector.error) {
       return { success: false, error: selector.error, data: { count: 0, references: [] } }
     }
-    const graph = buildLiveReferenceGraph(getProjectRoot())
-    const references = referenceCore().graph.referenceNeighbors(graph, selector.kind, selector.name, 'in')
-    return { success: true, data: { count: references.length, references } }
+    // 保留既有 desktop 影响面语义：直接入向（带 relation），与旧 referenceNeighbors 对拍一致。
+    const { source, data: references, indexMeta } = runReferenceQuery(
+      (dbPath) => assetIndexReference().neighbors(dbPath, selector.kind, selector.name, 'in'),
+      () => referenceCore().graph.referenceNeighbors(buildLiveReferenceGraph(getProjectRoot()), selector.kind, selector.name, 'in'),
+    )
+    return {
+      success: true,
+      source,
+      data: { count: references.length, references },
+      ...(indexMeta ? { indexMeta } : {}),
+    }
   } catch (error) {
     console.error('读取审核引用影响失败:', error)
     return { success: false, error: String(error), data: { count: 0, references: [] } }
@@ -3409,41 +3430,32 @@ const withIndexQuery = (kind, run) => {
   if (!ASSET_INDEX_LIST_KINDS.has(kind)) {
     return { success: false, source: 'unavailable', reason: 'invalid-kind', items: [], nextCursor: null, total: 0, error: 'invalid-kind' }
   }
-  let enabled = false
-  try {
-    // 查询热路径只读配置事实源，不触发 legacy 迁移、锁或任何 git 命令。
-    const configPath = path.join(currentProjectPath, '.ocean', 'setting', 'index.json')
-    enabled = JSON.parse(fs.readFileSync(configPath, 'utf-8')).enabled === true
-  } catch {
-    enabled = false
-  }
-  if (!enabled) {
-    return { success: true, source: 'unavailable', reason: 'disabled', items: [], nextCursor: null, total: 0 }
-  }
-  try {
-    const indexCore = require('./dist/core/asset-index.js')
-    const dbPath = indexCore.resolveAssetIndexDbPath(app.getPath('userData'), currentProjectPath)
-    const meta = indexCore.readAssetIndexQueryMeta(dbPath)
-    if (!meta) {
-      // 缺库时先让页面回落 loader，再调度后台构建；本次 IPC 不等待 worker。
-      getAssetIndexManager().startBackgroundRebuild()
-      return { success: true, source: 'unavailable', reason: 'idle', items: [], nextCursor: null, total: 0 }
+  // 查询热路径只读配置事实源 index.json + index_meta，不触发 legacy 迁移、锁、getStatus 或任何 git 命令。
+  const target = assetIndexReference().resolveIndexQueryTarget(currentProjectPath, app.getPath('userData'))
+  if (!target.available) {
+    if (target.reason === 'idle' || target.reason === 'schema-mismatch') {
+      // 缺库/schema 不符时先让页面回落 loader，再调度后台构建；本次 IPC 不等待 worker。
+      try {
+        getAssetIndexManager().startBackgroundRebuild()
+      } catch {}
     }
-    if (!Number.isFinite(meta.schemaVersion) || meta.schemaVersion !== indexCore.ASSET_INDEX_SCHEMA_VERSION) {
-      getAssetIndexManager().startBackgroundRebuild()
-      return {
-        success: true,
-        source: 'unavailable',
-        reason: 'schema-mismatch',
-        indexMeta: meta,
-        items: [],
-        nextCursor: null,
-        total: 0,
-      }
+    const failed = target.reason === 'error' || target.reason === 'no-root'
+    const out = {
+      success: !failed,
+      source: 'unavailable',
+      reason: target.reason === 'no-root' ? 'no-project' : target.reason,
+      items: [],
+      nextCursor: null,
+      total: 0,
     }
+    if (target.meta) out.indexMeta = target.meta
+    if (failed) out.error = target.reason === 'error' ? 'index-error' : 'no-project'
+    return out
+  }
+  try {
     const { listAssetsPage, searchAssetsPage } = require('./dist/core/asset-index-query.js')
-    const page = run({ listAssetsPage, searchAssetsPage, dbPath, agentSide: readAgentSide(currentProjectPath) })
-    return { success: true, source: 'index', indexMeta: meta, ...page }
+    const page = run({ listAssetsPage, searchAssetsPage, dbPath: target.dbPath, agentSide: readAgentSide(currentProjectPath) })
+    return { success: true, source: 'index', indexMeta: target.meta, ...page }
   } catch (error) {
     console.error('索引取数失败:', error)
     return { success: false, source: 'unavailable', reason: 'error', items: [], nextCursor: null, total: 0, error: String(error) }
