@@ -11,6 +11,8 @@ import type { Limits } from '../core/state'
 import * as nodeCrud from '../core/node'
 import * as knowledgeCrud from '../core/knowledge'
 import type { DomainNode } from '../core/knowledge'
+import { resolveCliUserDataDir } from '../core/asset-index-config'
+import { resolveIndexQueryTarget, domains as indexDomains } from '../core/asset-index-reference'
 import * as resourceCrud from '../core/resource'
 import * as agentCrud from '../core/agent'
 import * as skillCrud from '../core/skill'
@@ -1762,7 +1764,12 @@ function handleKnowledge(root: string, args: ReturnType<typeof parseArgs>): void
         case 'search': {
           const keyword = args.positional[1]
           if (!keyword) throw new UsageError('用法: ocean knowledge domain search <keyword>')
-          const results = knowledgeCrud.searchDomains(root, keyword)
+          // 有可用索引就从 assets(kind=knowledges) 派生 domain；否则回落目录扫描。
+          const target = resolveIndexQueryTarget(root, resolveCliUserDataDir())
+          const results = target.available && target.dbPath
+            ? indexDomains(target.dbPath, keyword)
+            : knowledgeCrud.searchDomains(root, keyword)
+          process.stderr.write(`source: ${target.available && target.dbPath ? 'index' : 'scan'}\n`)
           if (args.flags.json) printJson(results)
           else if (results.length === 0) rawOut('未找到匹配的 domain')
           else printDataTable(['domain', '知识数'], results.map(r => [r.domain, String(r.count)]))

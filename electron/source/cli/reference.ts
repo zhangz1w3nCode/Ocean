@@ -27,22 +27,28 @@ import {
 } from '../../core/reference'
 import {
   type ReferenceGraph,
+  type ReferenceGraphNeighbor,
   type ReferenceGraphNode,
-  type ReferenceGraphNodeWithDepth,
   type ReferenceSource,
   buildReferenceGraph,
   impact,
   readReferenceGraphConfig,
   readReferenceGraphDepth,
+  referenceNeighbors,
   subgraphAround,
-  whatRefs,
-  whoRefs,
 } from '../../core/reference-graph'
 import {
   ASSET_KINDS,
   type AssetKind,
   normalizeAssetNameForKind,
 } from '../../core/review-paths'
+import { resolveCliUserDataDir } from '../../core/asset-index-config'
+import {
+  hasIndexNode,
+  impact as indexImpact,
+  neighbors as indexNeighbors,
+  resolveIndexQueryTarget,
+} from '../../core/asset-index-reference'
 import {
   type CliArgs,
   printDataTable,
@@ -636,25 +642,15 @@ function requireGraphNode(graph: ReferenceGraph, kind: AssetKind, name: string):
   return node
 }
 
-function edgeRelation(graph: ReferenceGraph, from: string, to: string): string | undefined {
-  return graph.edges.find((edge) => edge.from === from && edge.to === to)?.relation
-}
-
-function printInOut(nodes: ReferenceGraphNode[], graph: ReferenceGraph, direction: 'in' | 'out', source: ReferenceGraphNode, json: boolean): void {
-  const rows = nodes.map((node) => {
-    const key = nodeId(node)
-    // in = 反向边（node -> source），out = 正向边（source -> node）。
-    const from = direction === 'in' ? key : nodeId(source)
-    const to = direction === 'in' ? nodeId(source) : key
-    const relation = edgeRelation(graph, from, to)
-    return {
-      kind: node.kind,
-      name: node.name,
-      path: node.path,
-      ...(node.missing ? { missing: true as const } : {}),
-      ...(relation ? { relation } : {}),
-    }
-  })
+// 索引/scan 两个来源都产出带 relation 的直接邻居，stdout 形状与旧 printInOut 完全一致。
+function printNeighbors(nodes: ReferenceGraphNeighbor[], direction: 'in' | 'out', json: boolean): void {
+  const rows = nodes.map((node) => ({
+    kind: node.kind,
+    name: node.name,
+    path: node.path,
+    ...(node.missing ? { missing: true as const } : {}),
+    ...(node.relation ? { relation: node.relation } : {}),
+  }))
   if (json) {
     printJson(rows)
     return
@@ -664,6 +660,11 @@ function printInOut(nodes: ReferenceGraphNode[], graph: ReferenceGraph, directio
     ['类型', '名称', '路径', '关系'],
     rows.map((row) => [row.kind, row.name, row.path, row.relation ?? '']),
   )
+}
+
+// 返回体/埋点：CLI stdout 保持既有裸数组契约，来源写到 stderr 便于验证断言。
+function reportReferenceSource(source: 'index' | 'scan'): void {
+  process.stderr.write(`source: ${source}\n`)
 }
 
 export function handleReference(root: string, args: CliArgs): void {
@@ -701,11 +702,24 @@ export function handleReference(root: string, args: CliArgs): void {
         throw new UsageError(`ocean reference ${cmd} 需要且只接受一个 <kind>/<name> 参数`)
       }
       const { kind, name } = parseReferenceSelector(args.positional[0])
-      const graph = buildReferenceGraph(scanAssets(root))
-      const source = requireGraphNode(graph, kind, name)
-      // in 走反向边（whoRefs），out 走正向边（whatRefs）；语义不许搞反。
-      const nodes = cmd === 'in' ? whoRefs(graph, kind, name) : whatRefs(graph, kind, name)
-      printInOut(nodes, graph, cmd, source, json)
+      const target = resolveIndexQueryTarget(root, resolveCliUserDataDir())
+      let nodes: ReferenceGraphNeighbor[]
+      let source: 'index' | 'scan'
+      if (target.available && target.dbPath) {
+        if (!hasIndexNode(target.dbPath, kind, name)) {
+          throw new Error(`未找到资产: ${kind}/${name}（.ocean 中不存在该设计文件，也没有引用指向它）`)
+        }
+        nodes = indexNeighbors(target.dbPath, kind, name, cmd)
+        source = 'index'
+      } else {
+        // 索引关闭/不可用：回落线上 scan，语义与旧实现一致。
+        const graph = buildReferenceGraph(scanAssets(root))
+        requireGraphNode(graph, kind, name)
+        nodes = referenceNeighbors(graph, kind, name, cmd)
+        source = 'scan'
+      }
+      reportReferenceSource(source)
+      printNeighbors(nodes, cmd, json)
       break
     }
 
@@ -714,13 +728,26 @@ export function handleReference(root: string, args: CliArgs): void {
         throw new UsageError('ocean reference impact 需要且只接受一个 <kind>/<name> 参数')
       }
       const { kind, name } = parseReferenceSelector(args.positional[0])
-      const graph = buildReferenceGraph(scanAssets(root))
-      requireGraphNode(graph, kind, name)
       const depth = parseDepthFlag(args.flags.depth)
       if (args.flags.depth !== undefined && depth === undefined) {
         process.stderr.write(INVALID_DEPTH_WARNING + '\n')
       }
-      const nodes: ReferenceGraphNodeWithDepth[] = impact(graph, kind, name, depth)
+      const target = resolveIndexQueryTarget(root, resolveCliUserDataDir())
+      let nodes: Array<{ kind: AssetKind; name: string; path: string; depth?: number }>
+      let source: 'index' | 'scan'
+      if (target.available && target.dbPath) {
+        if (!hasIndexNode(target.dbPath, kind, name)) {
+          throw new Error(`未找到资产: ${kind}/${name}（.ocean 中不存在该设计文件，也没有引用指向它）`)
+        }
+        nodes = indexImpact(target.dbPath, kind, name, depth ?? readReferenceGraphDepth(root))
+        source = 'index'
+      } else {
+        const graph = buildReferenceGraph(scanAssets(root))
+        requireGraphNode(graph, kind, name)
+        nodes = impact(graph, kind, name, depth)
+        source = 'scan'
+      }
+      reportReferenceSource(source)
       if (json) {
         printJson(nodes)
       } else {
