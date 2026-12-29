@@ -95,6 +95,41 @@ describe('run-record adapters', () => {
     expect(redacted).toContain('api_key=[REDACTED]')
   })
 
+  it('补充脱敏：JWT / AWS AKIA / PEM 私钥块 / GitLab glpat- / Slack xox[baprs]- / 带引号 Bearer 全部替换为 [REDACTED]', () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'
+    const aws = 'AKIAIOSFODNN7EXAMPLE'
+    const pem = [
+      '-----BEGIN RSA PRIVATE KEY-----',
+      'MIIEowIBAAKCAQEA0000000000000000000000000000000000000000',
+      'abcdefghijklmnopqrstuvwxyz0123456789',
+      '-----END RSA PRIVATE KEY-----',
+    ].join('\n')
+    const gitlab = 'glpat-AbCdEfGhIjKlMnOpQrSt'
+    const slackB = 'xoxb-1234567890-abcdefghijkl'
+    const slackP = 'xoxp-123456789012-098765432109-abcdefabcdef'
+    const quotedBearer = 'Authorization: Bearer "abc.def-ghi_jkl"'
+    const raw = [jwt, aws, pem, gitlab, slackB, slackP, quotedBearer].join('\n----\n')
+
+    const out = redactSecrets(raw)
+    for (const secret of [
+      jwt, 'eyJhbGci', aws, 'AKIAIOSFODNN7EXAMPLE',
+      'MIIEowIBAAKCAQEA', 'glpat-AbCdEfGhIjKlMnOpQrSt',
+      slackB, slackP, 'abc.def-ghi_jkl',
+    ]) {
+      expect(out, `不应残留 ${secret}`).not.toContain(secret)
+    }
+    // Bearer 带引号形式：值被抹掉，保留 `Bearer ` 前缀
+    expect(out).toContain('Bearer [REDACTED]')
+    // PEM 私钥块整块被抹掉（BEGIN/END 标记都不再出现）
+    expect(out).not.toContain('BEGIN RSA PRIVATE KEY')
+    expect(out).not.toContain('END RSA PRIVATE KEY')
+    // 7 类秘密各产出 1 个 [REDACTED]（JWT / AWS / PEM / glpat / xoxb / xoxp / Bearer）
+    expect(out.match(/\[REDACTED\]/g)?.length).toBe(7)
+    // 不影响正常文本：无密钥的句子原样返回
+    const plain = '这是一段正常说明，包含 token / secret / Bearer 等普通用语。'
+    expect(redactSecrets(plain)).toBe(plain)
+  })
+
   it('U+2028 在 JSON 字符串内不会被当成换行拆开', () => {
     const session = JSON.stringify({
       type: 'session', version: 3, id: 'pi-unicode-run', timestamp: '2026-07-04T18:06:21.724Z', cwd: '/tmp/x',
