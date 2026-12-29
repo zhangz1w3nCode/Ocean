@@ -283,7 +283,7 @@ function printHelp(namespace?: string, subcommand?: string, json: boolean = fals
   diff        同一已通过资产在两个 git 版本（ref）之间的差异
   task        任务库 CRUD
   reference   资产引用图查询与自检
-  run         会话 run record 采集、打锚、事实抽取与查看（ingest | scan | list | show | anchor | anchors | extract | candidates | candidate）
+  run         会话 run record 采集、打锚、事实抽取与查看（ingest | scan | list | show | anchor | anchors | extract | candidates | candidate | batches | batch）
   evolve      自我进化：候选物化入审核队列（promote）
   config      配置管理
 
@@ -989,6 +989,8 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   ocean run extract <run_id> [--anchor <anchor_id>] [--limit N] [--dry-run] [--json]
   ocean run candidates [--run <run_id>] [--include-discarded] [--include-ephemeral] [--json]
   ocean run candidate <candidate_id> [--json]
+  ocean run batches [--run <run_id>] [--limit N] [--json]
+  ocean run batch <batch_id> [--json]
 
 子命令:
   ingest                       把单个 Codex/Pi 会话 JSONL 归一后写入 .ocean/runs/<run_id>/
@@ -1000,6 +1002,8 @@ initialCommit 缺失时用该分支根提交兜底；未托管 → unmanaged；�
   extract                      对锚点窗口调用 LLM 抽事实并写 .ocean/candidates/<id>.json
   candidates                   列出候选（默认只列 status=proposed；可 --run 过滤；--json 为数组）
   candidate                    查看单个候选（含 model / evidence / discardReason）
+  batches                      列出抽取批次记录（按 finishedAt 倒序；--run 过滤；--json 为数组）
+  batch                        查看单个批次记录（calls / totals / skipped 等）
 
 flag:
   --harness codex|pi|auto      会话格式；缺省 auto（首行 session_meta → codex，session → pi）
@@ -1011,6 +1015,7 @@ flag:
   --anchor <anchor_id>         extract 只处理指定锚点
   --dry-run                    extract 只打印 payload 摘要，不调用模型、不写候选
   --run <run_id>               candidates 按 run 过滤
+                               batches 也支持：只列该 run 的批次
   --include-discarded          candidates 同时列出 status=discarded 的候选
   --include-ephemeral          candidates 同时列出 ephemeral=true 的瞬时观测（默认隐藏）
   --json                       JSON 格式输出
@@ -1021,7 +1026,10 @@ flag:
   anchor 的 anchor_id 只由 run_id + kind + startSeq + endSeq 决定，重算结果稳定；
   默认跳过已有 anchors.jsonl，--force 才覆盖。
   extract 每轮最多处理 .ocean/setting/extract.json 的 maxCandidatesPerRun 个锚点；
-  evidence_quote 不在锚点窗口事件 content 内时整条候选记为 discarded，不发送到后续审核。`)
+  evidence_quote 不在锚点窗口事件 content 内时整条候选记为 discarded，不发送到后续审核。
+  extract 每次真实执行后写一条 .ocean/eval/batches/<batch_id>.json（append-only，同 id 不覆盖）；
+  --json 时 stdout 带 batch_id；非 --json 时额外打印一行 \`batch: <id>\`。
+  batches 列表按 finishedAt 倒序；坏文件跳过不影响其它批次。`)
       break
     case 'evolve':
       out(`ocean evolve — 自我进化：把候选物化成资产草稿并送入审核队列

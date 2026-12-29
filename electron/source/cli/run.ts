@@ -9,6 +9,18 @@ import { buildAnchors, type AnchorKind, type RunAnchor } from '../../core/run-an
 import { readAnchorVocabulary } from '../../core/run-anchor-config'
 import { listCandidates, readCandidate, type RunCandidate } from '../../core/run-candidate'
 import { extractRun, type ExtractRunResult } from '../../core/run-extract'
+import { readExtractConfig } from '../../core/run-extract-config'
+import {
+  BATCH_ID_RE,
+  batchAlreadyExistsMessage,
+  batchNotFoundMessage,
+  buildRunBatch,
+  invalidBatchIdMessage,
+  listRunBatches,
+  readRunBatch,
+  writeRunBatch,
+  type RunBatch,
+} from '../../core/run-batch'
 import {
   hasRunAnchors,
   ingestRun,
@@ -488,10 +500,26 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
   const anchorId = strFlag('anchor', args)
   const limit = parseLimit(args)
   const dryRun = switchFlag('dry-run', args)
+  const startedAt = new Date().toISOString()
+  const startedMs = Date.now()
   const result = await extractRun(root, runId, { anchorId, limit, dryRun })
+  const finishedAt = new Date().toISOString()
+  const durationMs = Date.now() - startedMs
+
+  // 只对真正执行了抽取（enabled 且非 dry-run）的批次落盘；dry-run/禁用不产生批次记录。
+  let batchId: string | undefined
+  if (result.enabled && !result.dry_run) {
+    const config = readExtractConfig(root) as unknown as Record<string, unknown>
+    const batch = buildRunBatch(result, config, { startedAt, finishedAt, durationMs })
+    const outcome = writeRunBatch(root, batch)
+    batchId = batch.batch_id
+    if (!outcome.written) {
+      process.stderr.write(`[extract] ${batchAlreadyExistsMessage}: ${batch.batch_id}\n`)
+    }
+  }
 
   if (args.flags.json) {
-    printJson(result)
+    printJson(batchId ? { ...result, batch_id: batchId } : result)
   } else if (!result.enabled) {
     rawOut('（抽取已在 .ocean/setting/extract.json 中禁用：enabled=false）')
   } else {
@@ -502,6 +530,10 @@ async function handleExtract(root: string, args: CliArgs): Promise<void> {
       printCandidateTable(result.candidates)
       for (const error of result.errors) {
         process.stderr.write(`[extract] ${error.anchor_id}: ${error.message}\n`)
+      }
+      if (batchId) {
+        rawOut('')
+        rawOut(`batch: ${batchId}`)
       }
     }
   }
@@ -556,6 +588,73 @@ function handleCandidate(root: string, args: CliArgs): void {
   ])
 }
 
+function printBatchTable(batches: RunBatch[]): void {
+  if (batches.length === 0) {
+    rawOut('（没有批次记录）')
+    return
+  }
+  printDataTable(
+    ['BATCH_ID', 'RUN_ID', 'FINISHED_AT', 'DURATION_MS', 'CALLS', 'TOKENS(in/out/total)', 'PROPOSED', 'DISCARDED', 'SKIPPED'],
+    batches.map((batch) => [
+      batch.batch_id,
+      batch.run_id,
+      batch.finishedAt,
+      String(batch.durationMs),
+      String(batch.totals.calls),
+      `${batch.totals.inputTokens}/${batch.totals.outputTokens}/${batch.totals.totalTokens}`,
+      String(batch.results.proposed),
+      String(batch.results.discarded.length),
+      String(batch.anchors.skipped.length),
+    ]),
+  )
+}
+
+function handleBatches(root: string, args: CliArgs): void {
+  const runId = strFlag('run', args)
+  const limit = parseLimit(args)
+  const batches = listRunBatches(root, { runId, limit })
+  if (args.flags.json) {
+    printJson(batches)
+    return
+  }
+  printBatchTable(batches)
+}
+
+function handleBatch(root: string, args: CliArgs): void {
+  const id = args.positional[0]
+  if (!id) throw new UsageError('缺少参数 batch_id：ocean run batch <batch_id> [--json]')
+  if (!BATCH_ID_RE.test(id)) throw new UsageError(invalidBatchIdMessage)
+  const batch = readRunBatch(root, id)
+  if (!batch) throw new Error(batchNotFoundMessage)
+  if (args.flags.json) {
+    printJson(batch)
+    return
+  }
+  printDataTable(['Field', 'Value'], [
+    ['batch_id', batch.batch_id],
+    ['kind', batch.kind],
+    ['run_id', batch.run_id],
+    ['startedAt', batch.startedAt],
+    ['finishedAt', batch.finishedAt],
+    ['durationMs', String(batch.durationMs)],
+    ['configHash', batch.configHash],
+    ['model.providerId', batch.model.providerId],
+    ['model.model', batch.model.model],
+    ['model.promptVersion', batch.model.promptVersion],
+    ['anchors.considered', String(batch.anchors.considered)],
+    ['anchors.attempted', String(batch.anchors.attempted)],
+    ['anchors.skipped', String(batch.anchors.skipped.length)],
+    ['results.proposed', String(batch.results.proposed)],
+    ['results.discarded', String(batch.results.discarded.length)],
+    ['results.ephemeral', String(batch.results.ephemeral)],
+    ['totals.calls', String(batch.totals.calls)],
+    ['totals.inputTokens', String(batch.totals.inputTokens)],
+    ['totals.outputTokens', String(batch.totals.outputTokens)],
+    ['totals.totalTokens', String(batch.totals.totalTokens)],
+    ['config', JSON.stringify(batch.config)],
+  ])
+}
+
 export async function handleRun(root: string, args: CliArgs): Promise<void> {
   switch (args.subcommand) {
     case 'ingest':
@@ -584,6 +683,12 @@ export async function handleRun(root: string, args: CliArgs): Promise<void> {
       break
     case 'candidate':
       handleCandidate(root, args)
+      break
+    case 'batches':
+      handleBatches(root, args)
+      break
+    case 'batch':
+      handleBatch(root, args)
       break
     default:
       throw new UsageError(`未知的 run 子命令: ${args.subcommand}\n运行 'ocean run --help' 查看详细用法。`)

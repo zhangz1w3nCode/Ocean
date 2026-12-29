@@ -214,6 +214,8 @@ describe.skipIf(!CLI_EXISTS)('ocean run extract / candidates（子进程）', ()
     expect(result.providerId).toBe('cli-test')
     expect(result.model).toBe('cli-test-model')
     expect(fs.existsSync(path.join(project, '.ocean', 'candidates'))).toBe(false)
+    // dry-run 不落批次记录
+    expect(fs.existsSync(path.join(project, '.ocean', 'eval', 'batches'))).toBe(false)
   })
 
   it('candidates / candidate 可读；--run 过滤；非法 candidate_id 报错', () => {
@@ -303,5 +305,62 @@ describe.skipIf(!CLI_EXISTS)('ocean run extract / candidates（子进程）', ()
     expect(result.code).toBe(1)
     expect(result.stderr).toContain('还没有锚点')
     expect(fs.existsSync(path.join(project, '.ocean', 'candidates'))).toBe(false)
+  })
+
+  it('batches / batch 可读；--run 过滤；倒序；非法 batch_id 用法错误', () => {
+    const project = root()
+    const dir = path.join(project, '.ocean', 'eval', 'batches')
+    fs.mkdirSync(dir, { recursive: true })
+    const write = (id: string, runId: string, finishedAt: string, skipped: unknown[] = []): void => {
+      fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({
+        batch_id: id,
+        kind: 'extract',
+        run_id: runId,
+        startedAt: finishedAt,
+        finishedAt,
+        durationMs: 1,
+        config: { windowBefore: 3 },
+        configHash: '0123456789ab',
+        model: { providerId: 'p', model: 'm', promptVersion: 'v1' },
+        anchors: { considered: 1, attempted: 1, skipped },
+        calls: [{ anchor_id: 'a1', inputTokens: 10, outputTokens: 5, durationMs: 100 }],
+        results: { proposed: 1, discarded: [], ephemeral: 0 },
+        totals: { calls: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      }, null, 2))
+    }
+    write('batch-aaaaaaaaaaaaaaa1', 'run-x', '2026-12-29T10:00:01.000Z')
+    write('batch-aaaaaaaaaaaaaaa2', 'run-x', '2026-12-29T10:00:03.000Z', [{ anchor_id: 'a-skip', reason: 'fake_reason' }])
+    write('batch-aaaaaaaaaaaaaaa3', 'run-y', '2026-12-29T10:00:02.000Z')
+    fs.writeFileSync(path.join(dir, 'batch-broken00.json'), '{ not json')
+
+    const all = run(project, ['run', 'batches', '--json'])
+    expect(all.code).toBe(0)
+    expect(JSON.parse(all.stdout).map((batch: any) => batch.batch_id)).toEqual([
+      'batch-aaaaaaaaaaaaaaa2',
+      'batch-aaaaaaaaaaaaaaa3',
+      'batch-aaaaaaaaaaaaaaa1',
+    ])
+
+    const filtered = run(project, ['run', 'batches', '--run', 'run-x', '--json'])
+    expect(filtered.code).toBe(0)
+    expect(JSON.parse(filtered.stdout).map((batch: any) => batch.batch_id)).toEqual([
+      'batch-aaaaaaaaaaaaaaa2',
+      'batch-aaaaaaaaaaaaaaa1',
+    ])
+
+    const limited = run(project, ['run', 'batches', '--limit', '1', '--json'])
+    expect(JSON.parse(limited.stdout)).toHaveLength(1)
+
+    const one = run(project, ['run', 'batch', 'batch-aaaaaaaaaaaaaaa2', '--json'])
+    expect(one.code).toBe(0)
+    expect(JSON.parse(one.stdout)).toMatchObject({
+      batch_id: 'batch-aaaaaaaaaaaaaaa2',
+      anchors: { skipped: [{ anchor_id: 'a-skip', reason: 'fake_reason' }] },
+      totals: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    })
+
+    const bad = run(project, ['run', 'batch', 'not-a-batch'])
+    expect(bad.code).toBe(2)
+    expect(bad.stderr).toContain('非法的 batch_id')
   })
 })

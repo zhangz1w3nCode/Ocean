@@ -73,6 +73,7 @@
     "err.47b9a1d5a1": "目标名不能以 . 开头",
     "err.483d30a681": "reference 项缺少合法的 type/name: {{p1}}",
     "err.4897f8173d": "审核通过必须提供 --by <human[:name]|agent:<id>> 指定审批人身份",
+    "err.4910cabe6f": "非法的 batch_id（要求以 batch- 开头，且只含字母、数字、. _ -）",
     "err.4acc2cdcfa": "节点 {{p1}} 仅执行 {{p2}} 次，需至少 2 次才能对比",
     "err.4c5229e2ca": "智能体已存在: {{p1}}",
     "err.50b80a2977": "候选类型 {{p1}} 没有对应的 Ocean 资产类型；rule 与 memory 需要等资产类型扩展落地",
@@ -168,6 +169,7 @@
     "err.954dad526d": "未找到节点 {{p1}} ({{p2}}) 的产物，无法更新",
     "err.96858f1ac5": "domain 已存在: {{p1}}",
     "err.974d93d38c": "解析 flow.json 失败: {{p1}}",
+    "err.9832eec935": "批次记录不存在或无法解析",
     "err.99647f1e7e": "搜索关键词不能为空",
     "err.9b0221edcb": "工作流不存在: {{p1}}（没有可派生的已通过版本），请先执行 ocean workflow create {{p2}}",
     "err.9b0dbecdcb": "URL 添加方式必须提供仓库地址",
@@ -212,6 +214,7 @@
     "err.ba7104fd42": "目标名不能包含控制字符",
     "err.baf3cfad24": "domain 不存在: {{p1}}",
     "err.bd82abc6d0": "同资产存在更新的待审快照 {{p1}}，现在通过 {{p2}} 会把线上内容回退到旧版本。请先通过较新的快照；确认要以旧快照为准时可用 CLI 的 --force 强制通过",
+    "err.be09df7ac2": "批次记录已存在；append-only 不覆盖",
     "err.beb5573af1": "工作流已存在: {{p1}}",
     "err.bf5635060c": "当前状态「{{p1}}」不能变更为「{{p2}}」",
     "err.c0161b9b57": "项目根路径无效",
@@ -805,6 +808,13 @@
     },
     "err.4897f8173d": {
       "source": "electron/core/review-approver.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.4910cabe6f": {
+      "source": "electron/core/run-batch.ts",
       "categories": [
         "ipc-error"
       ],
@@ -1476,6 +1486,13 @@
       ],
       "occurrences": 1
     },
+    "err.9832eec935": {
+      "source": "electron/core/run-batch.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
     "err.99647f1e7e": {
       "source": "electron/core/artifact_query.ts",
       "categories": [
@@ -1779,6 +1796,13 @@
     },
     "err.bd82abc6d0": {
       "source": "electron/core/review-actions.ts",
+      "categories": [
+        "ipc-error"
+      ],
+      "occurrences": 1
+    },
+    "err.be09df7ac2": {
+      "source": "electron/core/run-batch.ts",
       "categories": [
         "ipc-error"
       ],

@@ -384,6 +384,22 @@ describe('extractRun', () => {
     expect(onDisk).toMatchObject({ candidate_id: candidate.candidate_id, run_id: RUN_ID, type: 'rule', status: 'proposed' })
   })
 
+  it('callDetails 只记真实模型调用：token 与 usage 一致、无 skip 锚点', async () => {
+    await setup()
+    const client = fakeClient(async () => ({
+      content: JSON.stringify(validRule),
+      usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+    }))
+    const result = await extractRun(root, RUN_ID, { client })
+
+    expect(result.callDetails).toHaveLength(result.calls)
+    expect(result.callDetails).toHaveLength(1)
+    expect(result.callDetails[0].anchor_id).toBe(result.candidates[0].anchor_id)
+    expect(result.callDetails[0].inputTokens).toBe(result.usage.inputTokens)
+    expect(result.callDetails[0].outputTokens).toBe(result.usage.outputTokens)
+    expect(result.callDetails[0].durationMs).toBeGreaterThanOrEqual(0)
+  })
+
   it('evidence_quote 对不上事件原文：整条 discarded 且记录原因', async () => {
     await setup()
     const client = fakeClient(async () => ({
