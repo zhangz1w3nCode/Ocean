@@ -40,6 +40,42 @@ describe.skipIf(!CLI_EXISTS)('CLI update 正文语义（子进程）', () => {
     run(proj, ['node', 'create', 'N', '--type', 'business', '--description', '原描述', '--content', '第一段\n\n第二段'])
   })
 
+  it.each([
+    ['node', 'create'],
+    ['node', 'update'],
+    ['resource', 'create'],
+    ['resource', 'update'],
+    ['agent', 'create'],
+    ['agent', 'update'],
+    ['skill', 'update'],
+    ['workflow', 'connect'],
+    ['workflow', 'add-branch'],
+    ['workflow', 'fail'],
+  ])('%s %s 缺少必填参数时返回用法错误，不创建 undefined 资产', (namespace, command) => {
+    const r = run(proj, [namespace, command])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain(command === 'fail' ? '缺少参数 --instance' : '缺少参数 <name>')
+    expect(r.stderr).toContain(`ocean ${namespace} ${command}`)
+    expect(r.stderr).not.toContain('undefined')
+    for (const dir of ['nodes', 'resources', 'agents']) {
+      expect(fs.existsSync(path.join(proj, '.ocean', dir, 'undefined.md'))).toBe(false)
+    }
+  })
+
+  it.each([
+    ['--to', 'connect', 'wf', '--from', 'start'],
+    ['--name', 'add-branch', 'wf', '--node', 'decision'],
+    ['--reason', 'fail', '--instance', 'i'],
+    ['--reason', 'fail', '--instance', 'i', '--reason'],
+    ['--reason', 'fail', '--instance', 'i', '--reason', '  '],
+  ])('workflow 拒绝缺值的必填参数 %s（JSON）', (flag, ...args) => {
+    const r = run(proj, ['workflow', ...args, '--json'])
+    expect(r.code).toBe(2)
+    const { error } = JSON.parse(r.stderr)
+    expect(error).toContain(`缺少参数 ${flag}`)
+    expect(error).toContain(`ocean workflow ${args[0]}`)
+  })
+
   it('不传 content 时报错（exit 2），文件不变', () => {
     const before = fs.readFileSync(path.join(proj, '.ocean', 'nodes', 'N.md'), 'utf-8')
     const r = run(proj, ['node', 'update', 'N', '--type', 'decision'])
