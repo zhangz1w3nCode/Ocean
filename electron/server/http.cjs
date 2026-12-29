@@ -53,6 +53,8 @@ const HTTP_DENIED_CHANNELS = new Set(['web-server-start', 'web-server-stop', 'we
 // 等破坏性通道因此默认不可经 HTTP 调用。
 const HTTP_ALLOWED_CHANNELS = new Set([
   'abort-agent-loop',
+  'assets-list-by-kind',
+  'assets-search',
   'call-llm-api',
   'check-cli-installed',
   'create-skill-directory',

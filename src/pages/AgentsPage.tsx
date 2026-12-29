@@ -10,6 +10,7 @@ import type { AgentFile } from '../types'
 import { useToastStore } from '../stores/toastStore'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
+import { useAssetSearch } from '../hooks/useAssetSearch'
 
 // 弹窗（含 MarkdownRenderer / 编辑器 / 历史 diff）只在真正打开时加载：
 // 它们不属于首屏卡片内容，留在页面 chunk 里会把默认页内容渲染推迟 200 ms 以上。
@@ -19,7 +20,7 @@ const AssetHistoryModal = lazy(() => import('../components/review/AssetHistoryMo
 
 export const AgentsPage: FC = () => {
   const { t } = useTranslation('agents')
-  const { agentFiles, isLoaded, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
+  const { agentFiles, isLoaded, dataSource, addAgentFile, updateAgentFile, deleteAgentFile, loadAgentFiles } =
     useAgentStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
@@ -143,13 +144,16 @@ export const AgentsPage: FC = () => {
     setDeletingAgentId(null)
   }
 
-  // 过滤智能体文件
-  const filteredAgents = agentFiles.filter((agent) => {
-    const matchesSearch =
+  // 过滤智能体文件：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
+  const { results: filteredAgents } = useAssetSearch<AgentFile>({
+    kind: 'agents',
+    items: agentFiles,
+    query: searchQuery,
+    dataSource,
+    localFilter: (agent) =>
       agent.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       agent.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      agent.content?.toLowerCase().includes(searchQuery.toLowerCase())
-    return matchesSearch
+      agent.content?.toLowerCase().includes(searchQuery.toLowerCase()),
   })
 
   return (
@@ -168,6 +172,7 @@ export const AgentsPage: FC = () => {
               <input
                 type="text"
                 placeholder=""
+                data-testid="asset-search" data-asset-page="agents"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 pr-4 py-2 w-48 text-sm bg-white border border-gray-200 rounded-lg
@@ -195,7 +200,7 @@ export const AgentsPage: FC = () => {
         <div className="flex-1 p-6 overflow-y-auto">
           {filteredAgents.length > 0 ? (
             <div className="max-w-6xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="agents">
                 {filteredAgents.map((agent) => (
                   <AgentCard
                     key={agent.id}

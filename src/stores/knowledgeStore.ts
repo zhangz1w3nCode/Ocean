@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
+import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -14,6 +15,8 @@ interface KnowledgeState {
   isLoaded: boolean
   /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
   loadedAt: number
+  /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
+  dataSource: AssetDataSource
   setKnowledgeFiles: (knowledges: KnowledgeFile[]) => void
   addKnowledgeFile: (knowledge: KnowledgeFile) => Promise<AssetSaveOutcome>
   updateKnowledgeFile: (id: string, updates: Partial<KnowledgeFile>) => Promise<AssetSaveOutcome>
@@ -29,6 +32,7 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   knowledgeFiles: [],
   isLoaded: false,
   loadedAt: 0,
+  dataSource: 'loader',
 
   setKnowledgeFiles: (knowledgeFiles) => {
     set({ knowledgeFiles })
@@ -92,20 +96,14 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   },
 
   loadKnowledgeFiles: (options) => loadKnowledgeFilesSingleFlight(async ({ isCurrent }) => {
-    // 从本地加载
-    const loadedKnowledges = await loadKnowledgeFilesFromLocal()
+    // 开关开且索引可用时走索引；否则回落既有逐文件 loader
+    const loaded = await loadAssetsWithIndex<KnowledgeFile>('knowledges', loadKnowledgeFilesFromLocal)
     if (!isCurrent()) return
-
-    if (loadedKnowledges && loadedKnowledges.length > 0) {
-      set({ knowledgeFiles: loadedKnowledges, isLoaded: true, loadedAt: Date.now() })
-    } else {
-      // 没有本地数据，使用空数组
-      set({ knowledgeFiles: [], isLoaded: true, loadedAt: Date.now() })
-    }
+    set({ knowledgeFiles: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
   }, options),
 
   invalidate: () => {
     loadKnowledgeFilesSingleFlight.invalidate()
-    set({ knowledgeFiles: [], isLoaded: false, loadedAt: 0 })
+    set({ knowledgeFiles: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
   },
 }))

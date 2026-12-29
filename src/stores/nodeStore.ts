@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
+import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { AssetSaveOutcome, NodeDefinition } from '../types'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
 import {
@@ -15,6 +16,8 @@ interface NodeState {
   isLoaded: boolean
   /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
   loadedAt: number
+  /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
+  dataSource: AssetDataSource
   setNodeDefinitions: (nodes: NodeDefinition[]) => void
   addNodeDefinition: (node: NodeDefinition) => Promise<AssetSaveOutcome>
   updateNodeDefinition: (id: string, updates: Partial<NodeDefinition>) => Promise<AssetSaveOutcome>
@@ -30,6 +33,7 @@ export const useNodeStore = create<NodeState>((set, get) => ({
   nodeDefinitions: [],
   isLoaded: false,
   loadedAt: 0,
+  dataSource: 'loader',
 
   setNodeDefinitions: (nodeDefinitions) => {
     set({ nodeDefinitions })
@@ -95,20 +99,14 @@ export const useNodeStore = create<NodeState>((set, get) => ({
   },
 
   loadNodeDefinitions: (options) => loadNodeDefinitionsSingleFlight(async ({ isCurrent }) => {
-    // 从本地加载（Markdown 格式）
-    const loadedDefinitions = await loadNodeFilesFromLocal()
+    // 开关开且索引可用时走索引；否则回落既有逐文件 loader
+    const loaded = await loadAssetsWithIndex<NodeDefinition>('nodes', loadNodeFilesFromLocal)
     if (!isCurrent()) return
-
-    if (loadedDefinitions && loadedDefinitions.length > 0) {
-      set({ nodeDefinitions: loadedDefinitions, isLoaded: true, loadedAt: Date.now() })
-    } else {
-      // 没有本地数据，使用空数组
-      set({ nodeDefinitions: [], isLoaded: true, loadedAt: Date.now() })
-    }
+    set({ nodeDefinitions: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
   }, options),
 
   invalidate: () => {
     loadNodeDefinitionsSingleFlight.invalidate()
-    set({ nodeDefinitions: [], isLoaded: false, loadedAt: 0 })
+    set({ nodeDefinitions: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
   },
 }))

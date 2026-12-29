@@ -11,10 +11,11 @@ import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { useRequestedAssetDetail } from '../hooks/useRequestedAssetDetail'
+import { useAssetSearch } from '../hooks/useAssetSearch'
 
 export const SkillsPage: FC = () => {
   const { t } = useTranslation('skills')
-  const { skillFiles, isLoaded, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
+  const { skillFiles, isLoaded, dataSource, saveSkillDraft, deleteSkillFile, loadSkillFiles } = useSkillStore()
   const { addToast } = useToastStore()
   // 变更历史弹窗（卡片 hover 的「历史版本」按钮打开）
   const [historyTarget, setHistoryTarget] = useState<{ name: string } | null>(null)
@@ -121,13 +122,16 @@ export const SkillsPage: FC = () => {
     setDeletingSkillId(null)
   }
 
-  // 过滤技能文件
-  const filteredSkills = skillFiles.filter((skill) => {
-    const matchesSearch =
+  // 过滤技能文件：索引开 → IPC（防抖 175ms）；索引关 → 原同步 filter
+  const { results: filteredSkills } = useAssetSearch<SkillFile>({
+    kind: 'skills',
+    items: skillFiles,
+    query: searchQuery,
+    dataSource,
+    localFilter: (skill) =>
       skill.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       skill.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      skill.content?.toLowerCase().includes(searchQuery.toLowerCase())
-    return matchesSearch
+      skill.content?.toLowerCase().includes(searchQuery.toLowerCase()),
   })
 
   return (
@@ -146,6 +150,7 @@ export const SkillsPage: FC = () => {
               <input
                 type="text"
                 placeholder=""
+                data-testid="asset-search" data-asset-page="skills"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 pr-4 py-2 w-48 text-sm bg-white border border-gray-200 rounded-lg
@@ -173,7 +178,7 @@ export const SkillsPage: FC = () => {
         <div className="flex-1 p-6 overflow-y-auto">
           {filteredSkills.length > 0 ? (
             <div className="max-w-6xl mx-auto">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="asset-list" data-asset-page="skills">
                 {filteredSkills.map((skill) => (
                   <SkillCard
                     key={skill.id}

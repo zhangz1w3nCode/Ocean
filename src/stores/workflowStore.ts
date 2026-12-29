@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createSingleFlight, type LoadOptions } from '../utils/singleFlight'
+import { loadAssetsWithIndex, type AssetDataSource } from '../services/assetIndexData'
 import type { AssetSaveOutcome, Workflow } from '../types'
 import type { ReactFlowNode, ReactFlowEdge } from '../types/flow'
 import { notifyQueuedAsset, notifyUnchangedAsset } from '../utils/reviewFeedback'
@@ -17,6 +18,8 @@ interface WorkflowState {
   isLoaded: boolean
   /** 最近一次成功加载完成时间（用于启动计划跳过刚加载过的当前页，避免重复读盘） */
   loadedAt: number
+  /** 当前列表数据来源：index=索引；loader=旧逐文件 loader */
+  dataSource: AssetDataSource
   useFolderStructure: boolean // 是否使用新的文件夹结构
   setWorkflows: (workflows: Workflow[]) => void
   addWorkflow: (workflow: Workflow) => void
@@ -44,6 +47,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   workflows: [],
   isLoaded: false,
   loadedAt: 0,
+  dataSource: 'loader',
   useFolderStructure: true, // 默认使用新的文件夹结构
 
   setWorkflows: (workflows) => {
@@ -133,16 +137,17 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   loadWorkflows: (options) => loadWorkflowsSingleFlight(async ({ isCurrent }) => {
     // 工作流统一按文件夹结构加载（.ocean/workflows/<name>/，单文件 .md 旧路径已下线）
-    const folderWorkflows = await loadAllWorkflowFolders()
+    // 开关开且索引可用时走索引；否则回落既有逐文件夹 loader
+    const loaded = await loadAssetsWithIndex<Workflow>('workflows', loadAllWorkflowFolders)
     if (!isCurrent()) return
-    set({ workflows: folderWorkflows || [], isLoaded: true, loadedAt: Date.now() })
+    set({ workflows: loaded.items, dataSource: loaded.source, isLoaded: true, loadedAt: Date.now() })
   }, options),
 
   invalidate: () => {
     loadWorkflowsSingleFlight.invalidate()
     // WorkflowsPage 以 isLoaded 作为加载门禁；必须一起复位，否则项目切换后
     // 页面不会重新 load，scheduler 的旧 done 又已清空时也只能看到旧数据。
-    set({ workflows: [], isLoaded: false, loadedAt: 0 })
+    set({ workflows: [], isLoaded: false, loadedAt: 0, dataSource: 'loader' })
   },
 
   renameWorkflow: async (id, newName) => {
