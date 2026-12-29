@@ -7,6 +7,7 @@ import { ToggleCard } from './ToggleCard'
 import { useToastStore } from '../../stores/toastStore'
 import {
   assetIndexProgressPercent,
+  assetIndexDirtyLine,
   assetIndexStatusLine,
   type AssetIndexApi,
   type AssetIndexTranslate,
@@ -124,6 +125,7 @@ export const AssetIndexSettings: FC = () => {
   const building = status?.state === 'building'
   const percent = assetIndexProgressPercent(status)
   const statusText = loading ? t('index.state.loading') : assetIndexStatusLine(translate, status)
+  const dirtyText = loading ? null : status ? assetIndexDirtyLine(translate, status) : null
 
   return (
     <>
@@ -152,12 +154,25 @@ export const AssetIndexSettings: FC = () => {
                   className="flex items-center gap-2 text-xs text-macos-text-secondary"
                   data-testid="asset-index-status"
                   data-state={status?.state ?? 'unavailable'}
+                  data-source-mode={status?.sourceMode ?? 'none'}
+                  data-source-commit={status?.sourceCommit ?? ''}
+                  data-source-fetched-at={status?.sourceFetchedAt ?? ''}
                 >
                   {status?.state === 'failed' && (
                     <AlertCircle size={13} strokeWidth={1.8} className="flex-none text-[#FF3B30]" aria-hidden="true" />
                   )}
                   <span className="min-w-0 break-words">{statusText}</span>
                 </div>
+
+                {dirtyText && (
+                  <div
+                    className="flex items-start gap-2 text-xs text-macos-text-secondary"
+                    data-testid="asset-index-dirty-warning"
+                  >
+                    <AlertCircle size={13} strokeWidth={1.8} className="mt-px flex-none text-[#FF9F0A]" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{dirtyText}</span>
+                  </div>
+                )}
 
                 {building && (
                   <div

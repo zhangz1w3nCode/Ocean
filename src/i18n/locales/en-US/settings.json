@@ -325,6 +325,16 @@
     "rebuild": "Rebuild",
     "rebuilding": "Rebuilding…",
     "progressLabel": "Build progress",
+    "source": {
+      "remote": "Based on {{commit}} · {{branch}} · synced {{time}}",
+      "remoteNoTime": "Based on {{commit}} · {{branch}} · remote synced",
+      "localHead": "Based on {{commit}} · {{branch}} · remote not synced (using local HEAD)",
+      "localHeadNoCommit": "Remote not synced (using local HEAD)",
+      "worktree": "Using the working tree (asset repository unavailable; remote not synced)",
+      "worktreeAt": "Using the working tree at {{commit}} · {{branch}} (asset repository unavailable; remote not synced)",
+      "worktreeIncludesChanges": "The asset repository is unavailable, so working tree changes are included",
+      "dirty": "{{count}} uncommitted worktree changes were not indexed"
+    },
     "toast": {
       "rebuildStarted": "Rebuilding the index"
     },

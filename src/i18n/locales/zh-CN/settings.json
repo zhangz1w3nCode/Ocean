@@ -325,6 +325,16 @@
     "rebuild": "重新构建",
     "rebuilding": "重建中…",
     "progressLabel": "构建进度",
+    "source": {
+      "remote": "基于 {{commit}} · {{branch}} · 同步 {{time}}",
+      "remoteNoTime": "基于 {{commit}} · {{branch}} · 已同步远端",
+      "localHead": "基于 {{commit}} · {{branch}} · 未同步远端（使用本地 HEAD）",
+      "localHeadNoCommit": "未同步远端（使用本地 HEAD）",
+      "worktree": "使用工作树（资产仓库不可用，未同步远端）",
+      "worktreeAt": "使用工作树 {{commit}} · {{branch}}（资产仓库不可用，未同步远端）",
+      "worktreeIncludesChanges": "资产仓库不可用，工作树改动已包含在索引中",
+      "dirty": "工作树有 {{count}} 处未提交改动，未进入索引"
+    },
     "toast": {
       "rebuildStarted": "已开始重新构建索引"
     },
