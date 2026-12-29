@@ -46,17 +46,39 @@ interface Harness {
     reject: (error: Error) => void
   }>
   writes: boolean[]
+  worktreeState: {
+    value: {
+      repositoryAvailable: boolean
+      branch: string | null
+      commit: string | null
+      dirtyCount: number
+      error: string | null
+    }
+  }
 }
 
 const makeHarness = (opts: { withFile?: boolean } = {}): Harness => {
   const settings: Record<string, unknown> = {}
   const fileState = {
     value: opts.withFile
-      ? { assetCount: 4, edgeCount: 1, builtAtMs: Date.parse('2026-12-29T01:00:00.000Z'), sizeBytes: 4096, schemaVersion: ASSET_INDEX_SCHEMA_VERSION }
+      ? {
+          assetCount: 4,
+          edgeCount: 1,
+          builtAtMs: Date.parse('2026-12-29T01:00:00.000Z'),
+          sizeBytes: 4096,
+          schemaVersion: ASSET_INDEX_SCHEMA_VERSION,
+          sourceCommit: 'abcdef0123456789abcdef0123456789abcdef01',
+          sourceBranch: 'ocean-assets',
+          sourceFetchedAt: '2026-12-29T00:55:00.000Z',
+          sourceMode: 'remote-ref' as const,
+        }
       : null,
   }
   const pending: Harness['pending'] = []
   const writes: boolean[] = []
+  const worktreeState: Harness['worktreeState'] = {
+    value: { repositoryAvailable: true, branch: 'ocean-assets', commit: null, dirtyCount: 0, error: null },
+  }
   const deps: AssetIndexManagerDeps = {
     getProjectRoot: () => '/tmp/fake-project',
     getUserDataDir: () => '/tmp/fake-userdata',
@@ -70,8 +92,9 @@ const makeHarness = (opts: { withFile?: boolean } = {}): Harness => {
         pending.push({ request, resolve, reject })
       }),
     readFileState: () => fileState.value,
+    readWorktreeState: () => worktreeState.value,
   }
-  return { deps, fileState, settings, pending, writes }
+  return { deps, fileState, settings, pending, writes, worktreeState }
 }
 
 const flush = async (): Promise<void> => {
@@ -94,7 +117,17 @@ describe('assetIndexManager 状态机', () => {
     expect(manager.getStatus()).toMatchObject({ state: 'building', processed: 3, total: 5 })
 
     h.pending[0].resolve(buildResult())
-    h.fileState.value = { assetCount: 5, edgeCount: 2, builtAtMs: Date.parse('2026-12-29T02:00:00.000Z'), sizeBytes: 2048, schemaVersion: ASSET_INDEX_SCHEMA_VERSION }
+    h.fileState.value = {
+      assetCount: 5,
+      edgeCount: 2,
+      builtAtMs: Date.parse('2026-12-29T02:00:00.000Z'),
+      sizeBytes: 2048,
+      schemaVersion: ASSET_INDEX_SCHEMA_VERSION,
+      sourceCommit: 'abcdef0123456789abcdef0123456789abcdef02',
+      sourceBranch: 'ocean-assets',
+      sourceFetchedAt: '2026-12-29T01:55:00.000Z',
+      sourceMode: 'remote-ref',
+    }
     await flush()
 
     expect(manager.getStatus()).toMatchObject({
@@ -103,8 +136,12 @@ describe('assetIndexManager 状态机', () => {
       assetCount: 5,
       edgeCount: 2,
       errorCode: null,
+      sourceCommit: 'abcdef0123456789abcdef0123456789abcdef02',
+      sourceMode: 'remote-ref',
     })
     expect(manager.getStatus().builtAt).toBe('2026-12-29T02:00:00.000Z')
+    h.worktreeState.value.dirtyCount = 3
+    expect(manager.getStatus()).toMatchObject({ dirtyWorktreeCount: 3 })
   })
 
   it('构建失败：state=failed + errorCode，旧库的资产数仍然透出', async () => {

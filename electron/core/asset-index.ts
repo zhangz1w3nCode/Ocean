@@ -13,17 +13,18 @@ import { buildIndexedAssetView } from './asset-index-parse'
  * 存储位置：<userData>/cache/asset-index/<sha256(realpath(projectRoot))>/index.sqlite。
  * 索引是缓存而不是源数据：不进 .ocean、不进 Git；关闭开关不删文件、不构建。
  *
- * 表结构（三张业务表 + 一条 PRAGMA 版本号，不额外建 meta 表）：
+ * 表结构（三张业务表 + index_meta + 一条 PRAGMA 版本号）：
  * - assets：kind/path/name/summary/body/meta/search_text/mtime/size/hash 的投影；
  *   v2 起 body 存 frontmatter 之后的正文（卡片/详情直接用），meta 存解析后的
  *   frontmatter 与 kind 专属数据（workflow flow.json / skill 资源列表）；
  * - asset_fts：trigram + contentless-delete 全文索引，正文不重复落盘；
  * - asset_edges：引用图边，from/to 用 <kind>/<name> 稳定标识。
+ * - index_meta：本份索引对应的 Git 提交、分支、同步时间与数据源模式。
  *
  * 构建：临时库写满后 rename 覆盖正式库；失败只删临时库，旧库原样保留。
  */
 
-export const ASSET_INDEX_SCHEMA_VERSION = 2
+export const ASSET_INDEX_SCHEMA_VERSION = 3
 export const ASSET_INDEX_SETTING_KEY = 'assetIndex'
 export const ASSET_INDEX_PROGRESS_INTERVAL = 200
 
@@ -36,6 +37,15 @@ export interface AssetIndexBuildProgress {
   total: number
 }
 
+export type AssetIndexSourceMode = 'remote-ref' | 'local-head' | 'worktree'
+
+export interface AssetIndexSourceMetadata {
+  commit: string | null
+  branch: string | null
+  fetchedAt: string | null
+  mode: AssetIndexSourceMode
+}
+
 export interface AssetIndexBuildOptions {
   // 项目根（含 .ocean/）；枚举规则完全复用 scanAssets
   root: string
@@ -43,6 +53,8 @@ export interface AssetIndexBuildOptions {
   dbPath: string
   onProgress?: (progress: AssetIndexBuildProgress) => void
   progressInterval?: number
+  // 索引内容对应的 Git 快照；底层直建测试缺省按工作树记录。
+  source?: AssetIndexSourceMetadata
 }
 
 export interface AssetIndexBuildResult {
@@ -59,6 +71,10 @@ export interface AssetIndexFileState {
   builtAtMs: number
   sizeBytes: number
   schemaVersion: number
+  sourceCommit: string | null
+  sourceBranch: string | null
+  sourceFetchedAt: string | null
+  sourceMode: AssetIndexSourceMode | null
 }
 
 // 只声明我们用到的 node:sqlite 形状：避免把 @types/node 的实验性声明绑进公共类型。
@@ -162,6 +178,13 @@ CREATE TABLE asset_edges (
   from_id TEXT NOT NULL,
   to_id TEXT NOT NULL,
   relation TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE index_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  source_commit TEXT,
+  source_branch TEXT,
+  source_fetched_at TEXT,
+  source_mode TEXT NOT NULL CHECK (source_mode IN ('remote-ref', 'local-head', 'worktree'))
 );
 CREATE INDEX idx_assets_kind_name ON assets(kind, name);
 CREATE INDEX idx_asset_edges_from ON asset_edges(from_id);
@@ -274,6 +297,16 @@ export function buildAssetIndex(options: AssetIndexBuildOptions): AssetIndexBuil
     db.exec(`PRAGMA user_version = ${ASSET_INDEX_SCHEMA_VERSION}`)
     db.exec(SCHEMA_SQL)
 
+    const source = options.source ?? {
+      commit: null,
+      branch: null,
+      fetchedAt: null,
+      mode: 'worktree' as const,
+    }
+    db.prepare(
+      'INSERT INTO index_meta (id, source_commit, source_branch, source_fetched_at, source_mode) VALUES (1, ?, ?, ?, ?)',
+    ).run(source.commit, source.branch, source.fetchedAt, source.mode)
+
     const insertAsset = db.prepare(
       'INSERT INTO assets (kind, path, name, summary, body, meta, search_text, mtime_ms, mtime_iso, size_bytes, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
@@ -361,15 +394,46 @@ export function readAssetIndexFileState(dbPath: string): AssetIndexFileState | n
   const db = new (loadSqlite().DatabaseSync)(dbPath, { readOnly: true })
   try {
     const versionRow = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined
+    const schemaVersion = Number(versionRow?.user_version ?? 0)
     const countRow = db.prepare('SELECT COUNT(*) AS count FROM assets').get() as { count?: number } | undefined
     const edgeRow = db.prepare('SELECT COUNT(*) AS count FROM asset_edges').get() as { count?: number } | undefined
+    let sourceRow: Record<string, unknown> | undefined
+    if (schemaVersion >= 3) {
+      try {
+        sourceRow = db.prepare('SELECT source_commit, source_branch, source_fetched_at, source_mode FROM index_meta WHERE id = 1').get() as Record<string, unknown> | undefined
+      } catch {
+        // v2 库没有 index_meta；保留 schema 版本让上层走整库重建。
+      }
+    }
+    const sourceMode = sourceRow?.source_mode
     return {
       assetCount: Number(countRow?.count ?? 0),
       edgeCount: Number(edgeRow?.count ?? 0),
       builtAtMs: Math.round(stat.mtimeMs),
       sizeBytes: stat.size,
-      schemaVersion: Number(versionRow?.user_version ?? 0),
+      schemaVersion,
+      sourceCommit: typeof sourceRow?.source_commit === 'string' ? sourceRow.source_commit : null,
+      sourceBranch: typeof sourceRow?.source_branch === 'string' ? sourceRow.source_branch : null,
+      sourceFetchedAt: typeof sourceRow?.source_fetched_at === 'string' ? sourceRow.source_fetched_at : null,
+      sourceMode: sourceMode === 'remote-ref' || sourceMode === 'local-head' || sourceMode === 'worktree'
+        ? sourceMode
+        : null,
     }
+  } finally {
+    db.close()
+  }
+}
+
+/** 同 commit 幂等命中时只刷新数据源元信息，不重写资产/FTS/边表。 */
+export function updateAssetIndexSourceMetadata(
+  dbPath: string,
+  source: AssetIndexSourceMetadata,
+): void {
+  const db = new (loadSqlite().DatabaseSync)(dbPath)
+  try {
+    db.prepare(
+      'UPDATE index_meta SET source_commit = ?, source_branch = ?, source_fetched_at = ?, source_mode = ? WHERE id = 1',
+    ).run(source.commit, source.branch, source.fetchedAt, source.mode)
   } finally {
     db.close()
   }

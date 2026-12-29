@@ -10,7 +10,12 @@ import {
   type AssetIndexBuildProgress,
   type AssetIndexBuildResult,
   type AssetIndexFileState,
+  type AssetIndexSourceMode,
 } from '../../core/asset-index'
+import {
+  readAssetIndexWorktreeState,
+  type AssetIndexWorktreeState,
+} from '../../core/asset-index-source'
 
 /**
  * 主进程的资产索引管理器：状态机 + 开关持久化 + worker 构建调度。
@@ -40,6 +45,13 @@ export interface AssetIndexStatus {
   errorCode: string | null
   // 技术细节（英文/系统原文），仅用于「失败（错误摘要）」的补充
   errorDetail: string | null
+  // 本份索引对应的 Git 数据源；旧版/不可用索引为 null。
+  sourceCommit: string | null
+  sourceBranch: string | null
+  sourceFetchedAt: string | null
+  sourceMode: AssetIndexSourceMode | null
+  // 当前工作树未提交项数量（-uall），只用于提示，不影响 Git commit 索引内容。
+  dirtyWorktreeCount: number
 }
 
 export interface AssetIndexBuildRequest {
@@ -57,6 +69,7 @@ export interface AssetIndexManagerDeps {
   writeSetting: (root: string, enabled: boolean) => void
   runBuild: AssetIndexBuildRunner
   readFileState?: (dbPath: string) => AssetIndexFileState | null
+  readWorktreeState?: (root: string) => AssetIndexWorktreeState
 }
 
 export interface AssetIndexManager {
@@ -78,10 +91,16 @@ const IDLE_STATUS: AssetIndexStatus = {
   sizeBytes: 0,
   errorCode: null,
   errorDetail: null,
+  sourceCommit: null,
+  sourceBranch: null,
+  sourceFetchedAt: null,
+  sourceMode: null,
+  dirtyWorktreeCount: 0,
 }
 
 export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndexManager {
   const readFileState = deps.readFileState ?? readAssetIndexFileState
+  const readWorktreeState = deps.readWorktreeState ?? readAssetIndexWorktreeState
   let building: { processed: number; total: number } | null = null
   let lastError: { code: string; detail: string | null } | null = null
   let generation = 0
@@ -99,6 +118,25 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
     } catch {
       corrupt = true
     }
+    let worktreeState: AssetIndexWorktreeState
+    try {
+      worktreeState = readWorktreeState(root)
+    } catch {
+      worktreeState = {
+        repositoryAvailable: false,
+        branch: null,
+        commit: null,
+        dirtyCount: 0,
+        error: 'worktree status unavailable',
+      }
+    }
+    const sourceFields = (source: AssetIndexFileState | null) => ({
+      sourceCommit: source?.sourceCommit ?? null,
+      sourceBranch: source?.sourceBranch ?? null,
+      sourceFetchedAt: source?.sourceFetchedAt ?? null,
+      sourceMode: source?.sourceMode ?? null,
+      dirtyWorktreeCount: worktreeState.dirtyCount,
+    })
     // schema 版本不符：整库重建（v1 没有 body 列，不能当作可用索引；也不是损坏）
     if (fileState && fileState.schemaVersion !== ASSET_INDEX_SCHEMA_VERSION) {
       fileState = null
@@ -115,10 +153,11 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
         sizeBytes: 0,
         errorCode: null,
         errorDetail: null,
+        ...sourceFields(fileState),
       }
     }
     if (corrupt) {
-      return { ...IDLE_STATUS, enabled, state: 'failed', errorCode: 'corrupt' }
+      return { ...IDLE_STATUS, enabled, state: 'failed', errorCode: 'corrupt', ...sourceFields(null) }
     }
     if (lastError) {
       return {
@@ -132,6 +171,7 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
         sizeBytes: fileState?.sizeBytes ?? 0,
         errorCode: lastError.code,
         errorDetail: lastError.detail,
+        ...sourceFields(fileState),
       }
     }
     if (fileState) {
@@ -146,9 +186,10 @@ export function createAssetIndexManager(deps: AssetIndexManagerDeps): AssetIndex
         sizeBytes: fileState.sizeBytes,
         errorCode: null,
         errorDetail: null,
+        ...sourceFields(fileState),
       }
     }
-    return { ...IDLE_STATUS, enabled }
+    return { ...IDLE_STATUS, enabled, ...sourceFields(null) }
   }
 
   const startBuild = (): void => {

@@ -1,9 +1,10 @@
 import { parentPort, workerData } from 'node:worker_threads'
-import { buildAssetIndex, type AssetIndexBuildProgress } from './asset-index'
+import type { AssetIndexBuildProgress } from './asset-index'
+import { buildAssetIndexFromSource } from './asset-index-source'
 
 /**
  * 索引构建 worker 入口：只在 worker_threads 里跑，避免阻塞主进程 IPC。
- * 只用 node: 内置模块（fs/path/crypto/sqlite），因此可以被 tsc 直接编译成 CJS 单文件依赖图。
+ * Git fetch/archive 与索引构建都在 worker 内完成，主进程只接收进度和结果。
  */
 interface WorkerInput {
   root: string
@@ -19,7 +20,7 @@ if (!port) {
 }
 
 try {
-  const result = buildAssetIndex({
+  const result = buildAssetIndexFromSource({
     root: input.root,
     dbPath: input.dbPath,
     progressInterval: input.progressInterval,

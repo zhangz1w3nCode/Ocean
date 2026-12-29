@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   assetIndexErrorText,
+  assetIndexDirtyLine,
   assetIndexProgressPercent,
+  assetIndexSourceLine,
   assetIndexStatusLine,
   formatIndexTimestamp,
   mergeAssetIndexEnabled,
@@ -41,6 +43,11 @@ const status = (patch: Partial<ReturnType<typeof parseAssetIndexStatus>>) => ({
   sizeBytes: 0,
   errorCode: null,
   errorDetail: null,
+  sourceCommit: null,
+  sourceBranch: null,
+  sourceFetchedAt: null,
+  sourceMode: null,
+  dirtyWorktreeCount: 0,
   ...patch,
 })
 
@@ -76,6 +83,20 @@ describe('parseAssetIndexStatus', () => {
   it('合法形状被规范化；非法 state 返回 null', () => {
     expect(parseAssetIndexStatus({ enabled: true, state: 'ready', assetCount: 12.9, builtAt: '2026-12-29T01:02:03.000Z' }))
       .toMatchObject({ enabled: true, state: 'ready', assetCount: 12, builtAt: '2026-12-29T01:02:03.000Z' })
+    expect(parseAssetIndexStatus({
+      state: 'ready',
+      sourceCommit: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01',
+      sourceBranch: 'main',
+      sourceFetchedAt: '2026-12-29T01:02:03.000Z',
+      sourceMode: 'remote-ref',
+      dirtyWorktreeCount: 3,
+    })).toMatchObject({
+      sourceCommit: 'abcdef0123456789abcdef0123456789abcdef01',
+      sourceBranch: 'main',
+      sourceFetchedAt: '2026-12-29T01:02:03.000Z',
+      sourceMode: 'remote-ref',
+      dirtyWorktreeCount: 3,
+    })
     expect(parseAssetIndexStatus({ state: 'weird' })).toBeNull()
     expect(parseAssetIndexStatus(null)).toBeNull()
     expect(parseAssetIndexStatus({ state: 'ready', assetCount: -5, builtAt: 'nope' }))
@@ -113,6 +134,28 @@ describe('状态行与进度', () => {
     expect(assetIndexProgressPercent(status({ state: 'building', processed: 0, total: 0 }))).toBe(0)
     expect(assetIndexProgressPercent(status({ state: 'building', processed: 1, total: 3 }))).toBe(33)
     expect(assetIndexProgressPercent(status({ state: 'building', processed: 9, total: 3 }))).toBe(100)
+  })
+
+  it('远端 commit、local-head、worktree 三种数据源与 dirty 提示均可见', () => {
+    const sha = 'abcdef0123456789abcdef0123456789abcdef01'
+    const remote = status({
+      state: 'ready',
+      assetCount: 3,
+      sourceCommit: sha,
+      sourceBranch: 'ocean-assets',
+      sourceFetchedAt: new Date(2026, 11, 29, 3, 4, 5).toISOString(),
+      sourceMode: 'remote-ref',
+    })
+    expect(assetIndexStatusLine(t, remote)).toContain('基于 abcdef0 · ocean-assets · 同步 2026-12-29 03:04')
+    expect(assetIndexDirtyLine(t, status({ ...remote, dirtyWorktreeCount: 3 })))
+      .toBe('工作树有 3 处未提交改动，未进入索引')
+
+    const local = status({ state: 'ready', sourceCommit: sha, sourceBranch: 'main', sourceMode: 'local-head' })
+    expect(assetIndexSourceLine(t, local)).toBe('基于 abcdef0 · main · 未同步远端（使用本地 HEAD）')
+
+    const worktree = status({ state: 'ready', sourceMode: 'worktree', dirtyWorktreeCount: 2 })
+    expect(assetIndexSourceLine(t, worktree)).toBe('使用工作树（资产仓库不可用，未同步远端）')
+    expect(assetIndexDirtyLine(t, worktree)).toBe('资产仓库不可用，工作树改动已包含在索引中')
   })
 
   it('时间格式化输出 yyyy-mm-dd hh:mm，非法值返回 null', () => {

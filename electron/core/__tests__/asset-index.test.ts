@@ -132,7 +132,13 @@ describe('buildAssetIndex', () => {
     const root = makeProject()
     const dbPath = resolveAssetIndexDbPath(userData, root)
     const progress: number[] = []
-    const result = buildAssetIndex({ root, dbPath, onProgress: (p) => progress.push(p.processed) })
+    const source = {
+      commit: 'abcdef0123456789abcdef0123456789abcdef01',
+      branch: 'ocean-assets',
+      fetchedAt: '2026-12-29T02:00:00.000Z',
+      mode: 'remote-ref' as const,
+    }
+    const result = buildAssetIndex({ root, dbPath, source, onProgress: (p) => progress.push(p.processed) })
 
     // nodes 2 + resources 1 + skills 1 + workflows 1
     expect(result.assetCount).toBe(5)
@@ -148,6 +154,12 @@ describe('buildAssetIndex', () => {
     expect(state!.assetCount).toBe(5)
     expect(state!.edgeCount).toBe(1)
     expect(state!.schemaVersion).toBe(ASSET_INDEX_SCHEMA_VERSION)
+    expect(state).toMatchObject({
+      sourceCommit: source.commit,
+      sourceBranch: source.branch,
+      sourceFetchedAt: source.fetchedAt,
+      sourceMode: source.mode,
+    })
 
     const db = new DatabaseSync(dbPath, { readOnly: true })
     try {
@@ -158,6 +170,15 @@ describe('buildAssetIndex', () => {
       expect(tables).toContain('assets')
       expect(tables).toContain('asset_fts')
       expect(tables).toContain('asset_edges')
+      expect(tables).toContain('index_meta')
+
+      const meta = db.prepare('SELECT source_commit, source_branch, source_fetched_at, source_mode FROM index_meta WHERE id = 1').get() as any
+      expect(meta).toEqual({
+        source_commit: source.commit,
+        source_branch: source.branch,
+        source_fetched_at: source.fetchedAt,
+        source_mode: source.mode,
+      })
 
       const row = db
         .prepare('SELECT id, kind, path, name, summary, body, meta, mtime_iso FROM assets WHERE name = ?')

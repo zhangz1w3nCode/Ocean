@@ -5,6 +5,7 @@
 // language / webServerEnabled / reference.* / 未知键一律保留。
 
 export type AssetIndexState = 'idle' | 'building' | 'ready' | 'failed'
+export type AssetIndexSourceMode = 'remote-ref' | 'local-head' | 'worktree'
 
 export interface AssetIndexStatus {
   enabled: boolean
@@ -17,6 +18,11 @@ export interface AssetIndexStatus {
   sizeBytes: number
   errorCode: string | null
   errorDetail: string | null
+  sourceCommit: string | null
+  sourceBranch: string | null
+  sourceFetchedAt: string | null
+  sourceMode: AssetIndexSourceMode | null
+  dirtyWorktreeCount: number
 }
 
 export interface AssetIndexStatusResponse {
@@ -72,6 +78,7 @@ export const parseAssetIndexStatus = (raw: unknown): AssetIndexStatus | null => 
   if (!isRecord(raw)) return null
   const state = raw.state
   if (state !== 'idle' && state !== 'building' && state !== 'ready' && state !== 'failed') return null
+  const sourceMode = raw.sourceMode
   return {
     enabled: raw.enabled === true,
     state,
@@ -83,6 +90,15 @@ export const parseAssetIndexStatus = (raw: unknown): AssetIndexStatus | null => 
     sizeBytes: toCount(raw.sizeBytes),
     errorCode: typeof raw.errorCode === 'string' && raw.errorCode ? raw.errorCode : null,
     errorDetail: typeof raw.errorDetail === 'string' && raw.errorDetail ? raw.errorDetail : null,
+    sourceCommit: typeof raw.sourceCommit === 'string' && /^[0-9a-f]{40}$/i.test(raw.sourceCommit)
+      ? raw.sourceCommit.toLowerCase()
+      : null,
+    sourceBranch: typeof raw.sourceBranch === 'string' && raw.sourceBranch ? raw.sourceBranch : null,
+    sourceFetchedAt: toIsoOrNull(raw.sourceFetchedAt),
+    sourceMode: sourceMode === 'remote-ref' || sourceMode === 'local-head' || sourceMode === 'worktree'
+      ? sourceMode
+      : null,
+    dirtyWorktreeCount: toCount(raw.dirtyWorktreeCount),
   }
 }
 
@@ -96,6 +112,49 @@ export const formatIndexTimestamp = (iso: string | null): string | null => {
 }
 
 const formatCount = (value: number): string => value.toLocaleString('en-US')
+
+export const shortIndexCommit = (commit: string | null): string | null =>
+  commit ? commit.slice(0, 7) : null
+
+/** 索引数据源说明：远端 commit / 本地 HEAD / 工作树三种回落都显式可见。 */
+export const assetIndexSourceLine = (
+  t: AssetIndexTranslate,
+  status: AssetIndexStatus,
+): string | null => {
+  const commit = shortIndexCommit(status.sourceCommit)
+  const branch = status.sourceBranch
+  if (status.sourceMode === 'remote-ref' && commit) {
+    const time = formatIndexTimestamp(status.sourceFetchedAt)
+    return time
+      ? t('index.source.remote', { commit, branch: branch ?? '—', time })
+      : t('index.source.remoteNoTime', { commit, branch: branch ?? '—' })
+  }
+  if (status.sourceMode === 'local-head') {
+    return commit
+      ? t('index.source.localHead', { commit, branch: branch ?? '—' })
+      : t('index.source.localHeadNoCommit')
+  }
+  if (status.sourceMode === 'worktree') {
+    return commit
+      ? t('index.source.worktreeAt', { commit, branch: branch ?? '—' })
+      : t('index.source.worktree')
+  }
+  return null
+}
+
+/** 远端索引下工作树的未提交项不会进入索引，必须显式提示。 */
+export const assetIndexDirtyLine = (
+  t: AssetIndexTranslate,
+  status: AssetIndexStatus,
+): string | null => {
+  if (status.sourceMode === 'worktree') {
+    return t('index.source.worktreeIncludesChanges')
+  }
+  if (status.dirtyWorktreeCount > 0 && (status.state === 'ready' || status.state === 'failed')) {
+    return t('index.source.dirty', { count: formatCount(status.dirtyWorktreeCount) })
+  }
+  return null
+}
 
 export const assetIndexProgressPercent = (status: AssetIndexStatus | null): number => {
   if (!status || status.state !== 'building') return 0
@@ -128,17 +187,23 @@ export const assetIndexStatusLine = (
     const detail = status.total > 0
       ? t('index.processed', { processed: formatCount(status.processed), total: formatCount(status.total) })
       : t('index.processedUnknown', { processed: formatCount(status.processed) })
-    return `${t('index.state.building')} · ${detail}`
+    const line = `${t('index.state.building')} · ${detail}`
+    const source = assetIndexSourceLine(t, status)
+    return source ? `${line} · ${source}` : line
   }
   if (status.state === 'ready') {
     const time = formatIndexTimestamp(status.builtAt)
     const detail = time
       ? t('index.readyDetail', { count: formatCount(status.assetCount), time })
       : t('index.readyDetailNoTime', { count: formatCount(status.assetCount) })
-    return `${t('index.state.ready')} · ${detail}`
+    const line = `${t('index.state.ready')} · ${detail}`
+    const source = assetIndexSourceLine(t, status)
+    return source ? `${line} · ${source}` : line
   }
   if (status.state === 'failed') {
-    return `${t('index.state.failed')} · ${assetIndexErrorText(t, status)}`
+    const line = `${t('index.state.failed')} · ${assetIndexErrorText(t, status)}`
+    const source = assetIndexSourceLine(t, status)
+    return source ? `${line} · ${source}` : line
   }
   return t('index.state.idle')
 }
