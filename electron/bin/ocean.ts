@@ -26,7 +26,7 @@ import { handleReference, referenceHelp, validateReferenceArgs } from '../source
 import { handleIndex } from '../source/cli/index'
 import { handleAssetSearch } from '../source/cli/assetSearch'
 import { structuralWriteBlock } from '../core/asset-write'
-import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
+import { out, rawOut, printDataTable, printList, printJson, printAction, UsageError, requirePositional, readContent, readUpdateContent, setHelpJsonCapture, getHelpJsonCapture } from '../source/cli/common'
 import { box, treeBox, wrapBlock } from '../source/cli/ui'
 
 // ---------------------------------------------------------------------------
@@ -1119,6 +1119,12 @@ async function main(): Promise<void> {
 // workflow: execution commands + design commands
 // ---------------------------------------------------------------------------
 
+function requiredWorkflowFlag(args: ReturnType<typeof parseArgs>, key: string, usage: string): string {
+  const value = args.flags[key]
+  if (typeof value !== 'string' || !value.trim()) throw new UsageError(`缺少参数 --${key}：${usage}`)
+  return value
+}
+
 async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>): Promise<void> {
   const cmd = args.subcommand
 
@@ -1202,8 +1208,9 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     }
 
     case 'fail': {
-      const id = args.flags.instance as string
-      const reason = args.flags.reason as string
+      const usage = 'ocean workflow fail --instance <id> --reason <string>'
+      const id = requiredWorkflowFlag(args, 'instance', usage)
+      const reason = requiredWorkflowFlag(args, 'reason', usage)
       const wf = instanceWorkflow(root, id)
       args.flags.json ? printJson({ message: fail(root, wf, id, reason), reason }) : printMarkdownTable(fail(root, wf, id, reason))
       break
@@ -1336,9 +1343,10 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     }
 
     case 'connect': {
-      const name = args.positional[0]
-      const from = args.flags.from as string
-      const to = args.flags.to as string
+      const usage = 'ocean workflow connect <name> --from <id> --to <id> [--branch <name>]'
+      const name = requirePositional(args, 0, '<name>', usage)
+      const from = requiredWorkflowFlag(args, 'from', usage)
+      const to = requiredWorkflowFlag(args, 'to', usage)
       const branch = typeof args.flags.branch === 'string' ? args.flags.branch : undefined
       const edgeId = wfGraph.connect(root, name, from, to, branch)
       args.flags.json ? printJson({ action: 'connected', edgeId }) : printAction('connected', { edgeId })
@@ -1346,9 +1354,10 @@ async function handleWorkflow(root: string, args: ReturnType<typeof parseArgs>):
     }
 
     case 'add-branch': {
-      const name = args.positional[0]
-      const nodeId = args.flags.node as string
-      const branchName = args.flags.name as string
+      const usage = 'ocean workflow add-branch <name> --node <id> --name <name>'
+      const name = requirePositional(args, 0, '<name>', usage)
+      const nodeId = requiredWorkflowFlag(args, 'node', usage)
+      const branchName = requiredWorkflowFlag(args, 'name', usage)
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
       const branchId = wfGraph.addBranch(root, name, nodeId, branchName, description)
       args.flags.json ? printJson({ action: 'added', branchId }) : printAction('added', { branchId })
@@ -1579,7 +1588,7 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     }
     case 'create': {
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean node create <name>')
       const content = readContent(args.flags)
       const relationOverrides = validateReferenceArgs({ root, kind: 'nodes', name, content, flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
@@ -1589,7 +1598,7 @@ function handleNode(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     }
     case 'update': {
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean node update <name>')
       const content = readUpdateContent(args.flags, 'ocean node update')
       const relationOverrides = validateReferenceArgs({ root, kind: 'nodes', name, content, readContent: () => nodeCrud.read(root, name), flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
@@ -1822,7 +1831,7 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
       break
     }
     case 'create': {
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean resource create <name>')
       const content = readContent(args.flags)
       const relationOverrides = validateReferenceArgs({ root, kind: 'resources', name, content, flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
@@ -1832,7 +1841,7 @@ function handleResource(root: string, args: ReturnType<typeof parseArgs>): void 
       break
     }
     case 'update': {
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean resource update <name>')
       const content = readUpdateContent(args.flags, 'ocean resource update')
       const relationOverrides = validateReferenceArgs({ root, kind: 'resources', name, content, readContent: () => resourceCrud.read(root, name), flagsMulti: args.flagsMulti })
       const type = typeof args.flags.type === 'string' ? args.flags.type : undefined
@@ -1941,7 +1950,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     }
     case 'create': {
       assertCodexAgentFlags()
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean agent create <name>')
       const content = readContent(args.flags)
       const relationOverrides = validateReferenceArgs({ root, kind: 'agents', name, content, flagsMulti: args.flagsMulti })
       const res = agentCrud.create(root, name, content, {
@@ -1959,7 +1968,7 @@ function handleAgent(root: string, args: ReturnType<typeof parseArgs>): void {
     }
     case 'update': {
       assertCodexAgentFlags()
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean agent update <name>')
       const content = readUpdateContent(args.flags, 'ocean agent update')
       const relationOverrides = validateReferenceArgs({ root, kind: 'agents', name, content, readContent: () => agentCrud.read(root, name), flagsMulti: args.flagsMulti })
       const res = agentCrud.update(root, name, content, {
@@ -2020,7 +2029,7 @@ function handleSkill(root: string, args: ReturnType<typeof parseArgs>): void {
       break
     }
     case 'update': {
-      const name = args.positional[0]
+      const name = requirePositional(args, 0, '<name>', 'ocean skill update <name>')
       const content = readUpdateContent(args.flags, 'ocean skill update')
       const relationOverrides = validateReferenceArgs({ root, kind: 'skills', name, content, readContent: () => skillCrud.read(root, name), flagsMulti: args.flagsMulti })
       const description = typeof args.flags.description === 'string' ? args.flags.description : undefined
