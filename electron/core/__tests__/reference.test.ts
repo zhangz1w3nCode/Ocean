@@ -9,6 +9,7 @@ import {
   validateAssetReferences,
   type AssetReference,
 } from '../reference'
+import type { AssetKind } from '../review-paths'
 
 const refs = (value: ReturnType<typeof parseAssetReferences>): AssetReference[] =>
   value.map(({ type, name, relation }) => ({ type, name, ...(relation ? { relation } : {}) }))
@@ -84,6 +85,62 @@ describe('reference parser', () => {
     ])
   })
 
+  it('路径式 .kind/<name> 对六类 kind 一致生效（带不带 .md 均可）', () => {
+    const cases: Array<{ kind: AssetKind; noMd: string; withMd: string; expected: AssetReference }> = [
+      { kind: 'nodes', noMd: '.nodes/a', withMd: '.nodes/a.md', expected: { type: 'nodes', name: 'a' } },
+      { kind: 'resources', noMd: '.resources/r', withMd: '.resources/r.md', expected: { type: 'resources', name: 'r' } },
+      { kind: 'agents', noMd: '.agents/g', withMd: '.agents/g.md', expected: { type: 'agents', name: 'g' } },
+      { kind: 'knowledges', noMd: '.knowledges/k', withMd: '.knowledges/k.md', expected: { type: 'knowledges', name: 'k' } },
+      { kind: 'skills', noMd: '.skills/s', withMd: '.skills/s.md', expected: { type: 'skills', name: 's' } },
+      { kind: 'workflows', noMd: '.workflows/w', withMd: '.workflows/w.md', expected: { type: 'workflows', name: 'w' } },
+    ]
+    for (const item of cases) {
+      for (const form of [item.noMd, item.withMd]) {
+        const report = parseAssetReferencesDetailed('nodes', '[[' + '`' + form + '`' + ']]')
+        expect(report.references, `${item.kind} 路径式 ${form}`).toEqual([item.expected])
+        expect(report.ignored, `${item.kind} 路径式 ${form}`).toEqual([])
+        expect(report.unresolved, `${item.kind} 路径式 ${form}`).toEqual([])
+      }
+    }
+  })
+
+  it('省略前导点的复数路径 kind/<name> 也支持不带扩展名', () => {
+    const cases: Array<[string, AssetReference]> = [
+      ['[[`nodes/a`]]', { type: 'nodes', name: 'a' }],
+      ['[[`resources/r`]]', { type: 'resources', name: 'r' }],
+      ['[[`agents/g`]]', { type: 'agents', name: 'g' }],
+      ['[[`knowledges/k`]]', { type: 'knowledges', name: 'k' }],
+      ['[[`skills/s`]]', { type: 'skills', name: 's' }],
+      ['[[`workflows/w`]]', { type: 'workflows', name: 'w' }],
+    ]
+    for (const [body, expected] of cases) {
+      expect(parseAssetReferences('nodes', body), body).toEqual([expected])
+    }
+  })
+
+  it('裸名仅对技能/流程生效；其余 kind 的裸名进入 unresolved 而非静默丢弃', () => {
+    expect(parseAssetReferences('nodes', '[[foo]]', { skills: ['foo'], workflows: [] })).toEqual([{ type: 'skills', name: 'foo' }])
+    expect(parseAssetReferences('nodes', '[[foo]]', { skills: [], workflows: ['foo'] })).toEqual([{ type: 'workflows', name: 'foo' }])
+    const report = parseAssetReferencesDetailed('nodes', '[[foo]]', { skills: [], workflows: [] })
+    expect(report.references).toEqual([])
+    expect(report.unresolved).toEqual([{ raw: 'foo', reason: 'unknown-bare-name' }])
+  })
+
+  it('workflow 的 flow.json 全局节点支持旧 .nodes/ 前缀（带不带 .md）', () => {
+    const flowJson = JSON.stringify({
+      nodes: [
+        { type: 'business', data: { nodeRefPath: '.nodes/a.md' } },
+        { type: 'business', data: { nodeRefPath: '.nodes/b' } },
+        { type: 'local', data: { nodeRefPath: 'workflows/w/nodes/local.md' } },
+      ],
+    })
+    const report = parseAssetReferencesDetailed('workflows', '', { name: 'w', flowJson })
+    expect(report.references).toEqual([
+      { type: 'nodes', name: 'a' },
+      { type: 'nodes', name: 'b' },
+    ])
+  })
+
   it('裸名字先查技能再查工作流；同名歧义不进入 reference 而进入 unresolved', () => {
     const report = parseAssetReferencesDetailed('nodes', '[[同名]] [[只有流程]] [[未知]]', {
       skills: ['同名'],
@@ -102,6 +159,13 @@ describe('reference parser', () => {
         ],
       },
       { raw: '未知', reason: 'unknown-bare-name' },
+    ])
+  })
+
+  it('路径式 .kind/<name> 的悬空目标仍照常产生引用（dangling 交给 doctor，不在解析期丢弃）', () => {
+    expect(parseAssetReferences('nodes', '[[`.nodes/missing`]] [[`.agents/ghost.md`]]')).toEqual([
+      { type: 'nodes', name: 'missing' },
+      { type: 'agents', name: 'ghost' },
     ])
   })
 
@@ -301,6 +365,26 @@ describe('reference frontmatter and validation', () => {
     ])
     expect(renderReferenceFrontmatter('# no frontmatter\n', [])).toBe('# no frontmatter\n')
     expect(renderReferenceFrontmatter(rendered, [])).not.toContain('reference:')
+  })
+
+  it('workflow 的 flow.json 旧 .nodes/ 前缀在保存重写时写入 node reference', () => {
+    const rewritten = rewriteAssetReferences({
+      kind: 'workflows',
+      name: 'w',
+      content: '---\nname: w\n---\n\n正文\n',
+      flowJson: JSON.stringify({
+        nodes: [
+          { type: 'business', data: { nodeRefPath: '.nodes/a.md' } },
+          { type: 'business', data: { nodeRefPath: '.nodes/b' } },
+        ],
+      }),
+    })
+    expect(rewritten.error).toBeUndefined()
+    expect(rewritten.references).toEqual([
+      { type: 'nodes', name: 'a' },
+      { type: 'nodes', name: 'b' },
+    ])
+    expect(rewritten.content).toContain('reference: [{ type: nodes, name: a }, { type: nodes, name: b }]')
   })
 
   it('flow mapping 中的逗号、括号等字符会安全引用并能原样读回', () => {

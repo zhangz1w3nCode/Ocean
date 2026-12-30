@@ -366,6 +366,7 @@ export interface DoctorReport {
   dangling: ReferenceGraphNode[]
   ambiguous: DoctorSourceLink[]
   malformed: DoctorSourceLink[]
+  unresolved: DoctorSourceLink[]
   legacyPrefixes: DoctorLegacyPrefix[]
   ignored: DoctorSourceLink[]
   scanIgnored: AssetScanIgnored[]
@@ -431,6 +432,7 @@ export function buildDoctorReport(root: string): DoctorReport {
   const flowErrors: DoctorDiagnostic[] = []
   const ambiguous: DoctorSourceLink[] = []
   const malformed: DoctorSourceLink[] = []
+  const unresolved: DoctorSourceLink[] = []
   const legacyPrefixes: DoctorLegacyPrefix[] = []
   const ignored: DoctorSourceLink[] = []
 
@@ -449,6 +451,7 @@ export function buildDoctorReport(root: string): DoctorReport {
     for (const link of parsed.unresolved) {
       if (link.reason === 'ambiguous-bare-name') ambiguous.push({ from, raw: link.raw, reason: link.reason })
       else if (link.reason === 'malformed-wikilink') malformed.push({ from, raw: link.raw, reason: link.reason })
+      else unresolved.push({ from, raw: link.raw, reason: link.reason })
     }
     for (const legacy of findLegacyPrefixLinks(asset.content)) {
       legacyPrefixes.push({ from, raw: legacy.raw, prefix: legacy.prefix })
@@ -476,6 +479,7 @@ export function buildDoctorReport(root: string): DoctorReport {
   const warnings =
     ambiguous.length +
     malformed.length +
+    unresolved.length +
     legacyPrefixes.length +
     ignored.length +
     scan.ignored.length +
@@ -494,6 +498,7 @@ export function buildDoctorReport(root: string): DoctorReport {
     dangling,
     ambiguous,
     malformed,
+    unresolved,
     legacyPrefixes,
     ignored,
     scanIgnored: scan.ignored,
@@ -597,6 +602,12 @@ function printDoctorText(report: DoctorReport): void {
     '畸形 [[（warning）',
     ['来源', '原文'],
     report.malformed.map((link) => [`${link.from.kind}/${link.from.name}`, link.raw]),
+    '（无）',
+  )
+  section(
+    '无法解析引用（warning）',
+    ['来源', '原因', '原文'],
+    report.unresolved.map((link) => [`${link.from.kind}/${link.from.name}`, link.reason || '-', link.raw]),
     '（无）',
   )
   section(

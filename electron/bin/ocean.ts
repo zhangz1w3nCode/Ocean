@@ -126,11 +126,50 @@ function stripFrontmatter(text: string): string {
 
 // 写入结果输出：托管开启时内容只进队列 → 输出 queued <kind>/<name>/<ts>；未托管沿用 created/updated
 // 托管态但内容与线上无差异（剥离审核字段后逐文件相同）→ 「与线上无差异，未入队」，没有快照时间戳。
+const REFERENCE_UNRESOLVED_TEXT: Record<string, string> = {
+  'ambiguous-bare-name': '裸名歧义（技能与流程同名）',
+  'unknown-bare-name': '未知裸名（技能/流程名称索引中没有）',
+  'invalid-path': '非法路径',
+  'malformed-wikilink': '畸形 WikiLink',
+}
+
+// 把正文里没有进入引用图的链接说出来：[[...]] 被静默丢弃时用户会以为引用生效了，
+// 实际却既不建边也不报错。library/codebase/index/局部节点属于设计上的非资产链接，
+// 由 doctor 的 ignored 清单统一审计；这里只提示解析失败与 non-asset 的链接。
+function referenceWriteNotes(res: {
+  referenceWarnings?: Array<{ code?: string; message: string }>
+  referenceUnresolved?: Array<{ raw: string; reason: string }>
+  referenceIgnored?: Array<{ raw: string; reason: string }>
+}): string[] {
+  const notes: string[] = []
+  for (const diagnostic of res.referenceWarnings ?? []) {
+    // malformed-wikilink 已在 referenceUnresolved 中逐条给出，避免重复提示。
+    if (diagnostic.code === 'malformed-wikilink') continue
+    notes.push(diagnostic.message)
+  }
+  for (const link of res.referenceUnresolved ?? []) {
+    notes.push(`引用未进入引用图: ${link.raw}（${REFERENCE_UNRESOLVED_TEXT[link.reason] ?? link.reason}）`)
+  }
+  for (const link of res.referenceIgnored ?? []) {
+    if (link.reason !== 'non-asset') continue
+    notes.push(`未识别的引用（不进入引用图）: ${link.raw}`)
+  }
+  return notes
+}
+
 function printWriteResult(
   json: boolean,
   kind: string,
   name: string,
-  res: { queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[] },
+  res: {
+    queued?: boolean
+    timestamp?: string
+    unchanged?: boolean
+    skippedBinaryFiles?: string[]
+    referenceWarnings?: Array<{ code?: string; message: string }>
+    referenceUnresolved?: Array<{ raw: string; reason: string }>
+    referenceIgnored?: Array<{ raw: string; reason: string }>
+  },
   action: 'created' | 'updated' | 'generated' | 'saved' | 'imported',
   label?: string,
 ): void {
@@ -139,6 +178,7 @@ function printWriteResult(
   const skippedNote = skipped.length > 0
     ? `${skipped.length} 个非文本文件未纳入审核快照（原文件保持不变）: ${skipped.join(', ')}`
     : ''
+  for (const note of referenceWriteNotes(res)) process.stderr.write(`提示: ${note}\n`)
   if (res.unchanged) {
     if (json) {
       if (skippedNote) process.stderr.write(`提示: ${skippedNote}\n`)

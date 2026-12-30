@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { renderReferenceFrontmatter, type AssetReference } from '../reference'
+import { readDeclaredReferences, renderReferenceFrontmatter, type AssetReference } from '../reference'
 import { initReviewGit } from '../review-git'
 
 /**
@@ -180,6 +180,21 @@ describe.skipIf(!CLI_EXISTS)('ocean reference graph --center（子进程）', ()
 })
 
 describe.skipIf(!CLI_EXISTS)('ocean reference doctor 退出码（子进程）', () => {
+  it('未知裸名进入 unresolved 清单（warning，不阻断 exit 0）', () => {
+    const root = project()
+    write(root, 'nodes/odd.md', asset('odd', [], '[[unknownbare]]'))
+    const r = run(root, ['reference', 'doctor', '--json'])
+    expect(r.code).toBe(0)
+    const report = JSON.parse(r.stdout)
+    expect(report.unresolved).toContainEqual({
+      from: { kind: 'nodes', name: 'odd', path: 'nodes/odd.md' },
+      raw: 'unknownbare',
+      reason: 'unknown-bare-name',
+    })
+    expect(report.ok).toBe(true)
+  })
+
+
   it('干净项目 exit 0', () => {
     const root = fixture()
     const r = run(root, ['reference', 'doctor', '--json'])
@@ -305,6 +320,15 @@ describe.skipIf(!CLI_EXISTS)('create/update 的 --reference 校验（子进程�
     expect(fs.readFileSync(path.join(root, '.ocean', 'workflows', 'wf', 'WORKFLOW.md'), 'utf-8')).toContain('reference: [{ type: nodes, name: t }]')
   })
 
+  it('路径式 .kind 引用与 --reference 目标不一致 → exit 2 且不写盘', () => {
+    const root = project()
+    const r = run(root, ['node', 'create', 'mm', '--content', '[[`.nodes/a`]]', '--reference', 'nodes:b'])
+    expect(r.code).toBe(2)
+    expect(r.stderr).toContain('正文有、--reference 缺少')
+    expect(r.stderr).toContain('--reference 有、正文没有')
+    expect(fs.existsSync(path.join(root, '.ocean', 'nodes', 'mm.md'))).toBe(false)
+  })
+
   it('update 校验失败时线上文件逐字节不变', () => {
     const root = base()
     const before = fs.readFileSync(path.join(root, '.ocean', 'nodes', 't.md'), 'utf-8')
@@ -314,6 +338,48 @@ describe.skipIf(!CLI_EXISTS)('create/update 的 --reference 校验（子进程�
   })
 })
 
+
+describe.skipIf(!CLI_EXISTS)('正文 [[...]] 六类路径式引用（子进程）', () => {
+  it('node/agent/resource 目标用 .kind/<name> 路径式会写入 reference 边', () => {
+    const root = project()
+    const body = '[[`.nodes/tgt.md`]] [[`.agents/agt`]] [[`.resources/res.md`]]'
+    const r = run(root, ['node', 'create', 'src', '--content', body])
+    expect(r.code).toBe(0)
+    const file = fs.readFileSync(path.join(root, '.ocean', 'nodes', 'src.md'), 'utf-8')
+    expect(readDeclaredReferences(file).references).toEqual([
+      ref('nodes', 'tgt'),
+      ref('agents', 'agt'),
+      ref('resources', 'res'),
+    ])
+  })
+
+  it('六类路径式（带不带 .md）都能与 --reference 对齐；skill 路径式不再报空引用', () => {
+    const root = project()
+    const cases: Array<[string, string]> = [
+      ['[[`.nodes/t`]]', 'nodes:t'],
+      ['[[`.resources/r.md`]]', 'resources:r'],
+      ['[[`.agents/g`]]', 'agents:g'],
+      ['[[`.knowledges/k.md`]]', 'knowledges:k'],
+      ['[[`.skills/s/SKILL.md`]]', 'skills:s'],
+      ['[[`.workflows/w.md`]]', 'workflows:w'],
+    ]
+    for (const [idx, [body, flag]] of cases.entries()) {
+      const r = run(root, ['node', 'create', `ref-${idx}`, '--content', body, '--reference', flag])
+      expect(r.code, `${body} -> ${flag}: ${JSON.stringify(r.stderr)}`).toBe(0)
+    }
+  })
+
+  it('无法解析的 [[...]] 不静默丢弃：stderr 明确提示且不写 reference', () => {
+    const root = project()
+    const r = run(root, ['node', 'create', 'bad', '--content', '[[unknown]] [[`weird/thing`]]'])
+    expect(r.code).toBe(0)
+    expect(r.stderr).toContain('引用未进入引用图')
+    expect(r.stderr).toContain('未知裸名')
+    expect(r.stderr).toContain('未识别的引用')
+    const file = fs.readFileSync(path.join(root, '.ocean', 'nodes', 'bad.md'), 'utf-8')
+    expect(readDeclaredReferences(file).references).toEqual([])
+  })
+})
 
 describe.skipIf(!CLI_EXISTS)('ocean reference init（子进程）', () => {
   it('未托管：exit 2 并提示先 ocean review init', () => {

@@ -1,6 +1,6 @@
 import { parseDocument } from 'yaml'
 import { formatYamlScalar, patchFrontmatter, splitFrontmatter } from './frontmatter-patch'
-import { type AssetKind, isAssetKind } from './review-paths'
+import { ASSET_KINDS, type AssetKind, isAssetKind } from './review-paths'
 
 export interface AssetReference {
   type: AssetKind
@@ -140,11 +140,19 @@ function validName(name: string): boolean {
   return !name.split('/').some((seg) => !seg || seg === '.' || seg === '..')
 }
 
+// 六类资产的磁盘目录都带前导点（.ocean/.<kind>/…）。正文路径式引用允许直接写
+// `.kind/<name>`，统一归一到复数 kind 后再按 kind 解析；同时保留历史别名
+// .pi/agents/ 与 .claude/skills/。之前只归一了 .knowledges/.workflows，导致
+// .nodes/.resources/.agents/.skills 被当成未知 kind（non-asset）而静默丢弃。
+const DOT_KIND_PREFIXES: ReadonlyArray<readonly [string, AssetKind]> =
+  ASSET_KINDS.map((kind) => [`.${kind}/`, kind] as const)
+
 function normalizeLegacyPrefix(rawPath: string): string {
-  if (rawPath.startsWith('.knowledges/')) return `knowledges/${rawPath.slice('.knowledges/'.length)}`
+  for (const [prefix, kind] of DOT_KIND_PREFIXES) {
+    if (rawPath.startsWith(prefix)) return `${kind}/${rawPath.slice(prefix.length)}`
+  }
   if (rawPath.startsWith('.pi/agents/')) return `agents/${rawPath.slice('.pi/agents/'.length)}`
   if (rawPath.startsWith('.claude/skills/')) return `skills/${rawPath.slice('.claude/skills/'.length)}`
-  if (rawPath.startsWith('.workflows/')) return `workflows/${rawPath.slice('.workflows/'.length)}`
   return rawPath
 }
 
@@ -189,10 +197,12 @@ function resolveReferencePath(rawPath: string): PathResolution {
       : { status: 'unresolved', reason: 'invalid-path' }
   }
 
+  // 单文件资产（nodes/resources/agents/knowledges）：路径式 `.kind/<name>`，
+  // 带不带 .md 都可。末尾 `/` 表示库级目录链接，不是单文件资产引用。
+  if (hasTrailingSlash || segs.length < 2) return { status: 'ignored', reason: 'non-asset' }
+
   if (kind === 'knowledges') {
-    if (segs.length < 2 || !segs[segs.length - 1].toLowerCase().endsWith('.md')) {
-      return { status: 'ignored', reason: 'non-asset' }
-    }
+    // 知识允许 domain 子目录，按剩余段拼成相对路径（同样允许省略 .md）。
     const name = segs.slice(1).join('/').replace(/\.md$/i, '')
     if (name.toLowerCase() === 'index') return { status: 'ignored', reason: 'index' }
     return validName(name)
@@ -200,9 +210,8 @@ function resolveReferencePath(rawPath: string): PathResolution {
       : { status: 'unresolved', reason: 'invalid-path' }
   }
 
-  if (segs.length !== 2 || !segs[1].toLowerCase().endsWith('.md')) {
-    return { status: 'ignored', reason: 'non-asset' }
-  }
+  // nodes/resources/agents：单文件资产名不允许含 '/'。
+  if (segs.length !== 2) return { status: 'ignored', reason: 'non-asset' }
   const name = segs[1].replace(/\.md$/i, '')
   return validName(name)
     ? { status: 'resolved', reference: { type: kind, name } }
