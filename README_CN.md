@@ -219,7 +219,7 @@ ocean task read <任务名>
 
 ### 引用图与 `--reference`
 
-`ocean reference` 始终读线上 `.ocean/`（磁盘当前内容），每次全量扫描、不缓存：
+`ocean reference` 优先查询资产索引；`index.json` 关闭、索引缺失或 schema 不符时，回落扫描线上 `.ocean/`（磁盘当前内容）。实际数据源会写到 stderr：`source: index|scan`：
 
 ```bash
 ocean reference in nodes/example             # 入向 / 反向边：哪些资产指向我
@@ -231,7 +231,7 @@ ocean reference doctor --json                # 有 error 级问题时 exit 1
 ocean reference init --json                  # 存量资产补 reference 并入审核队列（仅托管项目；幂等）
 ```
 
-`impact` 只扫描六类设计资产，不含工作流实例与运行期产物。未给 `--depth` 时读取 `.ocean/setting/general.json` 的 `reference.graphDepth`（默认 1）；非正整数 `--depth` 会带提示回落到该配置/默认深度。`graph --format json` 就是 core 的 `{ nodes, edges }`；`dot` / `mermaid` 只做格式转换。给了 `--center <kind>/<name>` 时，`graph` 输出以它为中心、`--depth` 层内的局部子图（无向：入边 + 出边；默认读 `reference.graphDepth`）；不给 `--center` 时输出完整图，此时单独传 `--depth` 是用法错误（exit 2）。
+`impact` 只扫描六类设计资产，不含工作流实例与运行期产物。未给 `--depth` 时读取 `.ocean/setting/general.json` 的 `reference.graphDepth`（默认 1）；非正整数 `--depth` 会带提示回落到该配置/默认深度。`in`、`out`、`impact`、`graph` 都优先查询资产索引，索引不可用时回落线上扫描。`graph --format json` 就是 core 的 `{ nodes, edges }`；`dot` / `mermaid` 只做格式转换。给了 `--center <kind>/<name>` 时，`graph` 输出以它为中心、`--depth` 层内的局部子图（无向：入边 + 出边；默认读 `reference.graphDepth`）；不给 `--center` 时输出完整图，此时单独传 `--depth` 是用法错误（exit 2）。
 
 五类资产的 `create` / `update` 与 `workflow save` 支持可重复的 `--reference <kind>:<name>[:<label>]`。它是校验参数：`kind` + `name` 集合必须与正文 `[[...]]` 解析结果完全一致。正文有、参数漏，参数有、正文没有，或正文无引用却传了 `--reference`，都是用法错误（exit 2），不写盘。`label` 不参与集合比较；带 label 时会覆盖该目标落库的 `relation`（正文 `|旧` 变成 `relation: 新`；正文无 label 时补上 CLI 的 label）。CLI 不改写正文。`doctor` 对 error 级问题 exit 1，包括悬空目标（指向不存在的资产）；同名歧义裸名、畸形 `[[`、旧前缀与 ignored 链接按 warning 处理。
 

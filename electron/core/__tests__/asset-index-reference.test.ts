@@ -17,7 +17,9 @@ import {
   buildReferenceGraph,
   impact as scanImpact,
   referenceNeighbors,
+  subgraphAround,
 } from '../reference-graph'
+import { formatDot, formatMermaid } from '../../source/cli/reference'
 import { renderReferenceFrontmatter } from '../reference'
 import { searchDomains } from '../knowledge'
 import { resolveAssetIndexDbPath } from '../asset-index'
@@ -161,6 +163,33 @@ describe('asset-index-reference: 索引查询与旧 scan 对拍', () => {
     )
     // 中心不存在 → 空图
     expect(indexGraph(dbPath, { center: { kind: 'nodes', name: 'nope' }, depth: 1 })).toEqual({ nodes: [], edges: [] })
+  })
+
+  it('CLI graph 的 index/scan 数据在 JSON、dot、mermaid 三种格式上全等', () => {
+    const root = fixture()
+    const { dbPath } = buildIndex(root)
+    const scan = buildReferenceGraph(scanAssets(root))
+    const cases: Array<{
+      options?: { center: { kind: 'nodes'; name: string }; depth: number }
+      scanGraph: ReturnType<typeof buildReferenceGraph>
+    }> = [
+      { scanGraph: scan },
+      {
+        options: { center: { kind: 'nodes', name: 'a' }, depth: 1 },
+        scanGraph: subgraphAround(scan, 'nodes', 'a', 1),
+      },
+      {
+        options: { center: { kind: 'nodes', name: 'a' }, depth: 2 },
+        scanGraph: subgraphAround(scan, 'nodes', 'a', 2),
+      },
+    ]
+    for (const { options, scanGraph } of cases) {
+      const indexed = indexGraph(dbPath, options)
+      expect(sortedNodes(indexed.nodes)).toEqual(sortedNodes(scanGraph.nodes))
+      expect(sortedEdges(indexed.edges)).toEqual(sortedEdges(scanGraph.edges))
+      expect(formatDot(indexed)).toBe(formatDot(scanGraph))
+      expect(formatMermaid(indexed)).toBe(formatMermaid(scanGraph))
+    }
   })
 
   it('domains 与 searchDomains 同形（含祖先 domain 与 keyword 匹配）', () => {

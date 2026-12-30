@@ -219,7 +219,7 @@ ocean task read <task-name>
 
 ### Reference graph and `--reference`
 
-`ocean reference` always reads the live `.ocean/` on disk, rescans every call, and never caches:
+`ocean reference` queries the asset index first. When `index.json` is disabled, the index is missing, or its schema does not match, it falls back to scanning the live `.ocean/` on disk; the source used for each query is written to stderr as `source: index|scan`:
 
 ```bash
 ocean reference in nodes/example             # inbound / reverse: who points at this asset
@@ -231,7 +231,7 @@ ocean reference doctor --json                # exit 1 when error-level issues ex
 ocean reference init --json                  # backfill reference for existing assets into the review queue (managed projects only; idempotent)
 ```
 
-`impact` scans only the six design asset kinds, so workflow instances and run-time artifacts are excluded. Without `--depth` it reads `reference.graphDepth` from `.ocean/setting/general.json` (default 1); a non-positive or non-integer `--depth` falls back to that configured/default depth with a warning. `graph --format json` is exactly the core `{ nodes, edges }`; `dot` and `mermaid` only convert that graph. With `--center <kind>/<name>`, `graph` emits the local subgraph within `--depth` hops (undirected: inbound + outbound; default `reference.graphDepth`); without `--center` it emits the full graph, and passing `--depth` alone is a usage error (exit 2).
+`impact` scans only the six design asset kinds, so workflow instances and run-time artifacts are excluded. Without `--depth` it reads `reference.graphDepth` from `.ocean/setting/general.json` (default 1); a non-positive or non-integer `--depth` falls back to that configured/default depth with a warning. `in`, `out`, `impact`, and `graph` prefer the asset index and fall back to a live scan when the index is unavailable. `graph --format json` is exactly the core `{ nodes, edges }`; `dot` and `mermaid` only convert that graph. With `--center <kind>/<name>`, `graph` emits the local subgraph within `--depth` hops (undirected: inbound + outbound; default `reference.graphDepth`); without `--center` it emits the full graph, and passing `--depth` alone is a usage error (exit 2).
 
 `create` / `update` for the five single-asset namespaces and `workflow save` accept a repeatable `--reference <kind>:<name>[:<label>]`. It is a validation flag: the `kind` + `name` set must exactly match the references parsed from the body `[[...]]` links. A body link missing from `--reference`, a target supplied by `--reference` that the body does not contain, or `--reference` on a body with no links is a usage error (exit 2) and writes nothing. `label` is excluded from set comparison and, when present, overrides the persisted `relation` for that target (body `|old` becomes `relation: new`; a body link without a label gets the CLI label). The CLI does not rewrite the body. `doctor` exits 1 for error-level findings, including dangling targets (a reference to a missing asset); ambiguous bare names, malformed `[[`, legacy prefixes and ignored links are warnings.
 

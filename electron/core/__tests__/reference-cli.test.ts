@@ -18,6 +18,7 @@ import {
   parseGraphFormat,
   parseReferenceFlag,
   parseReferenceSelector,
+  referenceHelp,
   relationOverridesFrom,
   subgraphAround,
   validateReferenceArgs,
@@ -182,6 +183,13 @@ describe('subgraphAround（graph --center）', () => {
 })
 
 describe('depth / format 参数', () => {
+  it('help 说明索引优先与不可用回落扫描', () => {
+    const help = referenceHelp()
+    expect(help).toContain('索引优先')
+    expect(help).toContain('索引不可用时读线上 .ocean 全量扫描')
+    expect(help).not.toContain('每次全量扫描')
+  })
+
   it('--depth 只接受正整数', () => {
     expect(parseDepthFlag('3')).toBe(3)
     expect(parseDepthFlag(' 2 ')).toBe(2)

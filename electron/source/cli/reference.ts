@@ -1,4 +1,4 @@
-// ocean reference CLI 侧适配层：读线上 .ocean（磁盘当前内容），每次全量扫描，不缓存。
+// ocean reference CLI 侧适配层：查询命令优先读索引，索引不可用时回落线上 .ocean 全量扫描。
 //
 // 命令分工：
 // - in / out / impact：纯查询，分别取入向（反向边）、出向（正向边）、反向传递闭包；
@@ -44,6 +44,7 @@ import {
 } from '../../core/review-paths'
 import { resolveCliUserDataDir } from '../../core/asset-index-config'
 import {
+  graph as indexGraph,
   hasIndexNode,
   impact as indexImpact,
   neighbors as indexNeighbors,
@@ -764,22 +765,44 @@ export function handleReference(root: string, args: CliArgs): void {
       if (args.positional.length !== 0) throw new UsageError('ocean reference graph 不接受位置参数')
       const format = parseGraphFormat(args.flags.format)
       const center = args.flags.center
+      let selector: ReferenceSelector | undefined
+      let depth: number | undefined
       if (center === undefined) {
         if (args.flags.depth !== undefined) {
           throw new UsageError('--depth 需要与 --center 一起使用：ocean reference graph --center <kind>/<name> --depth <n>')
         }
-        printGraph(buildReferenceGraph(scanAssets(root)), format)
-        break
+      } else {
+        if (center === true) throw new UsageError('--center 缺少 <kind>/<name> 取值')
+        selector = parseReferenceSelector(String(center), 'ocean reference graph --center <kind>/<name>')
+        depth = parseDepthFlag(args.flags.depth)
+        if (args.flags.depth !== undefined && depth === undefined) {
+          process.stderr.write(INVALID_DEPTH_WARNING + '\n')
+        }
+        depth ??= readReferenceGraphDepth(root)
       }
-      if (center === true) throw new UsageError('--center 缺少 <kind>/<name> 取值')
-      const selector = parseReferenceSelector(String(center), 'ocean reference graph --center <kind>/<name>')
-      const graph = buildReferenceGraph(scanAssets(root))
-      requireGraphNode(graph, selector.kind, selector.name)
-      const depth = parseDepthFlag(args.flags.depth)
-      if (args.flags.depth !== undefined && depth === undefined) {
-        process.stderr.write(INVALID_DEPTH_WARNING + '\n')
+
+      const target = resolveIndexQueryTarget(root, resolveCliUserDataDir())
+      let graph: ReferenceGraph
+      let source: 'index' | 'scan'
+      if (target.available && target.dbPath) {
+        if (selector && !hasIndexNode(target.dbPath, selector.kind, selector.name)) {
+          throw new Error(`未找到资产: ${selector.kind}/${selector.name}（.ocean 中不存在该设计文件，也没有引用指向它）`)
+        }
+        graph = indexGraph(target.dbPath, selector ? { center: selector, depth } : undefined)
+        source = 'index'
+      } else {
+        // 索引关闭/不可用：回落线上 scan，语义与旧实现一致。
+        const fullGraph = buildReferenceGraph(scanAssets(root))
+        if (selector) {
+          requireGraphNode(fullGraph, selector.kind, selector.name)
+          graph = subgraphAround(fullGraph, selector.kind, selector.name, depth ?? 1)
+        } else {
+          graph = fullGraph
+        }
+        source = 'scan'
       }
-      printGraph(subgraphAround(graph, selector.kind, selector.name, depth ?? readReferenceGraphDepth(root)), format)
+      reportReferenceSource(source)
+      printGraph(graph, format)
       break
     }
 
@@ -803,7 +826,7 @@ export function handleReference(root: string, args: CliArgs): void {
 }
 
 export function referenceHelp(): string {
-  return `ocean reference — 资产引用图查询与自检（读线上 .ocean，每次全量扫描）
+  return `ocean reference — 资产引用图查询与自检（索引优先；索引不可用时读线上 .ocean 全量扫描）
 
 用法:
   ocean reference in <kind>/<name>                  哪些资产指向当前资产（入向 / 反向边）
@@ -817,6 +840,8 @@ export function referenceHelp(): string {
   <kind> 为 nodes|knowledges|resources|agents|skills|workflows（也接受单数）。
   impact 未给 --depth 时读 .ocean/setting/general.json 的 reference.graphDepth（默认 1）；
   非法 --depth 回落为配置/默认深度。
+  in/out/impact/graph 优先查询资产索引；index.json 关闭、索引缺失或 schema 不符时回落扫描。
+  实际数据源写到 stderr（source: index|scan）。
   graph 的 json 即 core 的 { nodes, edges }；dot/mermaid 只做格式转换。
   给了 --center 输出以它为中心、depth 层内的子图（无向：入边+出边），
   depth 缺省读 reference.graphDepth（默认 1）；不给 --center 输出完整图，
