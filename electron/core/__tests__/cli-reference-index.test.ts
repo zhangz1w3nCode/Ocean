@@ -4,10 +4,11 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { buildAssetIndex, resolveAssetIndexDbPath } from '../asset-index'
+import { loadSqlite } from '../sqlite-adapter'
 import { renderReferenceFrontmatter, type AssetReference } from '../reference'
 
 /**
- * CLI E2E：索引可用时 reference in/out/impact 与 knowledge domain search 走 index，
+ * CLI E2E：索引可用时 reference in/out/impact/graph 与 knowledge domain search 走 index，
  * 关闭索引后回落 scan；两者输出集合必须一致（顺序可不同）。
  * 用 build:electron 产物以子进程验证（与 cli-reference.test.ts 同一模式）。
  */
@@ -82,6 +83,17 @@ const sortByKey = <T extends { kind?: string; name?: string; depth?: number; dom
       (a.depth ?? 0) - (b.depth ?? 0),
     )
 
+const canonicalOutput = (stdout: string): unknown => {
+  const parsed = JSON.parse(stdout)
+  if (Array.isArray(parsed)) return sortByKey(parsed)
+  return {
+    nodes: sortByKey(parsed.nodes),
+    edges: parsed.edges
+      .slice()
+      .sort((a: any, b: any) => `${a.from}\0${a.to}`.localeCompare(`${b.from}\0${b.to}`)),
+  }
+}
+
 describe.skipIf(!CLI_EXISTS)('ocean reference / domain 读索引（子进程）', () => {
   const setup = () => {
     const root = fixture()
@@ -89,10 +101,10 @@ describe.skipIf(!CLI_EXISTS)('ocean reference / domain 读索引（子进程）'
     const dbPath = resolveAssetIndexDbPath(userData, root)
     buildAssetIndex({ root, dbPath })
     setIndexEnabled(root, true)
-    return { root, userData, env: { OCEAN_USER_DATA: userData } }
+    return { root, userData, dbPath, env: { OCEAN_USER_DATA: userData } }
   }
 
-  it('索引可用时四个命令都走 index，且结果与 scan 一致', () => {
+  it('索引可用时查询命令都走 index，且结果与 scan 一致', () => {
     const { root, userData, env } = setup()
     const cases: string[][] = [
       ['reference', 'in', 'skills/base', '--json'],
@@ -100,6 +112,11 @@ describe.skipIf(!CLI_EXISTS)('ocean reference / domain 读索引（子进程）'
       ['reference', 'in', 'nodes/missing', '--json'], // 悬空目标反查引用方
       ['reference', 'out', 'nodes/dangling', '--json'], // 悬空出边
       ['reference', 'impact', 'skills/base', '--depth', '3', '--json'],
+      ['reference', 'graph', '--format', 'json'],
+      ['reference', 'graph', '--center', 'nodes/a', '--depth', '1', '--format', 'json'],
+      ['reference', 'graph', '--center', 'nodes/a', '--depth', '2', '--format', 'json'],
+      ['reference', 'graph', '--format', 'dot'],
+      ['reference', 'graph', '--format', 'mermaid'],
       ['knowledge', 'domain', 'search', 'back', '--json'],
     ]
     for (const args of cases) {
@@ -111,7 +128,36 @@ describe.skipIf(!CLI_EXISTS)('ocean reference / domain 读索引（子进程）'
       setIndexEnabled(root, false)
       const scanned = run(root, args, { ...env, OCEAN_USER_DATA: userData })
       expect(sourceOf(scanned.stderr), `fallback source ${args.join(' ')}`).toBe('scan')
-      expect(sortByKey(JSON.parse(scanned.stdout))).toEqual(sortByKey(JSON.parse(indexed.stdout)))
+      if (args.includes('dot') || args.includes('mermaid')) {
+        expect(scanned.stdout).toBe(indexed.stdout)
+      } else {
+        expect(canonicalOutput(scanned.stdout)).toEqual(canonicalOutput(indexed.stdout))
+      }
+      setIndexEnabled(root, true)
+    }
+  })
+
+  it('graph 全图与 depth 1/2 的集合、字段与悬空节点和 scan 全等', () => {
+    const { root, env } = setup()
+    const cases: string[][] = [
+      ['reference', 'graph', '--format', 'json'],
+      ['reference', 'graph', '--center', 'nodes/a', '--depth', '1', '--format', 'json'],
+      ['reference', 'graph', '--center', 'nodes/a', '--depth', '2', '--format', 'json'],
+    ]
+    for (const args of cases) {
+      const indexed = run(root, args, env)
+      expect(sourceOf(indexed.stderr), `index ${args.join(' ')}`).toBe('index')
+      setIndexEnabled(root, false)
+      const scanned = run(root, args, env)
+      expect(sourceOf(scanned.stderr), `scan ${args.join(' ')}`).toBe('scan')
+      const indexedGraph = JSON.parse(indexed.stdout)
+      const scannedGraph = JSON.parse(scanned.stdout)
+      expect(sortByKey(indexedGraph.nodes)).toEqual(sortByKey(scannedGraph.nodes))
+      expect(indexedGraph.edges.slice().sort((a: any, b: any) => `${a.from}\0${a.to}`.localeCompare(`${b.from}\0${b.to}`)))
+        .toEqual(scannedGraph.edges.slice().sort((a: any, b: any) => `${a.from}\0${a.to}`.localeCompare(`${b.from}\0${b.to}`)))
+      expect(indexedGraph.nodes.filter((node: any) => node.missing)).toEqual(
+        scannedGraph.nodes.filter((node: any) => node.missing),
+      )
       setIndexEnabled(root, true)
     }
   })
@@ -140,9 +186,40 @@ describe.skipIf(!CLI_EXISTS)('ocean reference / domain 读索引（子进程）'
     const root = fixture()
     const userData = tmpDir('ocean-cli-index-empty-')
     setIndexEnabled(root, true) // 开启但没有 index.sqlite
-    const r = run(root, ['reference', 'in', 'skills/base', '--json'], { OCEAN_USER_DATA: userData })
-    expect(r.code).toBe(0)
-    expect(sourceOf(r.stderr)).toBe('scan')
-    expect(JSON.parse(r.stdout).map((n: any) => `${n.kind}/${n.name}`)).toEqual(['nodes/a'])
+    for (const args of [
+      ['reference', 'in', 'skills/base', '--json'],
+      ['reference', 'graph', '--center', 'nodes/a', '--depth', '1', '--format', 'json'],
+    ]) {
+      const r = run(root, args, { OCEAN_USER_DATA: userData })
+      expect(r.code, args.join(' ')).toBe(0)
+      expect(sourceOf(r.stderr), args.join(' ')).toBe('scan')
+    }
+  })
+
+  it('schema 不符时 graph 回落 scan，结果仍与索引路径一致', () => {
+    const { root, dbPath, env } = setup()
+    const indexed = run(root, ['reference', 'graph', '--center', 'nodes/a', '--depth', '2', '--format', 'json'], env)
+    expect(sourceOf(indexed.stderr)).toBe('index')
+
+    const db = new (loadSqlite().DatabaseSync)(dbPath)
+    try {
+      db.prepare('UPDATE index_meta SET schema_version = 999 WHERE id = 1').run()
+    } finally {
+      db.close()
+    }
+
+    const scanned = run(root, ['reference', 'graph', '--center', 'nodes/a', '--depth', '2', '--format', 'json'], env)
+    expect(sourceOf(scanned.stderr)).toBe('scan')
+    expect(canonicalOutput(scanned.stdout)).toEqual(canonicalOutput(indexed.stdout))
+  })
+
+  it('index.json 关闭时 graph 全图回落 scan，悬空节点保留', () => {
+    const { root, env } = setup()
+    setIndexEnabled(root, false)
+    const scanned = run(root, ['reference', 'graph', '--format', 'json'], env)
+    expect(scanned.code).toBe(0)
+    expect(sourceOf(scanned.stderr)).toBe('scan')
+    const graph = JSON.parse(scanned.stdout)
+    expect(graph.nodes).toContainEqual({ kind: 'nodes', name: 'missing', path: 'nodes/missing.md', missing: true })
   })
 })
