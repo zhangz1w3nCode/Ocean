@@ -8,6 +8,7 @@ import { useToastStore } from '../stores/toastStore'
 import { AssetHistoryModal } from '../components/review/AssetHistoryModal'
 import { useReviewStore } from '../stores/reviewStore'
 import { shouldShowAssetWriteSuccessToast } from '../utils/reviewFeedback'
+import { assetSaveReferenceNotices } from '../utils/assetSaveReferenceNotice'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import type { AssetSaveOutcome, KnowledgeFile } from '../types'
 import { generateIndexContent } from '../utils/storage'
@@ -246,6 +247,7 @@ export const KnowledgesPage: FC<{ nested?: boolean }> = ({ nested = false }) => 
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast(t('page.saveSuccess'), 'success')
       }
+      for (const notice of assetSaveReferenceNotices(outcome)) addToast(notice, 'warning')
     } else {
       addToast(outcome.error || t('page.saveFailed'), 'error')
     }

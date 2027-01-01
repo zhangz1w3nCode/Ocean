@@ -147,6 +147,10 @@ function validName(name: string): boolean {
 const DOT_KIND_PREFIXES: ReadonlyArray<readonly [string, AssetKind]> =
   ASSET_KINDS.map((kind) => [`.${kind}/`, kind] as const)
 
+// 真正的历史前缀只来自旧桌面端的 harness 目录；`.kind/` 是当前支持的路径简写，
+// 不是 legacy。doctor 的旧前缀告警复用这一份清单，避免两处口径再次漂移。
+export const LEGACY_ASSET_PREFIXES = ['.pi/', '.claude/'] as const
+
 function normalizeLegacyPrefix(rawPath: string): string {
   for (const [prefix, kind] of DOT_KIND_PREFIXES) {
     if (rawPath.startsWith(prefix)) return `${kind}/${rawPath.slice(prefix.length)}`
@@ -344,8 +348,20 @@ function collectFlowReferences(
       const raw = node?.data?.nodeRefPath
       if (typeof raw !== 'string' || !raw.trim()) continue
       const value = raw.trim()
+      // 局部节点即使历史数据里保留了 nodeRefPath，也不是全局节点资产；必须先按
+      // type/isLocal 排除，否则 `.nodes/local.md` 归一后会生成 workflows/w -> nodes/local 伪边。
+      if (node?.type === 'local' || node?.data?.isLocal === true) {
+        report.ignored.push({ raw: value, reason: 'local-workflow-node' })
+        continue
+      }
+      // 只有设计约定的 business 节点代表全局节点；process/decision/start/end 上的
+      // nodeRefPath 是历史残留或流程文本，不进入引用图。
+      if (node?.type !== 'business') {
+        report.ignored.push({ raw: value, reason: 'non-asset' })
+        continue
+      }
       const resolved = resolveReferencePath(value)
-      // 工作流只消费全局节点路径（nodes/<name>.md）；局部节点、流程文本和其它类型一律忽略。
+      // 工作流只消费全局节点路径（nodes/<name>.md）；其它类型一律忽略。
       if (resolved.status === 'resolved' && resolved.reference.type === 'nodes') {
         report.references.push(resolved.reference)
       } else if (resolved.status === 'ignored') report.ignored.push({ raw: value, reason: resolved.reason })
@@ -384,7 +400,8 @@ function dedupeReferences(references: readonly ParsedAssetReference[]): ParsedAs
 function dedupeIgnored(links: readonly IgnoredReferenceLink[]): IgnoredReferenceLink[] {
   const seen = new Set<string>()
   return links.filter((link) => {
-    const key = `${link.reason}\0${link.raw}\0${link.relation || ''}`
+    // relation 不参与展示；同一链接换 relation 不应产生两条完全相同的 warning。
+    const key = `${link.reason}\0${link.raw}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -394,7 +411,8 @@ function dedupeIgnored(links: readonly IgnoredReferenceLink[]): IgnoredReference
 function dedupeUnresolved(links: readonly UnresolvedReferenceLink[]): UnresolvedReferenceLink[] {
   const seen = new Set<string>()
   return links.filter((link) => {
-    const key = `${link.reason}\0${link.raw}\0${link.relation || ''}`
+    // 同上：CLI/doctor 的展示键是 raw+reason，relation 只是自由文本标签。
+    const key = `${link.reason}\0${link.raw}`
     if (seen.has(key)) return false
     seen.add(key)
     return true

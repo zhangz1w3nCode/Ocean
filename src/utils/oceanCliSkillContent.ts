@@ -81,7 +81,7 @@ description: Ocean App的CLI工具 通过ocean cli可以操作被Ocean托管的�
 | \`ocean reference out <kind>/<name>\` | 出向（正向边）：当前资产指向哪些资产 |
 | \`ocean reference impact <kind>/<name> [--depth n]\` | 反向传递闭包影响面；只扫描设计资产，不含工作流实例 |
 | \`ocean reference graph [--center <kind>/<name>] [--depth n] [--format json\\|dot\\|mermaid]\` | 引用图；\`json\` 即 core 的 \`{ nodes, edges }\`，\`dot\` / \`mermaid\` 只做格式转换。无 \`--center\` 输出完整图，此时单独传 \`--depth\` 是用法错误（exit 2）；有 \`--center\` 输出无向局部子图（入边 + 出边），\`--depth\` 缺省读 \`reference.graphDepth\`（默认 1） |
-| \`ocean reference doctor [--json]\` | 自检；悬空目标为 error（exit 1）；同名歧义、畸形 \`[[\`、旧前缀为 warning |
+| \`ocean reference doctor [--json]\` | 自检；悬空目标为 error（exit 1）；同名歧义/未知裸名、非法路径、畸形 \`[[\`、unresolved、旧 \`.pi/\`/\`.claude/\` 前缀为 warning；\`.nodes/\` 等点路径是受支持简写 |
 | \`ocean reference init [--json]\` | 存量资产补 reference 并入审核队列：以审核分支 HEAD 为底稿（仅全新资产用磁盘），重写后主文档（剥离审核字段）与线上完全一致才跳过；仅托管项目（未托管先 \`ocean review init\`）；幂等（二次执行不新增） |
 
 写入入口：\`--reference <kind>:<name>[:<label>]\` 可重复。它是校验参数：目标集合（\`kind\` + \`name\`）必须与正文 \`[[...]]\` 解析结果完全一致，正文有而参数漏、参数有而正文没有都报错（exit 2），校验失败不写盘、不改正文。\`label\` 不参与集合比较；带 label 时覆盖该目标落盘的 \`relation\`（正文 \`|旧\` 变成 \`relation: 新\`，正文无 label 时补上 CLI 的 label）。
@@ -356,7 +356,7 @@ Path examples: \`\`[[\`path\`]]\`\` / \`\`[[\`path\`|label]]\`\`; only resolvabl
 | \`ocean reference impact <kind>/<name> [--depth n]\` | Reverse transitive closure impact; scans design assets only, excluding workflow instances |
 | \`ocean reference graph [--center <kind>/<name>] [--depth n] [--format json\\|dot\\|mermaid]\` | Reference graph; \`json\` is core's \`{ nodes, edges }\`, while \`dot\` / \`mermaid\` only reformat it. Without \`--center\` the full graph is printed and passing \`--depth\` alone is a usage error (exit 2); with \`--center\` an undirected local subgraph (in + out edges) is printed and \`--depth\` defaults to \`reference.graphDepth\` (default 1) |
 | \`ocean reference init [--json]\` | Backfill references for existing assets into the review queue: uses the hosting branch HEAD as the baseline (disk only for brand-new assets); if the rewritten main document (after stripping review fields) is byte-identical to live, skip it; hosted projects only (run \`ocean review init\` first if unhosted); idempotent (a second run adds nothing) |
-| \`ocean reference doctor [--json]\` | Self-check; dangling targets are errors (exit 1); ambiguous names, malformed \`[[\`, and legacy prefixes are warnings |
+| \`ocean reference doctor [--json]\` | Self-check; dangling targets are errors (exit 1); ambiguous/unknown bare names, invalid paths, malformed \`[[\`, unresolved links, and legacy \`.pi/\`/\`.claude/\` prefixes are warnings; dot-kind paths such as \`.nodes/\` are supported aliases |
 
 Write entry point: \`--reference <kind>:<name>[:<label>]\`, repeatable. It is a validation parameter: the target set (\`kind\` + \`name\`) must exactly match what the body \`[[...]]\` links resolve to — a link in the body missing from the parameters, or a parameter missing from the body, is an error (exit 2), and a failed validation writes nothing and does not modify the body. \`label\` does not participate in the set comparison; when present it overrides the stored \`relation\` for that target (a body \`|old\` becomes \`relation: new\`; a body without a label gets the CLI label).
 

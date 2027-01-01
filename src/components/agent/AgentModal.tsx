@@ -5,6 +5,7 @@ import { Type, Bot, Cpu, Palette, Eye, Edit3, MessageSquare } from 'lucide-react
 import { Modal, Input, Textarea, Button, ConfirmModal, MarkdownEditor, MarkdownRenderer } from '../ui'
 import { useToastStore } from '../../stores/toastStore'
 import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { assetSaveReferenceNotices } from '../../utils/assetSaveReferenceNotice'
 import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { AgentFile, AssetSaveOutcome } from '../../types'
@@ -151,6 +152,8 @@ export const AgentModal: FC<AgentModalProps> = ({
       if (!outcome.unchanged && shouldShowAssetWriteSuccessToast(useReviewStore.getState().status.managed)) {
         addToast(mode === 'create' ? t('modal.toast.createSuccess') : t('modal.toast.updateSuccess'), 'success')
       }
+      // 未进入引用图的链接与 skippedBinaryFiles 一样属于非阻断 warning：保存仍成功，但必须让用户看见
+      for (const notice of assetSaveReferenceNotices(outcome)) addToast(notice, 'warning')
       handleClose(true)
     } else {
       // 后端原文优先（例如主进程返回的具体失败原因），异常时才用兜底文案

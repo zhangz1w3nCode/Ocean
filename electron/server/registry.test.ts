@@ -59,6 +59,27 @@ describe('handler 注册表', () => {
     expect(readFileSync(join(project, '.ocean', 'nodes', 'reg-demo.md'), 'utf-8')).toBe('# registry demo\n')
   })
 
+  it('桌面保存含未解析/非资产链接：真实 IPC 返回结构化提示，malformed 不重复', async () => {
+    const project = join(tmp, 'proj-reference-warning')
+    mkdirSync(project, { recursive: true })
+    expect((await call('set-project-path', project)).success).toBe(true)
+
+    // 真实 handler → launch.cjs → saveAssetFromDesktop → saveAsset 全链路，不是 CLI stderr。
+    const content = '# demo\n\n[[unknown]] [[`weird/thing`]]\n\n[[unclosed\n'
+    const save = await call('save-node-file', 'warn-demo', content)
+    expect(save.success).toBe(true)
+    expect(save.queued).toBe(false)
+    expect(save.referenceUnresolved).toEqual([
+      { raw: 'unknown', reason: 'unknown-bare-name' },
+      { raw: '[[unclosed', reason: 'malformed-wikilink' },
+    ])
+    expect(save.referenceIgnored).toEqual([{ raw: 'weird/thing', reason: 'non-asset' }])
+    // malformed 只以 referenceUnresolved 出现一次；referenceWarnings 不得再带同一条。
+    expect(save.referenceWarnings).toBeUndefined()
+    // 保存语义不阻断：正文与提示同时落盘/返回。
+    expect(readFileSync(join(project, '.ocean', 'nodes', 'warn-demo.md'), 'utf-8')).toBe(content)
+  })
+
   it('托管态无内容变更：IPC 返回 unchanged=true（launch.cjs 不能把它吞掉）', async () => {
     // 桌面端把 unchanged 从 core 透传到弹窗/画布，中间必经 launch.cjs 的 toIpcSaveResult：
     // 这里走真实 handler + 真实 git 仓库，断言 IPC 结果里确实带 unchanged，且 queued=false。

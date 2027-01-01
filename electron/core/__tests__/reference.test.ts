@@ -141,6 +141,35 @@ describe('reference parser', () => {
     ])
   })
 
+  it('workflow 局部节点（type local / business+isLocal）不产生伪全局边，全局 business 照常', () => {
+    const flowJson = JSON.stringify({
+      nodes: [
+        { id: 'g', type: 'business', data: { nodeRefPath: '.nodes/global.md' } },
+        // 四种局部输入：type=local、business+isLocal，以及 nodes/ 与 .nodes/ 两种路径写法。
+        { id: 'l1', type: 'local', data: { nodeRefPath: 'nodes/local.md' } },
+        { id: 'l2', type: 'local', data: { nodeRefPath: '.nodes/local.md' } },
+        { id: 'l3', type: 'business', data: { isLocal: true, nodeRefPath: 'nodes/local.md' } },
+        { id: 'l4', type: 'business', data: { isLocal: true, nodeRefPath: '.nodes/local.md' } },
+        // 非 business 的全局类型即使残留 nodeRefPath 也不进入引用图。
+        { id: 'p', type: 'process', data: { nodeRefPath: 'nodes/process.md' } },
+      ],
+    })
+    const report = parseAssetReferencesDetailed('workflows', '', { name: 'w', flowJson })
+    expect(report.references).toEqual([{ type: 'nodes', name: 'global' }])
+    expect(report.unresolved).toEqual([])
+    expect(report.ignored).toEqual([
+      { raw: 'nodes/local.md', reason: 'local-workflow-node' },
+      { raw: '.nodes/local.md', reason: 'local-workflow-node' },
+      { raw: 'nodes/process.md', reason: 'non-asset' },
+    ])
+  })
+
+  it('同一未解析链接仅因 relation 不同不产生重复 warning', () => {
+    const report = parseAssetReferencesDetailed('nodes', '[[unknown]] [[unknown|r1]]')
+    expect(report.references).toEqual([])
+    expect(report.unresolved).toEqual([{ raw: 'unknown', reason: 'unknown-bare-name' }])
+  })
+
   it('裸名字先查技能再查工作流；同名歧义不进入 reference 而进入 unresolved', () => {
     const report = parseAssetReferencesDetailed('nodes', '[[同名]] [[只有流程]] [[未知]]', {
       skills: ['同名'],

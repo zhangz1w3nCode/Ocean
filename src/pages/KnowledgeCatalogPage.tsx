@@ -16,6 +16,7 @@ import { useKnowledgeGraph } from '../hooks/useKnowledgeGraph'
 import { RelatedKnowledgePanel } from '../components/knowledge/RelatedKnowledgePanel'
 import { useToastStore } from '../stores/toastStore'
 import { notifyQueuedAsset } from '../utils/reviewFeedback'
+import { assetSaveReferenceNotices } from '../utils/assetSaveReferenceNotice'
 import {
   loadKnowledgeRawFile, saveKnowledgeRawFile, isElectron,
   splitKnowledgeRawFile, joinKnowledgeRawFile,
@@ -276,6 +277,7 @@ export const KnowledgeCatalogPage: FC = () => {
       // 托管开启时内容只进队列：提示入队并刷新审核列表，线上仍是已审版本（D1）
       if (outcome.queued) notifyQueuedAsset('knowledges', selectedPath)
       else addToast(t('catalog.saved'), 'success')
+      for (const notice of assetSaveReferenceNotices(outcome)) addToast(notice, 'warning')
       // 让知识库/知识图谱 tab 与本 tab 数据一致
       await loadKnowledgeFiles()
     } else {
