@@ -813,6 +813,37 @@ export interface ReviewSyncResult {
   syncError?: string
 }
 
+// 正文/flow.json 中未进入引用图的链接，与 electron/core/reference.ts 的结构化结果同构。
+// reason 保留 string 兜底：主进程新增 reason 时不至于让旧渲染端类型编译失败。
+export type ReferenceUnresolvedReason =
+  | 'ambiguous-bare-name'
+  | 'unknown-bare-name'
+  | 'invalid-path'
+  | 'malformed-wikilink'
+export interface ReferenceUnresolvedLink {
+  raw: string
+  reason: ReferenceUnresolvedReason | string
+  relation?: string
+  candidates?: Array<{ type: AssetKind; name: string }>
+}
+
+export type ReferenceIgnoredReason =
+  | 'library'
+  | 'codebase'
+  | 'index'
+  | 'local-workflow-node'
+  | 'non-asset'
+export interface ReferenceIgnoredLink {
+  raw: string
+  reason: ReferenceIgnoredReason | string
+  relation?: string
+}
+
+export interface ReferenceWarning {
+  code?: string
+  message: string
+}
+
 // 资产写入结果：queued 表示内容已进入审核队列（线上文件保持已审版本不变）
 export interface AssetSaveOutcome {
   success: boolean
@@ -825,6 +856,12 @@ export interface AssetSaveOutcome {
   // 目录型资产里被丢弃的非文本文件（二进制 / 非 UTF-8 文本）：不写入、不进快照，磁盘原文件保持不变。
   // UI/CLI 必须提示，否则用户会以为编辑已保存（P1-A / P2-R2）
   skippedBinaryFiles?: string[]
+  // 未进入引用图的链接：桌面端保存必须与 CLI 一样给出非阻断 warning，否则用户以为引用生效。
+  referenceUnresolved?: ReferenceUnresolvedLink[]
+  // 只透传 reason=non-asset 的 ignored（library/codebase/index/局部节点属于设计内忽略）
+  referenceIgnored?: ReferenceIgnoredLink[]
+  // 不阻断保存的诊断；malformed 已在 referenceUnresolved 中逐条给出，调用方不应重复展示
+  referenceWarnings?: ReferenceWarning[]
 }
 
 // 审核提交信息可用的 LLM 提供商（pi 来源与 app 自带 provider 同构）

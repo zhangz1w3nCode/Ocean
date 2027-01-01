@@ -58,5 +58,15 @@
     "skills": "技能库",
     "knowledges": "知识库",
     "codebases": "代码库"
+  },
+  "saveNotice": {
+    "unresolved": "引用未进入引用图: {{raw}}（{{reason}}）",
+    "ignoredNonAsset": "未识别的引用（不进入引用图）: {{raw}}",
+    "reason": {
+      "ambiguous-bare-name": "裸名歧义（技能与流程同名）",
+      "unknown-bare-name": "未知裸名（技能/流程名称索引中没有）",
+      "invalid-path": "非法路径",
+      "malformed-wikilink": "畸形 WikiLink"
+    }
   }
 }

@@ -12,6 +12,7 @@ import { useFlowEditorStore } from '../../stores/flowEditorStore'
 import { useWorkflowStore } from '../../stores/workflowStore'
 import { useToastStore } from '../../stores/toastStore'
 import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { assetSaveReferenceNotices } from '../../utils/assetSaveReferenceNotice'
 import { useReviewStore } from '../../stores/reviewStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { isElectron } from '../../utils/storage'
@@ -464,6 +465,8 @@ export const WorkflowEditorModal: FC<WorkflowEditorModalProps> = ({
           'warning'
         )
       }
+      // 未进入引用图的链接与 skippedBinaryFiles 同一提示位，不阻断「保存成功」语义
+      for (const notice of assetSaveReferenceNotices(result)) addToast(notice, 'warning')
       if (isNewSession || managed) {
         // 提交即完成：新会话与托管态（内容已入队）都关闭编辑器，与其它资产的弹窗行为一致
         onClose()

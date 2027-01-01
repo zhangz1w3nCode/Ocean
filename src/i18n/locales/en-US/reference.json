@@ -60,5 +60,15 @@
     "skills": "Skill Library",
     "knowledges": "Knowledge Library",
     "codebases": "Codebase Library"
+  },
+  "saveNotice": {
+    "unresolved": "Reference not added to the graph: {{raw}} ({{reason}})",
+    "ignoredNonAsset": "Unrecognized reference (not added to the graph): {{raw}}",
+    "reason": {
+      "ambiguous-bare-name": "ambiguous bare name (a skill and a workflow share it)",
+      "unknown-bare-name": "unknown bare name (not in the skill/workflow index)",
+      "invalid-path": "invalid path",
+      "malformed-wikilink": "malformed WikiLink"
+    }
   }
 }

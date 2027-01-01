@@ -290,6 +290,9 @@ const buildLiveReferenceGraph = (root) => {
 // 否则用户会以为「编辑已保存」而实际被跳过。
 // unchanged：托管态下剥离审核字段后与线上一致、什么都没入队（与 CLI 同一句提示），
 // 不透传的话桌面端会静默，用户看不到「与线上无差异，未入队」。
+// referenceUnresolved / non-asset referenceIgnored / referenceWarnings：与 CLI 的
+// printWriteResult 同一份结构化结果，桌面端同样必须展示，否则保存含 [[unknown]] 时仍静默。
+// malformed-wikilink 已在 referenceUnresolved 中逐条给出，warning 不再重复透传。
 const toIpcSaveResult = (res) => {
   if (!res.success) return { success: false, error: res.error }
   const out = { success: true, queued: !!res.queued, timestamp: res.timestamp }
@@ -297,6 +300,17 @@ const toIpcSaveResult = (res) => {
   if (Array.isArray(res.skippedBinaryFiles) && res.skippedBinaryFiles.length > 0) {
     out.skippedBinaryFiles = res.skippedBinaryFiles
   }
+  if (Array.isArray(res.referenceUnresolved) && res.referenceUnresolved.length > 0) {
+    out.referenceUnresolved = res.referenceUnresolved
+  }
+  const ignored = Array.isArray(res.referenceIgnored)
+    ? res.referenceIgnored.filter((link) => link && link.reason === 'non-asset')
+    : []
+  if (ignored.length > 0) out.referenceIgnored = ignored
+  const warnings = Array.isArray(res.referenceWarnings)
+    ? res.referenceWarnings.filter((warning) => warning && warning.code !== 'malformed-wikilink')
+    : []
+  if (warnings.length > 0) out.referenceWarnings = warnings
   return out
 }
 

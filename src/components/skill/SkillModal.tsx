@@ -7,6 +7,7 @@ import { SkillResourceDetailModal } from './SkillResourceDetailModal'
 import { SkillResourceEditModal } from './SkillResourceEditModal'
 import { useToastStore } from '../../stores/toastStore'
 import { shouldShowAssetWriteSuccessToast } from '../../utils/reviewFeedback'
+import { assetSaveReferenceNotices } from '../../utils/assetSaveReferenceNotice'
 import { useReviewStore } from '../../stores/reviewStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
@@ -452,6 +453,8 @@ export const SkillModal: FC<SkillModalProps> = ({
           'warning'
         )
       }
+      // 未进入引用图的链接与 skippedBinaryFiles 同一提示位，不阻断「保存成功」语义
+      for (const notice of assetSaveReferenceNotices(outcome)) addToast(notice, 'warning')
       handleClose(true)
     } else {
       addToast(outcome.error || (mode === 'create' ? t('modal.toast.createFailed') : t('modal.toast.updateFailed')), 'error')

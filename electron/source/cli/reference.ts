@@ -3,8 +3,8 @@
 // 命令分工：
 // - in / out / impact：纯查询，分别取入向（反向边）、出向（正向边）、反向传递闭包；
 // - graph：输出完整引用图；json 就是 core 的 { nodes, edges }，dot/mermaid 只做格式转换；
-// - doctor：自检声明==实际、悬空目标、同名歧义裸名、畸形 [[、旧前缀、ignored 清单；
-//          有 error 级问题时退出码 1，否则 0。
+// - doctor：自检声明==实际、悬空目标、同名歧义裸名/未知裸名、非法路径、畸形 [[、
+//          unresolved、旧 harness 前缀、ignored 清单；有 error 级问题时退出码 1，否则 0。
 //
 // 另外向 create/update 提供 --reference 的 B+ 校验：目标集合（kind+name）必须与正文
 // [[...]] 解析结果完全一致，label 只做标注、不参与一致性比较；校验本身不写盘、不改正文。
@@ -21,6 +21,7 @@ import {
   type AssetReference,
   type ReferenceDiagnostic,
   type ReferenceRelationOverrides,
+  LEGACY_ASSET_PREFIXES,
   parseAssetReferencesDetailed,
   referenceKey,
   validateAssetReferences,
@@ -366,13 +367,16 @@ export interface DoctorReport {
   dangling: ReferenceGraphNode[]
   ambiguous: DoctorSourceLink[]
   malformed: DoctorSourceLink[]
+  unresolved: DoctorSourceLink[]
   legacyPrefixes: DoctorLegacyPrefix[]
   ignored: DoctorSourceLink[]
   scanIgnored: AssetScanIgnored[]
   warnings: string[]
 }
 
-export const LEGACY_PREFIXES = ['.knowledges/', '.pi/', '.claude/', '.workflows/'] as const
+// 与解析器共用同一份 legacy 清单：`.kind/` 是支持的路径简写，不再作为旧前缀告警；
+// 只有旧版桌面端写出的 .pi/agents、.claude/skills 才提示迁移。
+export const LEGACY_PREFIXES = LEGACY_ASSET_PREFIXES
 
 // 围栏代码块里的 [[...]] 是示例，不算使用；与 core 的解析口径保持一致（只剔块级围栏）。
 function stripFencedCode(body: string): string {
@@ -420,7 +424,8 @@ function sourceOf(asset: { kind: AssetKind; name: string; path: string }): Refer
  * 纯计算 doctor 报告（不输出、不退出），便于单测直接断言 exitCode。
  * error 级：扫描读取失败、flow.json 损坏、reference 声明非法、声明与正文不一致、悬空目标
  *          （指向不存在资产 = 失效引用，必须让 doctor exit 1）。
- * warning 级：同名歧义裸名、畸形 [[、旧前缀、ignored、配置 warning。
+ * warning 级：同名歧义裸名/未知裸名、非法路径、畸形 [[、unresolved、旧 harness 前缀、
+ *            ignored、配置 warning。
  */
 export function buildDoctorReport(root: string): DoctorReport {
   const scan: AssetScan = scanAssets(root)
@@ -431,6 +436,7 @@ export function buildDoctorReport(root: string): DoctorReport {
   const flowErrors: DoctorDiagnostic[] = []
   const ambiguous: DoctorSourceLink[] = []
   const malformed: DoctorSourceLink[] = []
+  const unresolved: DoctorSourceLink[] = []
   const legacyPrefixes: DoctorLegacyPrefix[] = []
   const ignored: DoctorSourceLink[] = []
 
@@ -449,6 +455,7 @@ export function buildDoctorReport(root: string): DoctorReport {
     for (const link of parsed.unresolved) {
       if (link.reason === 'ambiguous-bare-name') ambiguous.push({ from, raw: link.raw, reason: link.reason })
       else if (link.reason === 'malformed-wikilink') malformed.push({ from, raw: link.raw, reason: link.reason })
+      else unresolved.push({ from, raw: link.raw, reason: link.reason })
     }
     for (const legacy of findLegacyPrefixLinks(asset.content)) {
       legacyPrefixes.push({ from, raw: legacy.raw, prefix: legacy.prefix })
@@ -476,6 +483,7 @@ export function buildDoctorReport(root: string): DoctorReport {
   const warnings =
     ambiguous.length +
     malformed.length +
+    unresolved.length +
     legacyPrefixes.length +
     ignored.length +
     scan.ignored.length +
@@ -494,6 +502,7 @@ export function buildDoctorReport(root: string): DoctorReport {
     dangling,
     ambiguous,
     malformed,
+    unresolved,
     legacyPrefixes,
     ignored,
     scanIgnored: scan.ignored,
@@ -597,6 +606,12 @@ function printDoctorText(report: DoctorReport): void {
     '畸形 [[（warning）',
     ['来源', '原文'],
     report.malformed.map((link) => [`${link.from.kind}/${link.from.name}`, link.raw]),
+    '（无）',
+  )
+  section(
+    '无法解析引用（warning）',
+    ['来源', '原因', '原文'],
+    report.unresolved.map((link) => [`${link.from.kind}/${link.from.name}`, link.reason || '-', link.raw]),
     '（无）',
   )
   section(

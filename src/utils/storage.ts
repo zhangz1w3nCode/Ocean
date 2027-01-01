@@ -1,6 +1,6 @@
 // Electron 本地存储工具
 
-import type { AppConfig, AssetGraphConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReferenceInitResult, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
+import type { AppConfig, AssetGraphConfig, KnowledgeGraphConfig, AgenticConfig, AgenticToolConfig, LlmReviewConfig, Usage, AgentLoopEvent, AssetRoot, AppLanguage, TaskSummary, TaskDetail, CreateTaskPayload, UpdateTaskPayload, AssetKind, ReferenceNode, ReferenceGraphData, ReferenceImpactData, ReferenceInitResult, ReviewEntry, ReviewCommitEntry, ReviewFileDiff, ReviewDetail, ReviewGitStatus, ReviewSyncGateState, ReviewConfig, AssetSaveOutcome, ReferenceUnresolvedLink, ReferenceIgnoredLink, ReferenceWarning, ReviewAssetCommit, ReviewAssetDiffFile, ReviewLlmProvider, ReviewSyncPlan, ReviewSyncResult } from '../types'
 import { generateWorkflowMdContent, ensureWorkflowId } from './workflow-generator'
 import { updateCachedAssetRoot } from './asset-config'
 import { parse, Document, isMap, isScalar, isSeq } from 'yaml'
@@ -28,6 +28,19 @@ export interface KnowledgeFolder {
   children: KnowledgeFolder[]
 }
 
+// IPC 保存结果：core 的 reference* 字段必须原样回到渲染进程，否则桌面端仍会静默丢弃。
+type IpcAssetSaveResult = {
+  success: boolean
+  queued?: boolean
+  timestamp?: string
+  unchanged?: boolean
+  skippedBinaryFiles?: string[]
+  referenceUnresolved?: ReferenceUnresolvedLink[]
+  referenceIgnored?: ReferenceIgnoredLink[]
+  referenceWarnings?: ReferenceWarning[]
+  error?: string
+}
+
 // 声明全局 window.electronAPI
 declare global {
   interface Window {
@@ -37,10 +50,10 @@ declare global {
       // 工作流文件夹操作（新版文件夹结构）
       createWorkflowFolder: (name: string) => Promise<{ success: boolean; folderPath?: string; error?: string }>
       loadWorkflowMd: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
-      saveWorkflowMd: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
+      saveWorkflowMd: (name: string, content: string) => Promise<IpcAssetSaveResult>
       loadWorkflowFlowJson: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
-      saveWorkflowFlowJson: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; error?: string }>
-      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string; localNodes?: { name: string; content: string }[] }) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
+      saveWorkflowFlowJson: (name: string, content: string) => Promise<IpcAssetSaveResult>
+      saveWorkflowAsset: (name: string, payload: { md?: string; flowJson?: string; localNodes?: { name: string; content: string }[] }) => Promise<IpcAssetSaveResult>
       loadAllWorkflowFolders: () => Promise<{ success: boolean; folders?: string[]; error?: string }>
       loadLegacyWorkflows: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteWorkflowFolder: (name: string) => Promise<{ success: boolean; error?: string }>
@@ -63,7 +76,7 @@ declare global {
       updateTask: (payload: UpdateTaskPayload) => Promise<{ success: boolean; task?: TaskSummary; error?: string }>
       saveTaskContext: (payload: { taskName: string; contextName: string; content: string }) => Promise<{ success: boolean; isUpdate?: boolean; error?: string }>
       // 节点文件相关（Markdown 格式，以名称命名文件）
-      saveNodeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
+      saveNodeFile: (name: string, content: string) => Promise<IpcAssetSaveResult>
       loadNodeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteNodeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllNodeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -73,17 +86,17 @@ declare global {
       loadAllLocalNodes: (workflowName: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       deleteLocalNode: (workflowName: string, nodeName: string) => Promise<{ success: boolean; error?: string }>
       // 资源文件相关（Markdown 格式，以名称命名文件）
-      saveResourceFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; error?: string }>
+      saveResourceFile: (name: string, content: string) => Promise<IpcAssetSaveResult>
       loadResourceFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteResourceFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllResourceFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 智能体文件相关（Markdown 格式，存储在 .ocean/agents/ 目录）
-      saveAgentFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; error?: string }>
+      saveAgentFile: (name: string, content: string) => Promise<IpcAssetSaveResult>
       loadAgentFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteAgentFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllAgentFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 知识库文件相关（Markdown 格式，存储在 knowledges 目录）
-      saveKnowledgeFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
+      saveKnowledgeFile: (name: string, content: string) => Promise<IpcAssetSaveResult>
       loadKnowledgeFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteKnowledgeFile: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllKnowledgeFiles: () => Promise<{ success: boolean; files?: string[]; error?: string }>
@@ -107,13 +120,13 @@ declare global {
       reviewSyncApply: () => Promise<Partial<ReviewSyncResult>>
       // 技能文件相关（目录结构，存储在 .ocean/skills/ 目录）
       createSkillDirectory: (name: string, input: any) => Promise<{ success: boolean; queued?: boolean; error?: string }>
-      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
-      saveSkillFile: (name: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; error?: string }>
+      saveSkillDirectory: (name: string, files: { relPath: string; content: string }[]) => Promise<IpcAssetSaveResult>
+      saveSkillFile: (name: string, content: string) => Promise<IpcAssetSaveResult>
       loadSkillFile: (name: string) => Promise<{ success: boolean; content: string | null; mtime: string | null; error?: string }>
       deleteSkillDirectory: (name: string) => Promise<{ success: boolean; error?: string }>
       loadAllSkillDirectories: () => Promise<{ success: boolean; directories?: string[]; error?: string }>
       // 技能资源文件操作
-      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<{ success: boolean; queued?: boolean; timestamp?: string; unchanged?: boolean; skippedBinaryFiles?: string[]; error?: string }>
+      saveSkillResource: (skillName: string, resourceType: string, fileName: string, content: string) => Promise<IpcAssetSaveResult>
       loadSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; content: string | null; error?: string }>
       deleteSkillResource: (skillName: string, resourceType: string, fileName: string) => Promise<{ success: boolean; error?: string }>
       listSkillResources: (skillName: string, resourceType: string) => Promise<{ success: boolean; files?: string[]; textFiles?: string[]; nonTextFiles?: string[]; error?: string }>
@@ -1184,6 +1197,9 @@ export const saveWorkflowToFolder = async (workflow: any, nodes: any[], edges: a
       // 无内容变更（剥离审核字段后与线上一致）：没入队，调用方要提示「与线上无差异，未入队」
       unchanged: !!result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
+      referenceUnresolved: result.referenceUnresolved,
+      referenceIgnored: result.referenceIgnored,
+      referenceWarnings: result.referenceWarnings,
     }
   } catch (error) {
     console.error('保存工作流文件夹失败:', error)
@@ -1590,6 +1606,9 @@ export const saveSingleNodeFileToLocal = async (node: any): Promise<AssetSaveOut
       // 无内容变更（剥离审核字段后与线上一致）：没入队，调用方要提示「与线上无差异，未入队」
       unchanged: !!result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
+      referenceUnresolved: result.referenceUnresolved,
+      referenceIgnored: result.referenceIgnored,
+      referenceWarnings: result.referenceWarnings,
       error: result.error,
     }
   } catch (error) {
@@ -2147,7 +2166,15 @@ export const saveSingleKnowledgeFileToLocal = async (knowledge: any): Promise<As
       console.error(`保存知识库文件 ${savePath} 失败:`, saveResult.error)
       return { success: false, error: saveResult.error }
     }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp, unchanged: !!saveResult.unchanged }
+    return {
+      success: true,
+      queued: saveResult.queued,
+      timestamp: saveResult.timestamp,
+      unchanged: !!saveResult.unchanged,
+      referenceUnresolved: saveResult.referenceUnresolved,
+      referenceIgnored: saveResult.referenceIgnored,
+      referenceWarnings: saveResult.referenceWarnings,
+    }
   } catch (error) {
     console.error('保存知识库文件失败:', error)
     return { success: false, error: String(error) }
@@ -2284,6 +2311,9 @@ export const saveKnowledgeRawFile = async (
       queued: result.queued,
       timestamp: result.timestamp,
       skippedBinaryFiles: result.skippedBinaryFiles,
+      referenceUnresolved: result.referenceUnresolved,
+      referenceIgnored: result.referenceIgnored,
+      referenceWarnings: result.referenceWarnings,
       error: result.error,
     }
   } catch (error) {
@@ -4064,6 +4094,9 @@ export const saveSkillDraftToLocal = async (input: SkillDraftInput): Promise<Ass
       // 托管态下与线上一致：什么都没入队，store/弹窗要提示「与线上无差异，未入队」
       unchanged: result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
+      referenceUnresolved: result.referenceUnresolved,
+      referenceIgnored: result.referenceIgnored,
+      referenceWarnings: result.referenceWarnings,
       error: result.error,
     }
   } catch (error) {
@@ -4264,6 +4297,9 @@ export const saveSkillResource = async (
       // 托管态下与线上一致：什么都没入队，调用方要提示「与线上无差异，未入队」
       unchanged: result.unchanged,
       skippedBinaryFiles: result.skippedBinaryFiles,
+      referenceUnresolved: result.referenceUnresolved,
+      referenceIgnored: result.referenceIgnored,
+      referenceWarnings: result.referenceWarnings,
       error: result.error,
     }
   } catch (error) {
@@ -4446,7 +4482,15 @@ export const saveSingleAgentFileToLocal = async (agent: any): Promise<AssetSaveO
       console.error(`保存智能体文件 ${agent.name} 失败:`, saveResult.error)
       return { success: false, error: saveResult.error }
     }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp, unchanged: !!saveResult.unchanged }
+    return {
+      success: true,
+      queued: saveResult.queued,
+      timestamp: saveResult.timestamp,
+      unchanged: !!saveResult.unchanged,
+      referenceUnresolved: saveResult.referenceUnresolved,
+      referenceIgnored: saveResult.referenceIgnored,
+      referenceWarnings: saveResult.referenceWarnings,
+    }
   } catch (error) {
     console.error('保存智能体文件失败:', error)
     return { success: false, error: String(error) }
@@ -4555,7 +4599,15 @@ export const saveSingleResourceFileToLocal = async (resource: any): Promise<Asse
       console.error(`保存资源文件 ${resource.name} 失败:`, saveResult.error)
       return { success: false, error: saveResult.error }
     }
-    return { success: true, queued: saveResult.queued, timestamp: saveResult.timestamp, unchanged: !!saveResult.unchanged }
+    return {
+      success: true,
+      queued: saveResult.queued,
+      timestamp: saveResult.timestamp,
+      unchanged: !!saveResult.unchanged,
+      referenceUnresolved: saveResult.referenceUnresolved,
+      referenceIgnored: saveResult.referenceIgnored,
+      referenceWarnings: saveResult.referenceWarnings,
+    }
   } catch (error) {
     console.error('保存资源文件失败:', error)
     return { success: false, error: String(error) }

@@ -208,20 +208,19 @@ describe('depth / format 参数', () => {
 })
 
 describe('旧前缀扫描', () => {
-  it('识别 .knowledges/、.pi/、.claude/，围栏代码块里的示例不计', () => {
+  it('只把 .pi/.claude harness 前缀当旧前缀；.kind 点路径是支持的简写', () => {
     const content = [
       '---',
       'name: x',
       '---',
       '',
-      '[[`.knowledges/a.md`]] [[`.pi/agents/a.md`]] [[`.claude/skills/s/SKILL.md`]] [[`nodes/ok.md`]]',
+      '[[`.knowledges/a.md`]] [[`.nodes/a.md`]] [[`.pi/agents/a.md`]] [[`.claude/skills/s/SKILL.md`]] [[`nodes/ok.md`]]',
       '```',
-      '[[`.knowledges/in-code.md`]]',
+      '[[`.pi/agents/in-code.md`]]',
       '```',
       '',
     ].join('\n')
     expect(findLegacyPrefixLinks(content).map((item) => item.prefix)).toEqual([
-      '.knowledges/',
       '.pi/',
       '.claude/',
     ])
@@ -254,8 +253,11 @@ describe('buildDoctorReport', () => {
     write(root, 'nodes/amb.md', asset('amb', [], '[[same]]'))
     // 未闭合 [[ -> 畸形（warning）
     write(root, 'nodes/malformed.md', asset('malformed', [], '[[`skills/not-closed.md`'))
-    // 旧前缀（warning）+ 悬空目标（error）
+    // .kind 点路径是支持的简写：不再是旧前缀 warning，仍按 knowledges/old 正常解析并悬空（error）
     write(root, 'nodes/legacy.md', asset('legacy', [ref('knowledges', 'old')], '[[`.knowledges/old.md`]]'))
+    // 真正的旧 harness 前缀（warning）：.pi/agents 指向已存在的 agent
+    write(root, 'agents/pi-target.md', asset('pi-target', [], 'target'))
+    write(root, 'nodes/legacy-pi.md', asset('legacy-pi', [ref('agents', 'pi-target')], '[[`.pi/agents/pi-target.md`]]'))
     // 库/codebase -> ignored（warning）
     write(root, 'nodes/ignored.md', asset('ignored', [], '[[`skills/`]] [[`codebases/repo/`]]'))
     // 损坏的 flow.json（error）
@@ -270,7 +272,8 @@ describe('buildDoctorReport', () => {
     expect(report.dangling.map((node) => `${node.kind}/${node.name}`)).toContain('knowledges/old')
     expect(report.ambiguous.map((link) => link.raw)).toContain('same')
     expect(report.malformed.length).toBeGreaterThan(0)
-    expect(report.legacyPrefixes.map((item) => item.prefix)).toContain('.knowledges/')
+    expect(report.legacyPrefixes.map((item) => item.prefix)).toEqual(['.pi/'])
+    expect(report.legacyPrefixes.map((item) => item.prefix)).not.toContain('.knowledges/')
     expect(report.ignored.map((link) => link.reason)).toEqual(expect.arrayContaining(['library', 'codebase']))
     expect(report.summary.errors).toBeGreaterThanOrEqual(3)
     expect(report.summary.warnings).toBeGreaterThanOrEqual(4)
