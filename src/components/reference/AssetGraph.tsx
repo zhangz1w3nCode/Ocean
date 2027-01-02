@@ -8,6 +8,7 @@ import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
 import { motion, AnimatePresence } from 'framer-motion'
 import { forceX, forceY } from 'd3-force'
+import { useTranslation } from 'react-i18next'
 
 import { useAssetGraph, type GraphNode, type GraphLink } from '../../hooks/useAssetGraph'
 import { Network, X, Settings, RotateCcw } from 'lucide-react'
@@ -63,6 +64,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
   // 图谱的全部副作用门控统一走 active：弹窗模式看 isOpen，内嵌模式常驻为真
   const active = embedded || isOpen
   const { graphData, hasGraph } = useAssetGraph()
+  const { t } = useTranslation('reference')
   const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null)
   const [draggedNode, setDraggedNode] = useState<GraphNode | null>(null)
   const [config, setConfig] = useState<AssetGraphConfig>(DEFAULT_ASSET_GRAPH_CONFIG)
@@ -746,13 +748,13 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
   }, [activeNode, relatedLinks, config, bidirectionalLinksMap, COLORS, lerpColor])
 
   const showMissingHint = useCallback(() => {
-    setMissingHint('目标资产不存在')
+    setMissingHint(t('graph.targetAssetNotFound'))
     if (missingHintTimerRef.current) clearTimeout(missingHintTimerRef.current)
     missingHintTimerRef.current = setTimeout(() => {
       missingHintTimerRef.current = null
       setMissingHint(null)
     }, 2000)
-  }, [])
+  }, [t])
 
   const handleNodeClick = useCallback((node: GraphNode) => {
     // missing 节点（目标资产不存在）不跳转，仅给轻提示；不关闭资产图谱弹窗，让用户可以继续浏览图谱
@@ -911,9 +913,9 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                 <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
                   <div className="flex items-center gap-2">
                     <Network size={20} className="text-blue-500" />
-                    <span className="text-lg font-medium text-gray-800">资产图谱</span>
+                    <span className="text-lg font-medium text-gray-800">{t('graph.title')}</span>
                     <span className="text-sm text-gray-400">
-                      {graphData.nodes.length} 个资产, {graphData.links.length} 条关系
+                      {t('graph.stats', { nodes: graphData.nodes.length, links: graphData.links.length })}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -921,7 +923,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                     <button
                       onClick={() => setShowSettings(!showSettings)}
                       className={`p-1.5 rounded-lg transition-colors ${showSettings ? 'bg-blue-100 text-blue-600' : 'hover:bg-gray-100 text-gray-500'}`}
-                      title="设置"
+                      title={t('graph.settingsButton')}
                     >
                       <Settings size={18} />
                     </button>
@@ -977,8 +979,8 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                   <div className="h-full flex items-center justify-center">
                     <div className="text-center">
                       <Network size={48} className="text-gray-300 mx-auto mb-4" />
-                      <p className="text-gray-500">暂无资产数据</p>
-                      <p className="text-sm text-gray-400 mt-1">创建资产后可查看图谱</p>
+                      <p className="text-gray-500">{t('graph.emptyTitle')}</p>
+                      <p className="text-sm text-gray-400 mt-1">{t('graph.emptyHint')}</p>
                     </div>
                   </div>
                 )}
@@ -1009,7 +1011,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                   >
                     <button
                       onClick={() => setShowSettings(true)}
-                      title="图谱设置"
+                      title={t('graph.graphSettings')}
                       className="w-10 h-10 bg-white rounded-lg border border-gray-200 shadow-md
                                  flex items-center justify-center
                                  text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition-colors"
@@ -1036,7 +1038,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                   >
                     {/* 头部 */}
                     <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-                      <span className="text-sm font-medium text-gray-800">图谱设置</span>
+                      <span className="text-sm font-medium text-gray-800">{t('graph.graphSettings')}</span>
                       <button
                         onClick={() => setShowSettings(false)}
                         className="p-1 rounded-lg hover:bg-gray-100 transition-colors"
@@ -1050,7 +1052,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 节点大小 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">节点大小</span>
+                          <span className="text-sm text-gray-600">{t('graph.nodeSize')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.nodeSize}</span>
                         </div>
                         <input
@@ -1067,7 +1069,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 连线长度 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">连线长度</span>
+                          <span className="text-sm text-gray-600">{t('graph.linkLength')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.linkDistance}</span>
                         </div>
                         <input
@@ -1084,7 +1086,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 连线粗细 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">连线粗细</span>
+                          <span className="text-sm text-gray-600">{t('graph.linkWidth')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.linkWidth.toFixed(2)}</span>
                         </div>
                         <input
@@ -1101,7 +1103,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 标签大小 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">标签大小</span>
+                          <span className="text-sm text-gray-600">{t('graph.labelSize')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.labelSize}</span>
                         </div>
                         <input
@@ -1118,7 +1120,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 关系标签大小 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">关系标签大小</span>
+                          <span className="text-sm text-gray-600">{t('graph.relationLabelSize')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.relationLabelSize}</span>
                         </div>
                         <input
@@ -1134,7 +1136,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
 
                       {/* 是否展示节点关系标签 */}
                       <div className="flex items-center justify-between py-1">
-                        <span className="text-sm text-gray-600">展示关系标签</span>
+                        <span className="text-sm text-gray-600">{t('graph.showRelationLabel')}</span>
                         <button
                           onClick={() => updateConfig('showRelationLabel', !config.showRelationLabel)}
                           className={`relative w-10 h-5 rounded-full transition-colors ${
@@ -1155,7 +1157,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 向心力 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">向心力</span>
+                          <span className="text-sm text-gray-600">{t('graph.centerForce')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.centerForce.toFixed(3)}</span>
                         </div>
                         <input
@@ -1172,7 +1174,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 相连节点吸引力 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">连线吸引力</span>
+                          <span className="text-sm text-gray-600">{t('graph.linkStrength')}</span>
                           <span className="text-sm font-medium text-blue-500">{config.linkStrength.toFixed(1)}</span>
                         </div>
                         <input
@@ -1189,7 +1191,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                       {/* 节点互斥力 */}
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-600">节点互斥力</span>
+                          <span className="text-sm text-gray-600">{t('graph.chargeStrength')}</span>
                           <span className="text-sm font-medium text-blue-500">{Math.abs(config.chargeStrength)}</span>
                         </div>
                         <input
@@ -1210,7 +1212,7 @@ export const AssetGraphModal: FC<AssetGraphModalProps> = ({
                           className="w-full flex items-center justify-center gap-2 px-4 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
                         >
                           <RotateCcw size={14} />
-                          重置为默认
+                          {t('graph.reset')}
                         </button>
                       </div>
                     </div>
